@@ -1,0 +1,43 @@
+name: Flutter
+
+on:
+  push:
+    branches: [main, 'ai/**']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: flutter-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.47.x
+          cache: true
+
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
+  build-web:
+    needs: analyze-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.47.x
+          cache: true
+      - run: flutter pub get
+      # نسخة الويب تُنشر في الموقع تحت /staff (انظر build-web.sh)
+      - run: flutter build web --release --base-href /staff/ --no-web-resources-cdn --pwa-strategy=none --no-wasm-dry-run

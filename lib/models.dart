@@ -1,0 +1,419 @@
+double _d(dynamic v) => v == null ? 0 : (v is num ? v.toDouble() : double.tryParse('$v') ?? 0);
+
+class Paged<T> {
+  Paged(this.items, this.page, this.lastPage, this.total);
+
+  final List<T> items;
+  final int page;
+  final int lastPage;
+  final int total;
+
+  bool get hasMore => page < lastPage;
+}
+
+class Branch {
+  Branch(this.id, this.code, this.name);
+
+  factory Branch.fromJson(Map<String, dynamic> j) => Branch(j['id'], '${j['code'] ?? ''}', '${j['name'] ?? ''}');
+
+  final int id;
+  final String code;
+  final String name;
+}
+
+class User {
+  User({
+    required this.id,
+    required this.name,
+    required this.email,
+    required this.role,
+    required this.permissions,
+    required this.establishment,
+    required this.pricesIncludeVat,
+    required this.vatNumber,
+    required this.branches,
+  });
+
+  factory User.fromJson(Map<String, dynamic> j) {
+    final est = (j['establishment'] ?? {}) as Map<String, dynamic>;
+    return User(
+      id: j['id'],
+      name: '${j['name']}',
+      email: '${j['email']}',
+      role: '${j['role'] ?? ''}',
+      permissions: ((j['permissions'] ?? []) as List).map((e) => '$e').toSet(),
+      establishment: '${est['name'] ?? ''}',
+      pricesIncludeVat: est['prices_include_vat'] == true,
+      vatNumber: est['vat_number']?.toString(),
+      branches: ((j['branches'] ?? []) as List).map((e) => Branch.fromJson(e)).toList(),
+    );
+  }
+
+  final int id;
+  final String name;
+  final String email;
+  final String role;
+  final Set<String> permissions;
+  final String establishment;
+  final bool pricesIncludeVat;
+  final String? vatNumber;
+  final List<Branch> branches;
+
+  bool can(String p) => permissions.contains(p);
+}
+
+class Register {
+  Register({required this.id, required this.code, required this.name, required this.branch, required this.location, required this.isOpen});
+
+  factory Register.fromJson(Map<String, dynamic> j) => Register(
+        id: j['id'],
+        code: '${j['code'] ?? ''}',
+        name: '${j['name']}',
+        branch: Branch.fromJson(j['branch']),
+        location: j['location']?['name']?.toString(),
+        isOpen: j['is_open'] == true,
+      );
+
+  final int id;
+  final String code;
+  final String name;
+  final Branch branch;
+  final String? location;
+  final bool isOpen;
+}
+
+class Category {
+  Category(this.id, this.name);
+
+  factory Category.fromJson(Map<String, dynamic> j) => Category(j['id'], '${j['name']}');
+
+  final int id;
+  final String name;
+}
+
+class ProductUnit {
+  ProductUnit({required this.id, required this.name, required this.factor, required this.price, this.barcode});
+
+  factory ProductUnit.fromJson(Map<String, dynamic> j) =>
+      ProductUnit(id: j['id'], name: '${j['name']}', factor: _d(j['factor']), price: _d(j['price']), barcode: j['barcode']?.toString());
+
+  final int? id; // null = الوحدة الأساسية
+  final String name;
+  final double factor;
+  final double price;
+  final String? barcode;
+}
+
+class Product {
+  Product({
+    required this.id,
+    required this.sku,
+    required this.name,
+    this.category,
+    required this.type,
+    required this.unit,
+    required this.price,
+    required this.vatRate,
+    this.stock,
+    required this.barcodes,
+    required this.units,
+    this.warrantyMonths,
+    this.parentId,
+    this.variant = const {},
+    this.group,
+    this.bundle = const [],
+    this.image,
+  });
+
+  factory Product.fromJson(Map<String, dynamic> j) => Product(
+        id: j['id'],
+        sku: '${j['sku'] ?? ''}',
+        name: '${j['name']}',
+        category: j['category']?['name']?.toString(),
+        type: '${j['type'] ?? 'product'}',
+        unit: '${j['unit'] ?? ''}',
+        price: _d(j['price']),
+        vatRate: _d(j['vat_rate']),
+        stock: j['stock'] == null ? null : _d(j['stock']),
+        barcodes: ((j['barcodes'] ?? []) as List).map((e) => '$e').toList(),
+        units: ((j['units'] ?? []) as List).map((e) => ProductUnit.fromJson(e)).toList(),
+        warrantyMonths: j['warranty_months'] as int?,
+        parentId: j['parent_id'] as int?,
+        variant: j['variant'] is Map ? (j['variant'] as Map).map((k, v) => MapEntry('$k', '$v')) : const {},
+        group: j['group'] == null ? null : VariantGroup.fromJson(j['group']),
+        bundle: ((j['bundle'] ?? []) as List).map((e) => BundlePart(name: '${e['name']}', quantity: _d(e['quantity']))).toList(),
+        image: j['image']?.toString(),
+      );
+
+  final int id;
+  final String sku;
+  final String name;
+  /// رابط صورة الصنف (WebP مصغّرة) أو null
+  final String? image;
+  final String? category;
+  final String type;
+  final String unit;
+  final double price;
+  final double vatRate;
+  final double? stock;
+  final List<String> barcodes;
+  final List<ProductUnit> units;
+  final int? warrantyMonths;
+  /// متغير من صنف أب (اللون/المقاس…)
+  final int? parentId;
+  final Map<String, String> variant;
+  /// في القائمة المجمّعة: الكرت يمثل كل متغيرات الأب
+  final VariantGroup? group;
+  /// طقم/باقة: مكوناته (المخزون = أطقم متاحة من مكونات موقع الصندوق)
+  final List<BundlePart> bundle;
+
+  bool get isBundle => bundle.isNotEmpty;
+
+  String get variantLabel => variant.values.join(' / ');
+
+  /// الوحدة الأساسية أولاً ثم العلب/الكراتين
+  List<ProductUnit> get allUnits => [ProductUnit(id: null, name: unit, factor: 1, price: price), ...units];
+
+  ProductUnit unitById(int? id) => allUnits.firstWhere((u) => u.id == id, orElse: () => allUnits.first);
+}
+
+class BundlePart {
+  const BundlePart({required this.name, required this.quantity});
+
+  final String name;
+  final double quantity;
+}
+
+class VariantGroup {
+  VariantGroup({required this.parentId, required this.name, required this.count, required this.priceMin, required this.priceMax, required this.stock, this.image});
+
+  factory VariantGroup.fromJson(Map<String, dynamic> j) => VariantGroup(
+      parentId: j['parent_id'], name: '${j['name']}', count: j['count'] ?? 0, priceMin: _d(j['price_min']), priceMax: _d(j['price_max']), stock: _d(j['stock']), image: j['image']?.toString());
+
+  final int parentId;
+  final String? image;
+  final String name;
+  final int count;
+  final double priceMin;
+  final double priceMax;
+  final double stock;
+}
+
+class VariantOption {
+  VariantOption(this.name, this.values);
+
+  factory VariantOption.fromJson(Map<String, dynamic> j) => VariantOption('${j['name']}', ((j['values'] ?? []) as List).map((e) => '$e').toList());
+
+  final String name;
+  final List<String> values;
+}
+
+/// كل متغيرات صنف أب مع خياراته
+class VariantSet {
+  VariantSet(this.parentId, this.name, this.options, this.variants);
+
+  factory VariantSet.fromJson(Map<String, dynamic> j) => VariantSet(
+        j['parent']['id'],
+        '${j['parent']['name']}',
+        ((j['parent']['options'] ?? []) as List).map((e) => VariantOption.fromJson(e)).toList(),
+        ((j['data'] ?? []) as List).map((e) => Product.fromJson(e)).toList(),
+      );
+
+  final int parentId;
+  final String name;
+  final List<VariantOption> options;
+  final List<Product> variants;
+
+  /// المتغير المطابق لكل الاختيارات
+  Product? match(Map<String, String> picked) =>
+      variants.where((v) => options.every((o) => v.variant[o.name] == picked[o.name])).firstOrNull;
+
+  /// هل فيه متغير متوفر بهذه القيمة مع باقي الاختيارات الحالية؟
+  bool available(String option, String value, Map<String, String> picked) => variants.any((v) =>
+      v.variant[option] == value &&
+      (v.stock == null || v.stock! > 0) &&
+      options.every((o) => o.name == option || picked[o.name] == null || v.variant[o.name] == picked[o.name]));
+}
+
+class Customer {
+  Customer(this.id, this.name, this.phone, this.vatNumber, {this.loyaltyPoints = 0, this.priceList, this.balance = 0});
+
+  factory Customer.fromJson(Map<String, dynamic> j) => Customer(j['id'], '${j['name']}', j['phone']?.toString(), j['vat_number']?.toString(),
+      loyaltyPoints: (j['loyalty_points'] as num?)?.toInt() ?? 0, priceList: (j['price_list'] as Map?)?['name']?.toString(), balance: (j['balance'] as num?)?.toDouble() ?? 0);
+
+  final int id;
+  final String name;
+  final String? phone;
+  final String? vatNumber;
+  /// رصيد نقاط الولاء (يُستبدل عند الصندوق)
+  final int loyaltyPoints;
+  /// الرصيد المستحق على العميل (سالب = له)
+  final double balance;
+  /// قائمة الأسعار (جملة/شركات) — أسعار الكتالوج والسلة تتبعها
+  final String? priceList;
+}
+
+class RequestItem {
+  RequestItem(this.name, this.unit, this.quantity, this.price, this.discount, this.lineTotal, {this.promotion, this.promotionDiscount = 0});
+
+  factory RequestItem.fromJson(Map<String, dynamic> j) => RequestItem('${j['name'] ?? '—'}', '${j['unit'] ?? ''}',
+      _d(j['quantity']), _d(j['price']), _d(j['discount']), _d(j['line_total']),
+      promotion: j['promotion'] as String?, promotionDiscount: _d(j['promotion_discount']));
+
+  final String name;
+  final String unit;
+  final double quantity;
+  final double price;
+  final double discount;
+  final double lineTotal;
+  /// العرض الترويجي اللي بيطبقه الصندوق تلقائياً
+  final String? promotion;
+  final double promotionDiscount;
+}
+
+class IssuedInvoice {
+  IssuedInvoice(this.id, this.number, this.total, this.vat, this.publicUrl, this.pdfUrl);
+
+  factory IssuedInvoice.fromJson(Map<String, dynamic> j) =>
+      IssuedInvoice(j['id'], '${j['number']}', _d(j['total']), _d(j['vat']), '${j['public_url']}', '${j['pdf_url']}');
+
+  final int id;
+  final String number;
+  final double total;
+  final double vat;
+  final String publicUrl;
+  final String pdfUrl;
+}
+
+class InvoiceRequest {
+  InvoiceRequest({
+    required this.id,
+    required this.number,
+    required this.status,
+    required this.statusLabel,
+    required this.registerName,
+    required this.branchName,
+    this.party,
+    this.notes,
+    this.rejectReason,
+    required this.items,
+    required this.estimatedTotal,
+    this.createdAt,
+    this.processedAt,
+    this.invoice,
+  });
+
+  factory InvoiceRequest.fromJson(Map<String, dynamic> j) => InvoiceRequest(
+        id: j['id'],
+        number: '${j['number']}',
+        status: '${j['status']}',
+        statusLabel: '${j['status_label']}',
+        registerName: '${j['cash_register']?['name'] ?? ''}',
+        branchName: '${j['cash_register']?['branch']?['name'] ?? ''}',
+        party: j['party']?['name']?.toString(),
+        notes: j['notes']?.toString(),
+        rejectReason: j['reject_reason']?.toString(),
+        items: ((j['items'] ?? []) as List).map((e) => RequestItem.fromJson(e)).toList(),
+        estimatedTotal: _d(j['estimated_total']),
+        createdAt: DateTime.tryParse('${j['created_at']}')?.toLocal(),
+        processedAt: DateTime.tryParse('${j['processed_at']}')?.toLocal(),
+        invoice: j['invoice'] == null ? null : IssuedInvoice.fromJson(j['invoice']),
+      );
+
+  final int id;
+  final String number;
+  final String status;
+  final String statusLabel;
+  final String registerName;
+  final String branchName;
+  final String? party;
+  final String? notes;
+  final String? rejectReason;
+  final List<RequestItem> items;
+  final double estimatedTotal;
+  final DateTime? createdAt;
+  final DateTime? processedAt;
+  final IssuedInvoice? invoice;
+
+  bool get isPending => status == 'pending';
+}
+
+/// حالة حضور الموظف اليوم + ملخص الشهر (GET /attendance)
+class AttendanceStatus {
+  AttendanceStatus.fromJson(Map<String, dynamic> j)
+      : name = '${j['employee']['name']}',
+        code = '${j['employee']['code']}',
+        branch = '${j['employee']['branch']?['name'] ?? ''}',
+        shift = '${j['employee']['shift_start']} – ${j['employee']['shift_end']}',
+        isOffDay = j['today']['is_off_day'] == true,
+        leave = j['today']['leave']?.toString(),
+        checkIn = j['today']['check_in']?.toString(),
+        checkOut = j['today']['check_out']?.toString(),
+        lateMinutes = (j['today']['late_minutes'] ?? 0) as int,
+        workedMinutes = (j['today']['worked_minutes'] ?? 0) as int,
+        canCheckIn = j['today']['can_check_in'] == true,
+        canCheckOut = j['today']['can_check_out'] == true,
+        presentDays = (j['month']['present_days'] ?? 0) as int,
+        workDays = (j['month']['work_days'] ?? 0) as int,
+        absentDays = (j['month']['absent_days'] ?? 0) as int,
+        monthLate = (j['month']['late_minutes'] ?? 0) as int,
+        leaveBalance = _d(j['leave_balance']);
+
+  final String name, code, branch, shift;
+  final bool isOffDay, canCheckIn, canCheckOut;
+  final String? leave, checkIn, checkOut;
+  final int lateMinutes, workedMinutes, presentDays, workDays, absentDays, monthLate;
+  final double leaveBalance;
+}
+
+String minutesLabel(int m) => m < 60 ? '$m د' : '${m ~/ 60} س${m % 60 > 0 ? ' ${m % 60} د' : ''}';
+
+/// عرض سعر أُرسل للعميل من التطبيق
+class Quote {
+  Quote({required this.id, required this.number, required this.statusLabel, required this.total, required this.customerName, this.customerPhone, this.publicUrl, this.pdfUrl, this.validUntil});
+
+  final int id;
+  final String number;
+  final String statusLabel;
+  final double total;
+  final String customerName;
+  final String? customerPhone;
+  final String? publicUrl;
+  final String? pdfUrl;
+  final String? validUntil;
+
+  factory Quote.fromJson(Map<String, dynamic> j) => Quote(
+        id: j['id'] as int,
+        number: '${j['order_number'] ?? j['number']}',
+        statusLabel: '${j['status_label']}',
+        total: (j['total'] as num).toDouble(),
+        customerName: '${j['customer']?['name'] ?? ''}',
+        customerPhone: j['customer']?['phone'] as String?,
+        publicUrl: j['public_url'] as String?,
+        pdfUrl: j['pdf_url'] as String?,
+        validUntil: j['valid_until'] as String?,
+      );
+}
+
+/// إشعار للموظف: اعتماد/رفض/طلب من المورد لطلب الشراء، أو تحصيل/رفض طلب الفاتورة
+class StaffNote {
+  StaffNote({required this.id, required this.kind, required this.title, required this.body, required this.tone, this.refType, this.refId, this.read = false, this.createdAt});
+
+  factory StaffNote.fromJson(Map<String, dynamic> j) => StaffNote(
+        id: '${j['id']}',
+        kind: '${j['kind'] ?? ''}',
+        title: '${j['title'] ?? ''}',
+        body: '${j['body'] ?? ''}',
+        tone: '${j['tone'] ?? 'info'}',
+        refType: j['ref_type'] as String?,
+        refId: (j['ref_id'] as num?)?.toInt(),
+        read: j['read'] == true,
+        createdAt: DateTime.tryParse('${j['created_at']}')?.toLocal(),
+      );
+
+  final String id, kind, title, body, tone;
+  final String? refType;
+  final int? refId;
+  bool read;
+  final DateTime? createdAt;
+}

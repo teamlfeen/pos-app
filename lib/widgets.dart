@@ -1,0 +1,128 @@
+import 'package:flutter/material.dart';
+
+class BrandMark extends StatelessWidget {
+  const BrandMark({super.key, this.size = 40});
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(color: c.primary, borderRadius: BorderRadius.circular(size * .28)),
+      child: Text('س', style: TextStyle(color: c.onPrimary, fontSize: size * .5, fontWeight: FontWeight.w700, height: 1.1)),
+    );
+  }
+}
+
+class ErrorBox extends StatelessWidget {
+  const ErrorBox(this.message, {super.key});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: c.error.withValues(alpha: .08), borderRadius: BorderRadius.circular(12), border: Border.all(color: c.error.withValues(alpha: .35))),
+      child: Row(children: [
+        Icon(Icons.error_outline_rounded, color: c.error, size: 20),
+        const SizedBox(width: 8),
+        Expanded(child: Text(message, style: TextStyle(color: c.error, height: 1.5))),
+      ]),
+    );
+  }
+}
+
+class EmptyState extends StatelessWidget {
+  const EmptyState({super.key, required this.icon, required this.title, this.subtitle, this.action});
+
+  final IconData icon;
+  final String title;
+  final String? subtitle;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Container(
+            width: 72,
+            height: 72,
+            decoration: BoxDecoration(color: c.surfaceContainerHigh, shape: BoxShape.circle),
+            child: Icon(icon, size: 34, color: c.onSurfaceVariant),
+          ),
+          const SizedBox(height: 16),
+          Text(title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+          if (subtitle != null) ...[
+            const SizedBox(height: 6),
+            Text(subtitle!, textAlign: TextAlign.center, style: TextStyle(color: c.onSurfaceVariant, height: 1.6)),
+          ],
+          if (action != null) ...[const SizedBox(height: 18), action!],
+        ]),
+      ),
+    );
+  }
+}
+
+/// صف «عنوان : قيمة» في الملخصات
+class InfoRow extends StatelessWidget {
+  const InfoRow(this.label, this.value, {super.key, this.bold = false});
+
+  final String label;
+  final String value;
+  final bool bold;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(children: [
+        Text(label, style: TextStyle(color: bold ? c.onSurface : c.onSurfaceVariant, fontWeight: bold ? FontWeight.w700 : null)),
+        const Spacer(),
+        Flexible(
+          child: Text(value, textAlign: TextAlign.end, style: TextStyle(fontWeight: bold ? FontWeight.w700 : FontWeight.w600, fontSize: bold ? 17 : null)),
+        ),
+      ]),
+    );
+  }
+}
+
+/// صورة الصنف 48×48 (أو [child] لو ما له صورة أو فشل التحميل)
+class ProductThumb extends StatelessWidget {
+  const ProductThumb({super.key, this.image, required this.child, this.size = 48});
+
+  final String? image;
+  final Widget child;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    final box = Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(color: c.surfaceContainerHigh, borderRadius: BorderRadius.circular(12)),
+      child: child,
+    );
+    if (image == null) return box;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        width: size,
+        height: size,
+        color: Colors.white,
+        child: Image.network(image!, fit: BoxFit.contain, errorBuilder: (_, _, _) => box),
+      ),
+    );
+  }
+}

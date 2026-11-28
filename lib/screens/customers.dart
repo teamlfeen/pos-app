@@ -1,0 +1,592 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../api.dart';
+import '../models.dart';
+import '../state.dart';
+import '../theme.dart';
+import '../widgets.dart';
+import 'collections.dart';
+
+double _d(dynamic v) => v == null ? 0 : (v is num ? v.toDouble() : double.tryParse('$v') ?? 0);
+String _date(String? iso) => iso == null ? '' : '\u2066${DateFormat('yyyy-MM-dd', 'en').format(DateTime.parse(iso).toLocal())}\u2069';
+
+Future<void> _open(BuildContext context, String url) async {
+  if (!await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication) && context.mounted) toast(context, 'تعذّر فتح الرابط');
+}
+
+/// حسابات العملاء (أو الموردين مع suppliers): بحث بالاسم/الجوال، والرصيد ظاهر في القائمة
+class CustomersScreen extends StatefulWidget {
+  const CustomersScreen({super.key, this.suppliers = false});
+
+  final bool suppliers;
+
+  @override
+  State<CustomersScreen> createState() => _CustomersScreenState();
+}
+
+class _CustomersScreenState extends State<CustomersScreen> {
+  List<Customer> _list = [];
+  bool _loading = true;
+  String? _error;
+  Timer? _debounce;
+  final _summary = GlobalKey<CollectionsSummaryCardState>();
+
+  @override
+  void initState() {
+    super.initState();
+    _load('');
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load(String q) async {
+    setState(() => _loading = true);
+    try {
+      final api = context.read<AppState>().api;
+      final list = widget.suppliers ? await api.suppliers(q) : await api.customers(q);
+      if (mounted) setState(() => (_list = list, _error = null));
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    }
+    if (mounted) setState(() => _loading = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(title: Text(widget.suppliers ? 'حسابات الموردين' : 'حسابات العملاء')),
+      body: Column(children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+          child: TextField(
+            onChanged: (v) {
+              _debounce?.cancel();
+              _debounce = Timer(const Duration(milliseconds: 300), () => _load(v.trim()));
+            },
+            decoration: const InputDecoration(hintText: 'الاسم أو الجوال أو الرقم الضريبي', prefixIcon: Icon(Icons.search_rounded)),
+          ),
+        ),
+        if (!widget.suppliers && context.read<AppState>().user!.can('collect')) CollectionsSummaryCard(key: _summary),
+        if (_loading) const LinearProgressIndicator(minHeight: 2),
+        Expanded(
+          child: _error != null
+              ? ListView(padding: const EdgeInsets.all(16), children: [ErrorBox(_error!)])
+              : _list.isEmpty && !_loading
+                  ? EmptyState(icon: Icons.person_search_outlined, title: widget.suppliers ? 'لا يوجد مورد بهذا البحث' : 'لا يوجد عميل بهذا البحث')
+                  : ListView.separated(
+                      itemCount: _list.length,
+                      separatorBuilder: (_, _) => const Divider(indent: 16, endIndent: 16),
+                      itemBuilder: (ctx, i) {
+                        final cu = _list[i];
+                        return ListTile(
+                          title: Text(cu.name),
+                          subtitle: Text([cu.phone, if (cu.vatNumber != null) 'ض: ${cu.vatNumber}'].whereType<String>().join(' · ')),
+                          trailing: cu.balance == 0
+                              ? null
+                              : Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
+                                  Text(money(cu.balance.abs()), style: const TextStyle(fontWeight: FontWeight.w700)),
+                                  Text(widget.suppliers ? (cu.balance < 0 ? 'مستحق له' : 'لنا عنده') : (cu.balance > 0 ? 'عليه' : 'له'), style: TextStyle(fontSize: 12, color: c.onSurfaceVariant)),
+                                ]),
+                          onTap: () async {
+                            await Navigator.push(context, MaterialPageRoute(builder: (_) => CustomerAccountScreen(cu.id, cu.name, supplier: widget.suppliers)));
+                            _summary.currentState?.reload(); // بعد تحصيل دفعة تتحدث العهدة
+                          },
+                        );
+                      },
+                    ),
+        ),
+      ]),
+    );
+  }
+}
+
+/// حساب عميل: الرصيد والائتمان، أعمار الرصيد، الفواتير المفتوحة، آخر الحركات، ومشاركة الكشف والتذكير بالواتساب
+class CustomerAccountScreen extends StatefulWidget {
+  const CustomerAccountScreen(this.id, this.name, {super.key, this.supplier = false});
+
+  final int id;
+  final String name;
+  final bool supplier;
+
+  @override
+  State<CustomerAccountScreen> createState() => _CustomerAccountScreenState();
+}
+
+class _CustomerAccountScreenState extends State<CustomerAccountScreen> {
+  Map<String, dynamic>? _a;
+  String? _error;
+  bool _sharing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final a = await context.read<AppState>().api.customerAccount(widget.id, supplier: widget.supplier);
+      if (mounted) setState(() => (_a = a, _error = null));
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    }
+  }
+
+  Future<void> _share({bool whatsapp = true}) async {
+    setState(() => _sharing = true);
+    try {
+      final r = await context.read<AppState>().api.customerStatementLink(widget.id);
+      if (!mounted) return;
+      setState(() => _a = {...?_a, 'statement_url': r['statement_url']});
+      if (whatsapp && r['whatsapp_url'] != null) {
+        await _open(context, r['whatsapp_url']);
+      } else {
+        await Clipboard.setData(ClipboardData(text: r['statement_url']));
+        if (mounted) toast(context, 'تم نسخ رابط الكشف');
+      }
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.message);
+    } finally {
+      if (mounted) setState(() => _sharing = false);
+    }
+  }
+
+  Future<void> _collect(Map<String, dynamic> a) async {
+    final done = await showModalBottomSheet<Map<String, dynamic>>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => _CollectSheet(account: a),
+    );
+    if (done == null || !mounted) return;
+    _load();
+    final receipt = done['receipt_whatsapp_url'];
+    final voucher = done['voucher_url'];
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.check_circle_rounded, size: 40),
+        title: Text('استلمت ${money(_d(done['amount']))}'),
+        content: Text(
+          [
+            if (done['voucher_number'] != null) 'سند قبض \u2066${done['voucher_number']}\u2069',
+            done['in_custody'] == true ? 'المبلغ في عهدتك — سلّمه للكاشير.' : 'سُجّل ${done['method_label']} على حسابه.',
+            _d(done['balance']) > 0 ? 'المتبقي على العميل ${money(_d(done['balance']))}' : 'الحساب مسدد بالكامل.',
+          ].join('\n'),
+          textAlign: TextAlign.center,
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('تم')),
+          if (voucher != null)
+            OutlinedButton.icon(
+              onPressed: () {
+                Navigator.pop(ctx);
+                _open(context, voucher);
+              },
+              icon: const Icon(Icons.receipt_long_rounded, size: 18),
+              label: const Text('السند'),
+            ),
+          if (receipt != null)
+            FilledButton.icon(
+              onPressed: () {
+                Navigator.pop(ctx);
+                _open(context, receipt);
+              },
+              icon: const Icon(Icons.send_rounded, size: 18),
+              label: const Text('إيصال واتساب'),
+            ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    final a = _a;
+    return Scaffold(
+      appBar: AppBar(title: Text(widget.name)),
+      body: a == null && _error == null
+          ? const Center(child: CircularProgressIndicator())
+          : RefreshIndicator(
+              onRefresh: _load,
+              child: _error != null
+                  ? ListView(padding: const EdgeInsets.all(16), children: [ErrorBox(_error!)])
+                  : _body(context, c, a!),
+            ),
+    );
+  }
+
+  Widget _body(BuildContext context, ColorScheme c, Map<String, dynamic> a) {
+    // المورد: الرصيد السالب = مستحق له، فنقلب الإشارة للعرض (موجب = علينا)
+    final supplier = widget.supplier;
+    final balance = supplier ? -_d(a['balance']) : _d(a['balance']);
+    final overdue = _d(a['overdue']);
+    final buckets = (a['buckets'] as List).cast<Map<String, dynamic>>();
+    final docs = (a['open_documents'] as List).cast<Map<String, dynamic>>();
+    final moves = (a['movements'] as List).cast<Map<String, dynamic>>();
+    final muted = TextStyle(color: c.onSurfaceVariant, fontSize: 12);
+    return ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: [
+      Card(
+        color: balance > 0 ? c.primary : null,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(supplier ? (balance > 0 ? 'مستحق للمورد' : balance < 0 ? 'رصيد لنا عند المورد' : 'الحساب مسدد') : (balance > 0 ? 'مستحق على العميل' : balance < 0 ? 'رصيد للعميل' : 'الحساب مسدد'),
+                style: TextStyle(color: balance > 0 ? c.onPrimary.withValues(alpha: .8) : c.onSurfaceVariant)),
+            const SizedBox(height: 4),
+            Text(money(balance.abs()), style: TextStyle(color: balance > 0 ? c.onPrimary : c.onSurface, fontSize: 26, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 8),
+            Wrap(spacing: 16, runSpacing: 4, children: [
+              for (final t in [
+                if (overdue > 0) 'متأخر ${money(overdue)}',
+                'السداد: ${a['payment_terms_days'] != null ? '${a['payment_terms_days']} يوم' : 'فوري'}',
+                if (a['credit_limit'] != null) 'المتاح من الائتمان ${money(_d(a['available_credit']))}',
+              ])
+                Text(t, style: TextStyle(fontSize: 13, color: balance > 0 ? c.onPrimary : c.onSurfaceVariant, fontWeight: t.startsWith('متأخر') ? FontWeight.w700 : null)),
+            ]),
+          ]),
+        ),
+      ),
+      if (a['collect'] != null) ...[
+        const SizedBox(height: 8),
+        FilledButton.icon(
+          onPressed: () => _collect(a),
+          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+          icon: const Icon(Icons.price_check_rounded),
+          label: const Text('تحصيل دفعة'),
+        ),
+      ],
+      const SizedBox(height: 8),
+      if (!supplier) Row(children: [
+        Expanded(
+          child: (a['collect'] != null ? OutlinedButton.icon : FilledButton.icon)(
+            onPressed: _sharing ? null : () => _share(whatsapp: a['phone'] != null),
+            icon: const Icon(Icons.ios_share_rounded, size: 18),
+            label: Text(a['phone'] != null ? 'إرسال الكشف' : 'نسخ رابط الكشف'),
+          ),
+        ),
+        if (a['reminder_url'] != null) ...[
+          const SizedBox(width: 8),
+          Expanded(
+            child: OutlinedButton.icon(
+              onPressed: () => _open(context, a['reminder_url']),
+              icon: const Icon(Icons.notifications_active_outlined, size: 18),
+              label: const Text('تذكير بالسداد'),
+            ),
+          ),
+        ],
+      ]),
+      if (a['statement_url'] != null)
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton.icon(onPressed: () => _open(context, a['statement_url']), icon: const Icon(Icons.open_in_new_rounded, size: 16), label: const Text('فتح الكشف')),
+        ),
+      if (balance > 0 && a['side'] != null) ...[
+        const SizedBox(height: 12),
+        const Text('أعمار الرصيد', style: TextStyle(fontWeight: FontWeight.w700)),
+        const SizedBox(height: 8),
+        GridView.count(
+          crossAxisCount: 3,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          mainAxisSpacing: 8,
+          crossAxisSpacing: 8,
+          childAspectRatio: 1.7,
+          children: [
+            for (final b in buckets)
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: c.outlineVariant)),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
+                  Text('${b['label']}', style: muted, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  const SizedBox(height: 2),
+                  FittedBox(
+                    child: Text(money(_d(b['amount'])),
+                        style: TextStyle(fontWeight: FontWeight.w700, color: b['key'] != 'current' && _d(b['amount']) > 0 ? c.error : null)),
+                  ),
+                ]),
+              ),
+          ],
+        ),
+      ],
+      if (docs.isNotEmpty) ...[
+        const SizedBox(height: 16),
+        Text('${supplier ? 'فواتير المشتريات المفتوحة' : 'الفواتير المفتوحة'} (${docs.length})', style: const TextStyle(fontWeight: FontWeight.w700)),
+        Card(
+          child: Column(children: [
+            for (final d in docs)
+              ListTile(
+                dense: true,
+                title: Text('\u2066${d['number']}\u2069', style: const TextStyle(fontWeight: FontWeight.w600)),
+                subtitle: Text('تستحق \u2066${d['due']}\u2069'),
+                trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
+                  Text(money(_d(d['open'])), style: const TextStyle(fontWeight: FontWeight.w700)),
+                  Text(
+                    d['days'] > 0 ? 'متأخر ${d['days']} يوم' : d['days'] == 0 ? 'يستحق اليوم' : 'باقي ${-d['days']} يوم',
+                    style: TextStyle(fontSize: 12, color: d['days'] > 0 ? c.error : c.onSurfaceVariant, fontWeight: d['days'] > 0 ? FontWeight.w700 : null),
+                  ),
+                ]),
+              ),
+          ]),
+        ),
+      ],
+      const SizedBox(height: 16),
+      const Text('آخر الحركات', style: TextStyle(fontWeight: FontWeight.w700)),
+      if (moves.isEmpty)
+        const EmptyState(icon: Icons.receipt_long_outlined, title: 'لا توجد حركات')
+      else
+        Card(
+          child: Column(children: [
+            for (final m in moves)
+              // inc = اللي يزيد المستحق (فاتورة البيع للعميل / فاتورة الشراء للمورد)، dec = السداد
+              (() {
+                final inc = _d(m[supplier ? 'credit' : 'debit']), dec = _d(m[supplier ? 'debit' : 'credit']);
+                return ListTile(
+                  dense: true,
+                  onTap: m['url'] == null ? null : () => _open(context, m['url']),
+                  // فاتورة مدفوع جزء منها: الأثر على الرصيد = الصافي، والمدفوع يظهر جنبها
+                  title: Text(inc > 0 && dec > 0 && dec < inc ? '${m['description']} · دُفع ${money(dec)}' : '${m['description']}'),
+                  subtitle: Text([_date(m['date']), if (m['document'] != null) '\u2066${m['document']}\u2069'].join(' · ')),
+                  trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
+                    Text(inc > 0 && inc == dec ? 'مسددة' : inc >= dec ? '+${money(inc - dec)}' : '−${money(dec - inc)}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                    Text('الرصيد ${money(supplier ? -_d(m['balance']) : _d(m['balance']))}', style: muted),
+                  ]),
+                );
+              })(),
+          ]),
+        ),
+    ]);
+  }
+}
+
+/// تحصيل دفعة: نقد (عهدة) أو شبكة (جهاز الفرع) أو تحويل (حساب + رقم العملية)
+class _CollectSheet extends StatefulWidget {
+  const _CollectSheet({required this.account});
+
+  final Map<String, dynamic> account;
+
+  @override
+  State<_CollectSheet> createState() => _CollectSheetState();
+}
+
+const _saudiBanks = ['البنك الأهلي السعودي', 'مصرف الراجحي', 'بنك الرياض', 'البنك السعودي الأول', 'البنك العربي الوطني', 'بنك البلاد', 'بنك الجزيرة', 'مصرف الإنماء', 'البنك السعودي للاستثمار', 'بنك الخليج الدولي'];
+
+String _ymd(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+class _CollectSheetState extends State<_CollectSheet> {
+  String _method = 'cash';
+  int? _terminal, _bank;
+  late final TextEditingController _amount, _ref = TextEditingController(), _note = TextEditingController();
+  final _chqNo = TextEditingController(), _chqBank = TextEditingController();
+  DateTime _due = DateTime.now();
+  bool _busy = false;
+  String? _error;
+  // فواتير محددة يسددها التحصيل (بترتيب الاختيار)، وإلا يتوزع على الأقدم
+  final List<int> _picked = [];
+
+  List<Map<String, dynamic>> get _docs => ((widget.account['open_documents'] as List?) ?? []).cast<Map<String, dynamic>>().where((d) => d['id'] != null).toList();
+
+  void _toggle(Map<String, dynamic> d, bool on) {
+    setState(() {
+      on ? _picked.add(d['id'] as int) : _picked.remove(d['id']);
+      if (_picked.isNotEmpty) {
+        final sum = _docs.where((x) => _picked.contains(x['id'])).fold<double>(0, (t, x) => t + _d(x['open']));
+        _amount.text = sum.toStringAsFixed(2);
+      }
+    });
+  }
+
+  /// المبلغ يتوزع على المختارة بترتيب اختيارها (الأخيرة ممكن جزئياً)
+  Map<String, double> _allocations(double amount) {
+    final out = <String, double>{};
+    var left = amount;
+    for (final id in _picked) {
+      if (left <= 0.004) break;
+      final open = _d(_docs.firstWhere((x) => x['id'] == id)['open']);
+      final v = left < open ? left : open;
+      out['$id'] = double.parse(v.toStringAsFixed(2));
+      left -= v;
+    }
+    return out;
+  }
+
+  List<Map<String, dynamic>> get _terminals => ((widget.account['collect'] as Map)['terminals'] as List).cast<Map<String, dynamic>>();
+  Map<String, dynamic>? get _custody => (widget.account['collect'] as Map)['custody'] as Map<String, dynamic>?;
+  double? get _available => _custody?['available'] == null ? null : _d(_custody!['available']);
+  List<Map<String, dynamic>> get _banks => ((widget.account['collect'] as Map)['accounts'] as List).cast<Map<String, dynamic>>();
+
+  @override
+  void initState() {
+    super.initState();
+    final a = widget.account;
+    // الافتراضي: المتأخر لو فيه، وإلا الرصيد كامل
+    final suggest = _d(a['overdue']) > 0 ? _d(a['overdue']) : _d(a['balance']);
+    _amount = TextEditingController(text: suggest > 0 ? suggest.toStringAsFixed(2) : '');
+    if (_terminals.isNotEmpty) _terminal = _terminals.first['id'] as int;
+    if (_banks.isNotEmpty) _bank = _banks.first['id'] as int;
+    // العهدة وصلت حدها: نبدأ بالشبكة بدل النقد
+    if (_available == 0 && _terminals.isNotEmpty) _method = 'card';
+  }
+
+  @override
+  void dispose() {
+    _amount.dispose();
+    _ref.dispose();
+    _note.dispose();
+    _chqNo.dispose();
+    _chqBank.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final amount = double.tryParse(_amount.text.trim().replaceAll(',', ''));
+    if (amount == null || amount <= 0) return setState(() => _error = 'اكتب المبلغ المستلم.');
+    if (_method == 'cheque' && (_chqNo.text.trim().isEmpty || _chqBank.text.trim().isEmpty)) return setState(() => _error = 'اكتب رقم الشيك والبنك.');
+    setState(() => (_busy = true, _error = null));
+    try {
+      final r = await context.read<AppState>().api.collectPayment(widget.account['id'], {
+        'method': _method,
+        'amount': amount,
+        if (_method == 'card') 'payment_terminal_id': _terminal,
+        if (_method == 'transfer') ...{'financial_account_id': _bank, 'reference': _ref.text.trim()},
+        if (_method == 'cheque') ...{'cheque_number': _chqNo.text.trim(), 'cheque_bank': _chqBank.text.trim(), 'due_date': _ymd(_due)},
+        if (_note.text.trim().isNotEmpty) 'note': _note.text.trim(),
+        if (_picked.isNotEmpty) 'allocations': _allocations(amount),
+      });
+      if (mounted) Navigator.pop(context, r);
+    } on ApiException catch (e) {
+      setState(() => (_error = e.message, _busy = false));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    final a = widget.account;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),
+      child: SingleChildScrollView(
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          const Text('تحصيل دفعة', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+          Text('${a['name']} · عليه ${money(_d(a['balance']))}', style: TextStyle(color: c.onSurfaceVariant)),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _amount,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800),
+            decoration: const InputDecoration(labelText: 'المبلغ المستلم', suffixText: 'ر.س'),
+          ),
+          const SizedBox(height: 12),
+          SegmentedButton<String>(
+            segments: [
+              const ButtonSegment(value: 'cash', icon: Icon(Icons.payments_outlined), label: Text('نقد')),
+              ButtonSegment(value: 'card', icon: const Icon(Icons.credit_card_rounded), label: const Text('شبكة'), enabled: _terminals.isNotEmpty),
+              ButtonSegment(value: 'transfer', icon: const Icon(Icons.account_balance_outlined), label: const Text('تحويل'), enabled: _banks.isNotEmpty),
+              const ButtonSegment(value: 'cheque', icon: Icon(Icons.receipt_long_outlined), label: Text('شيك')),
+            ],
+            showSelectedIcon: false,
+            selected: {_method},
+            onSelectionChanged: (v) => setState(() => _method = v.first),
+          ),
+          const SizedBox(height: 12),
+          if (_method == 'cash')
+            Text(
+              _available == null
+                  ? 'المبلغ يُسجّل في عهدتك لين تسلّمه للكاشير.'
+                  : _available! > 0
+                      ? 'يُسجّل في عهدتك · المتاح ${money(_available!)} من حد ${money(_d(_custody!['limit']))}'
+                      : 'عهدتك وصلت الحد (${money(_d(_custody!['limit']))}) — سلّم النقد للكاشير أو حصّل بالشبكة/التحويل.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: _available == 0 ? c.error : c.onSurfaceVariant, fontWeight: _available == 0 ? FontWeight.w600 : null),
+            ),
+          if (_method == 'card')
+            DropdownButtonFormField<int>(
+              initialValue: _terminal,
+              decoration: const InputDecoration(labelText: 'جهاز الشبكة'),
+              items: [for (final t in _terminals) DropdownMenuItem(value: t['id'] as int, child: Text('${t['name']} · ${t['terminal_id']}'))],
+              onChanged: (v) => setState(() => _terminal = v),
+            ),
+          if (_method == 'transfer') ...[
+            DropdownButtonFormField<int>(
+              initialValue: _bank,
+              decoration: const InputDecoration(labelText: 'الحساب المحوَّل إليه'),
+              items: [for (final b in _banks) DropdownMenuItem(value: b['id'] as int, child: Text('${b['name']}'))],
+              onChanged: (v) => setState(() => _bank = v),
+            ),
+            const SizedBox(height: 12),
+            TextField(controller: _ref, decoration: const InputDecoration(labelText: 'رقم التحويل')),
+          ],
+          if (_method == 'cheque') ...[
+            Row(children: [
+              Expanded(child: TextField(controller: _chqNo, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'رقم الشيك'))),
+              const SizedBox(width: 12),
+              Expanded(
+                child: InkWell(
+                  onTap: () async {
+                    final d = await showDatePicker(context: context, initialDate: _due, firstDate: DateTime.now().subtract(const Duration(days: 180)), lastDate: DateTime.now().add(const Duration(days: 730)));
+                    if (d != null) setState(() => _due = d);
+                  },
+                  child: InputDecorator(decoration: const InputDecoration(labelText: 'الاستحقاق'), child: Text(_ymd(_due))),
+                ),
+              ),
+            ]),
+            const SizedBox(height: 12),
+            Autocomplete<String>(
+              optionsBuilder: (v) => _saudiBanks.where((b) => v.text.isEmpty || b.contains(v.text)),
+              onSelected: (b) => _chqBank.text = b,
+              fieldViewBuilder: (context, ctrl, focus, onSubmit) =>
+                  TextField(controller: ctrl, focusNode: focus, onChanged: (v) => _chqBank.text = v, decoration: const InputDecoration(labelText: 'البنك المسحوب عليه')),
+            ),
+            const SizedBox(height: 8),
+            Text('الشيك يدخل «تحت التحصيل» ويتابعه المكتب لين يتحصّل في البنك — سلّم الورقة للكاشير.', textAlign: TextAlign.center, style: TextStyle(color: c.onSurfaceVariant, fontSize: 12)),
+          ],
+          if (_docs.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Card(
+              margin: EdgeInsets.zero,
+              clipBehavior: Clip.antiAlias,
+              child: ExpansionTile(
+                title: Text(_picked.isEmpty ? 'تسديد فواتير محددة' : 'تسديد ${_picked.length} فاتورة', style: const TextStyle(fontWeight: FontWeight.w600)),
+                subtitle: Text(_picked.isEmpty ? 'وإلا يتوزع المبلغ على الأقدم' : 'الباقي من المبلغ على الأقدم', style: TextStyle(fontSize: 12, color: c.onSurfaceVariant)),
+                children: [
+                  for (final d in _docs)
+                    CheckboxListTile(
+                      dense: true,
+                      value: _picked.contains(d['id']),
+                      onChanged: (v) => _toggle(d, v ?? false),
+                      title: Text('\u2066${d['number']}\u2069'),
+                      subtitle: Text(_d(d['days']) > 0 ? 'متأخرة ${d['days']} يوم' : 'تستحق \u2066${d['due']}\u2069',
+                          style: TextStyle(color: _d(d['days']) > 0 ? c.error : c.onSurfaceVariant, fontWeight: _d(d['days']) > 0 ? FontWeight.w600 : null)),
+                      secondary: Text(money(_d(d['open'])), style: const TextStyle(fontWeight: FontWeight.w700)),
+                    ),
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          TextField(controller: _note, decoration: const InputDecoration(labelText: 'ملاحظة (اختياري)')),
+          if (_error != null) ...[const SizedBox(height: 12), ErrorBox(_error!)],
+          const SizedBox(height: 16),
+          FilledButton(
+            onPressed: _busy ? null : _submit,
+            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+            child: _busy ? const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2.5)) : const Text('تأكيد الاستلام'),
+          ),
+        ]),
+      ),
+    );
+  }
+}

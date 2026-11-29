@@ -90,7 +90,9 @@ class _TablesScreenState extends State<TablesScreen> {
     setState(() => _handling.add(id));
     try {
       final order = await context.read<AppState>().api.handleTableRequest(id, _registerId!, accept: accept);
-      if (order != null) messenger.showSnackBar(SnackBar(content: Text('أُرسل طلب «${r['table']}» إلى المطبخ (الطلب رقم ${order['number']}).')));
+      if (order != null) {
+        messenger.showSnackBar(SnackBar(content: Text(order['held'] == true ? 'حُفظ طلب «${r['table']}» (رقم ${order['number']})، ويصل المطبخ بعد الدفع.' : 'أُرسل طلب «${r['table']}» إلى المطبخ (الطلب رقم ${order['number']}).')));
+      }
     } on ApiException catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(e.message)));
     } finally {
@@ -485,7 +487,7 @@ class _TableOrderScreenState extends State<TableOrderScreen> {
       }, id: o?['id']);
       if (!mounted) return;
       _changed = true;
-      toast(context, 'أُرسل الطلب #${saved['number']} إلى المطبخ.');
+      toast(context, saved['held'] == true ? 'حُفظ الطلب #${saved['number']}. يصل المطبخ بعد الدفع على الصندوق.' : 'أُرسل الطلب #${saved['number']} إلى المطبخ.');
       Navigator.pop(context, true);
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -609,7 +611,12 @@ class _TableOrderScreenState extends State<TableOrderScreen> {
                     Text(qty(l.quantity), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
                     IconButton(onPressed: () => setState(() => l.quantity++), icon: const Icon(Icons.add_circle_outline_rounded)),
                     const Spacer(),
-                    if (l.sent > 0)
+                    if (_order?['held'] == true && l.sent > 0)
+                      Padding(
+                        padding: const EdgeInsetsDirectional.only(end: 8),
+                        child: Text('بعد الدفع', style: TextStyle(color: c.onSurfaceVariant, fontSize: 12)),
+                      )
+                    else if (l.sent > 0)
                       Padding(
                         padding: const EdgeInsetsDirectional.only(end: 8),
                         child: Text(l.quantity == l.sent ? 'في المطبخ' : 'في المطبخ ${qty(l.sent)}', style: TextStyle(color: c.onSurfaceVariant, fontSize: 12)),

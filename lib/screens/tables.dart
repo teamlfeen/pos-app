@@ -594,11 +594,16 @@ class _MenuScreenState extends State<_MenuScreen> {
   String? _error;
   Timer? _debounce;
   int _seq = 0;
+  Set<int> _out = {}; // أصناف نفدت اليوم في الفرع: تظهر معطّلة (والخادم يرفض طلبها)
 
   @override
   void initState() {
     super.initState();
-    context.read<AppState>().api.categories().then((c) => mounted ? setState(() => _categories = c) : null, onError: (_) {});
+    final api = context.read<AppState>().api;
+    api.categories().then((c) => mounted ? setState(() => _categories = c) : null, onError: (_) {});
+    api.restaurant(widget.registerId).then((d) {
+      if (mounted) setState(() => _out = {for (final id in (d['sold_out'] as List? ?? const [])) (id as num).toInt()});
+    }, onError: (_) {});
     _load();
   }
 
@@ -681,13 +686,24 @@ class _MenuScreenState extends State<_MenuScreen> {
                           itemCount: _items.length,
                           separatorBuilder: (_, _) => const Divider(height: 1),
                           itemBuilder: (_, i) {
-                            final p = _items[i];
+                            final p = _items[i], out = _out.contains(p.id);
                             return ListTile(
-                              leading: ProductThumb(image: p.image, child: Icon(Icons.restaurant_rounded, color: c.onSurfaceVariant)),
-                              title: Text(p.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-                              subtitle: p.modifiers.isEmpty ? null : Text(p.modifiers.map((g) => g.name).join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis),
-                              trailing: Text(money(p.price), style: const TextStyle(fontWeight: FontWeight.w700)),
-                              onTap: () => _pick(p),
+                              enabled: !out,
+                              leading: Opacity(opacity: out ? .4 : 1, child: ProductThumb(image: p.image, child: Icon(Icons.restaurant_rounded, color: c.onSurfaceVariant))),
+                              title: Text(p.name, style: TextStyle(fontWeight: FontWeight.w600, decoration: out ? TextDecoration.lineThrough : null)),
+                              subtitle: out
+                                  ? const Text('نفد اليوم')
+                                  : p.modifiers.isEmpty
+                                      ? null
+                                      : Text(p.modifiers.map((g) => g.name).join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis),
+                              trailing: out
+                                  ? Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                      decoration: BoxDecoration(border: Border.all(color: c.outline), borderRadius: BorderRadius.circular(6)),
+                                      child: const Text('نفد', style: TextStyle(fontWeight: FontWeight.w700)),
+                                    )
+                                  : Text(money(p.price), style: const TextStyle(fontWeight: FontWeight.w700)),
+                              onTap: out ? null : () => _pick(p),
                             );
                           },
                         ),

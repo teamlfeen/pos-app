@@ -22,7 +22,8 @@ class TablesScreen extends StatefulWidget {
 }
 
 class _TablesScreenState extends State<TablesScreen> {
-  List<Map<String, dynamic>> _tables = [], _orders = [];
+  List<Map<String, dynamic>> _tables = [], _orders = [], _requests = [];
+  final Set<int> _handling = {};
   bool _loading = true;
   String? _error;
   int? _registerId;
@@ -61,12 +62,40 @@ class _TablesScreenState extends State<TablesScreen> {
       setState(() {
         _tables = (r['tables'] as List).cast<Map<String, dynamic>>();
         _orders = (r['orders'] as List).cast<Map<String, dynamic>>();
+        _requests = ((r['requests'] as List?) ?? const []).cast<Map<String, dynamic>>();
         _error = null;
       });
     } on ApiException catch (e) {
       if (mounted && !silent) setState(() => _error = e.message);
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  /// تأكيد طلب الضيف (يصل المطبخ على طلب الطاولة) أو رفضه، والاستدعاء وطلب الحساب «تم»
+  Future<void> _handle(Map<String, dynamic> r, bool accept) async {
+    final id = (r['id'] as num).toInt();
+    final messenger = ScaffoldMessenger.of(context);
+    if (!accept) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text('رفض طلب «${r['table']}»؟'),
+          content: const Text('يظهر للضيف أن المطعم اعتذر عن طلبه.'),
+          actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('رجوع')), FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('رفض'))],
+        ),
+      );
+      if (ok != true || !mounted) return;
+    }
+    setState(() => _handling.add(id));
+    try {
+      final order = await context.read<AppState>().api.handleTableRequest(id, _registerId!, accept: accept);
+      if (order != null) messenger.showSnackBar(SnackBar(content: Text('أُرسل طلب «${r['table']}» إلى المطبخ (الطلب رقم ${order['number']}).')));
+    } on ApiException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    } finally {
+      if (mounted) setState(() => _handling.remove(id));
+      _load(silent: true);
     }
   }
 
@@ -114,13 +143,20 @@ class _TablesScreenState extends State<TablesScreen> {
       body = const Center(child: CircularProgressIndicator());
     } else if (_error != null && _tables.isEmpty) {
       body = ListView(padding: const EdgeInsets.all(16), children: [ErrorBox(_error!)]);
-    } else if (_tables.isEmpty && others.isEmpty) {
+    } else if (_tables.isEmpty && others.isEmpty && _requests.isEmpty) {
       body = ListView(children: const [
         SizedBox(height: 80),
         EmptyState(icon: Icons.table_restaurant_outlined, title: 'لا توجد طاولات في هذا الفرع', subtitle: 'يضيفها المدير من الإعدادات ← الطاولات. ويمكنك الآن فتح طلب سفري أو توصيل.'),
       ]);
     } else {
       body = CustomScrollView(slivers: [
+        if (_requests.isNotEmpty) ...[
+          const SliverPadding(
+            padding: EdgeInsets.fromLTRB(16, 4, 16, 8),
+            sliver: SliverToBoxAdapter(child: Text('طلبات من الطاولات', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
+          ),
+          SliverList.builder(itemCount: _requests.length, itemBuilder: (_, i) => _RequestCard(request: _requests[i], busy: _handling.contains((_requests[i]['id'] as num).toInt()), onDone: (ok) => _handle(_requests[i], ok))),
+        ],
         SliverPadding(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
           sliver: SliverToBoxAdapter(
@@ -169,6 +205,46 @@ class _TablesScreenState extends State<TablesScreen> {
       floatingActionButton: app.register == null
           ? null
           : FloatingActionButton.extended(onPressed: _newOther, icon: const Icon(Icons.add_rounded), label: const Text('سفري أو توصيل')),
+    );
+  }
+}
+
+/// طلب ضيف من رمز QR الطاولة: الأصناف بإضافاتها، وزر التأكيد (أو «تم» للاستدعاء وطلب الحساب)
+class _RequestCard extends StatelessWidget {
+  final Map<String, dynamic> request;
+  final bool busy;
+  final ValueChanged<bool> onDone;
+  const _RequestCard({required this.request, required this.busy, required this.onDone});
+
+  @override
+  Widget build(BuildContext context) {
+    final r = request, c = Theme.of(context).colorScheme;
+    final isOrder = r['kind'] == 'order';
+    final items = ((r['items'] as List?) ?? const []).cast<Map<String, dynamic>>();
+    final meta = [if (r['guests'] != null) '${r['guests']} أشخاص', if (r['notes'] != null) '${r['notes']}', if (isOrder) 'تقديري ${money(_d(r['total']))}'];
+    return Card(
+      margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: c.onSurface, width: 1.5)),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Expanded(child: Text('${r['table']} · ${r['kind_label']}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700))),
+            Text(_ago((r['minutes'] as num).toInt()), style: TextStyle(fontSize: 12, color: c.onSurfaceVariant)),
+          ]),
+          for (final it in items)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text('${it['quantity']} × ${it['name']}${it['mods'] != null ? ' (${it['mods']})' : ''}${it['note'] != null ? ' — ${it['note']}' : ''}'),
+            ),
+          if (meta.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(meta.join(' · '), style: TextStyle(fontSize: 12, color: c.onSurfaceVariant))),
+          const SizedBox(height: 10),
+          Row(children: [
+            Expanded(child: FilledButton(onPressed: busy ? null : () => onDone(true), child: Text(isOrder ? 'تأكيد وإرسال للمطبخ' : 'تم'))),
+            if (isOrder) ...[const SizedBox(width: 8), OutlinedButton(onPressed: busy ? null : () => onDone(false), child: const Text('رفض'))],
+          ]),
+        ]),
+      ),
     );
   }
 }

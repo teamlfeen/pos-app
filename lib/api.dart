@@ -213,6 +213,10 @@ class Api {
 
   Future<void> cancelRestaurantOrder(int id, int revision) => post('/restaurant/orders/$id/cancel', {'revision': revision});
 
+  /// طلب الضيف من رمز QR الطاولة: التأكيد يضيفه إلى طلب الطاولة ويرسله للمطبخ (يُرجع الطلب، أو null للاستدعاء)
+  Future<Map<String, dynamic>?> handleTableRequest(int id, int registerId, {required bool accept}) async =>
+      (await post('/restaurant/requests/$id/${accept ? 'accept' : 'reject'}', {'register': registerId}))['order'] as Map<String, dynamic>?;
+
   Future<Map<String, dynamic>> purchaseRequests({int page = 1}) => get('/purchase-requests', {'page': page});
 
   Future<List<dynamic>> purchaseRequestLocations() async => (await get('/purchase-requests/locations'))['data'] as List;

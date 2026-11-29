@@ -14,8 +14,8 @@ import 'transfer_requests.dart';
 
 /// فتح الطلب المرتبط بالإشعار (طلب فاتورة → التفاصيل، طلب شراء → القائمة)
 void openNoteTarget(BuildContext context, StaffNote n) {
-  // «الطلب جاهز» من المطبخ: تبويب الطاولات (رقمه 4) بعد إغلاق ما فوقه
-  if (n.refType == 'restaurant_order') {
+  // «الطلب جاهز» من المطبخ وطلبات الضيوف من رمز QR الطاولة: تبويب الطاولات (رقمه 4) بعد إغلاق ما فوقه
+  if (n.refType == 'restaurant_order' || n.refType == 'table_request') {
     Navigator.of(context).popUntil((r) => r.isFirst);
     HomeShell.goTo(context, 4);
     return;

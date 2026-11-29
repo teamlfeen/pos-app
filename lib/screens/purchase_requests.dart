@@ -178,7 +178,7 @@ class _RequestCard extends StatelessWidget {
               label: const Text('إلغاء الطلب'),
               onPressed: () async {
                 try {
-                  await context.read<AppState>().api.cancelPurchaseRequest(r['id']);
+                  await context.read<AppState>().api.cancelPurchaseRequest(r['key'] as String);
                   if (ctx.mounted) Navigator.pop(ctx);
                   onChanged();
                 } on ApiException catch (e) {

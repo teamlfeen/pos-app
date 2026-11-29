@@ -89,7 +89,7 @@ class _TablesScreenState extends State<TablesScreen> {
     }
     setState(() => _handling.add(id));
     try {
-      final order = await context.read<AppState>().api.handleTableRequest(id, _registerId!, accept: accept);
+      final order = await context.read<AppState>().api.handleTableRequest(r['key'] as String, _registerId!, accept: accept);
       if (order != null) {
         messenger.showSnackBar(SnackBar(content: Text(order['held'] == true ? 'حُفظ طلب «${r['table']}» (رقم ${order['number']})، ويصل المطبخ بعد الدفع.' : 'أُرسل طلب «${r['table']}» إلى المطبخ (الطلب رقم ${order['number']}).')));
       }
@@ -484,7 +484,7 @@ class _TableOrderScreenState extends State<TableOrderScreen> {
           for (final l in _lines)
             {'product_id': l.productId, 'quantity': l.quantity, if (l.note.isNotEmpty) 'note': l.note, 'modifiers': l.mods.map((m) => m.id).toList()},
         ],
-      }, id: o?['id']);
+      }, key: o?['key'] as String?);
       if (!mounted) return;
       _changed = true;
       toast(context, saved['held'] == true ? 'حُفظ الطلب #${saved['number']}. يصل المطبخ بعد الدفع على الصندوق.' : 'أُرسل الطلب #${saved['number']} إلى المطبخ.');
@@ -501,7 +501,7 @@ class _TableOrderScreenState extends State<TableOrderScreen> {
 
   Future<void> _reload() async {
     try {
-      final fresh = await context.read<AppState>().api.restaurantOrder(_order!['id']);
+      final fresh = await context.read<AppState>().api.restaurantOrder(_order!['key'] as String);
       if (mounted) setState(() => _use(fresh));
     } on ApiException catch (e) {
       if (mounted) toast(context, e.message);
@@ -522,7 +522,7 @@ class _TableOrderScreenState extends State<TableOrderScreen> {
     );
     if (ok != true || !mounted) return;
     try {
-      await context.read<AppState>().api.cancelRestaurantOrder(_order!['id'], (_order!['revision'] as num).toInt());
+      await context.read<AppState>().api.cancelRestaurantOrder(_order!['key'] as String, (_order!['revision'] as num).toInt());
       if (!mounted) return;
       toast(context, 'أُلغي الطلب.');
       Navigator.pop(context, true);

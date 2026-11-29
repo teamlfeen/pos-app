@@ -50,7 +50,7 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
 
   Future<void> _pickup(Map<String, dynamic> o) async {
     try {
-      await context.read<AppState>().api.pickupDelivery(o['id']);
+      await context.read<AppState>().api.pickupDelivery(o['key'] as String);
       if (mounted) toast(context, 'بالتوفيق — الطلب ${o['number']} معك الآن');
       _load();
     } on ApiException catch (e) {
@@ -60,7 +60,7 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
 
   Future<void> _arrived(Map<String, dynamic> o) async {
     try {
-      final r = await context.read<AppState>().api.arrivedDelivery(o['id']);
+      final r = await context.read<AppState>().api.arrivedDelivery(o['key'] as String);
       if (!mounted) return;
       _load();
       await _open(context, '${r['whatsapp_url']}');
@@ -302,7 +302,7 @@ class _DeliverSheetState extends State<_DeliverSheet> {
       _error = null;
     });
     try {
-      final r = await context.read<AppState>().api.deliverOrder(widget.order['id'], _method, terminalId: _method == 'card' ? _terminal : null);
+      final r = await context.read<AppState>().api.deliverOrder(widget.order['key'] as String, _method, terminalId: _method == 'card' ? _terminal : null);
       if (mounted) Navigator.pop(context, r);
     } on ApiException catch (e) {
       setState(() {

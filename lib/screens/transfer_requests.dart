@@ -284,7 +284,7 @@ class _RequestCard extends StatelessWidget {
               label: const Text('رفض الطلب'),
               onPressed: () async {
                 final note = await _askReason(ctx);
-                if (note != null && ctx.mounted) await act(ctx, () => app.api.rejectTransferRequest(r['id'], note), 'تم رفض الطلب ${r['number']}');
+                if (note != null && ctx.mounted) await act(ctx, () => app.api.rejectTransferRequest(r['key'] as String, note), 'تم رفض الطلب ${r['number']}');
               },
             ),
           ] else if (r['status'] == 'pending') ...[
@@ -292,7 +292,7 @@ class _RequestCard extends StatelessWidget {
             OutlinedButton.icon(
               icon: const Icon(Icons.close_rounded),
               label: const Text('إلغاء الطلب'),
-              onPressed: () => act(ctx, () => app.api.cancelTransferRequest(r['id']), 'تم إلغاء الطلب'),
+              onPressed: () => act(ctx, () => app.api.cancelTransferRequest(r['key'] as String), 'تم إلغاء الطلب'),
             ),
           ],
         ]),
@@ -356,7 +356,7 @@ class _DispatchTransferScreenState extends State<DispatchTransferScreen> {
       _error = null;
     });
     try {
-      final r = await context.read<AppState>().api.dispatchTransferRequest(widget.r['id'], quantities: {for (final e in _q.entries) '${e.key}': e.value}, note: _note.text.trim(),
+      final r = await context.read<AppState>().api.dispatchTransferRequest(widget.r['key'] as String, quantities: {for (final e in _q.entries) '${e.key}': e.value}, note: _note.text.trim(),
           serials: {for (final e in _sn.entries) if (e.value.isNotEmpty) '${e.key}': e.value.toList()});
       if (mounted) Navigator.pop(context, r);
     } on ApiException catch (e) {
@@ -785,7 +785,7 @@ class _ReceiveTransferScreenState extends State<ReceiveTransferScreen> {
     }
     setState(() => _busy = true);
     try {
-      await context.read<AppState>().api.receiveTransferRequest(widget.r['id'], lines: {
+      await context.read<AppState>().api.receiveTransferRequest(widget.r['key'] as String, lines: {
         for (final i in _items)
           '${i['product_id']}': _rej[i['product_id']]!.qty > 0
               ? {

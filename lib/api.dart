@@ -110,8 +110,8 @@ class Api {
     return Paged((r['data'] as List).map((e) => Product.fromJson(e)).toList(), meta['current_page'], meta['last_page'], meta['total']);
   }
 
-  Future<VariantSet> variants(int parentId, int registerId, {int? partyId}) async =>
-      VariantSet.fromJson(await get('/products/$parentId/variants', {'register_id': registerId, 'party_id': partyId}));
+  Future<VariantSet> variants(String parentKey, int registerId, {int? partyId}) async =>
+      VariantSet.fromJson(await get('/products/$parentKey/variants', {'register_id': registerId, 'party_id': partyId}));
 
   /// باركود الكرتون يرجّع الوحدة معه
   Future<(Product, int?)> barcode(String code, int registerId, {int? partyId}) async {
@@ -132,7 +132,7 @@ class Api {
     return Paged((r['data'] as List).map((e) => InvoiceRequest.fromJson(e)).toList(), meta['current_page'], meta['last_page'], meta['total']);
   }
 
-  Future<InvoiceRequest> request(int id) async => InvoiceRequest.fromJson((await get('/invoice-requests/$id'))['data']);
+  Future<InvoiceRequest> request(String key) async => InvoiceRequest.fromJson((await get('/invoice-requests/$key'))['data']);
 
   // ── الحضور ──
   Future<AttendanceStatus> attendance() async => AttendanceStatus.fromJson((await get('/attendance'))['data']);
@@ -142,8 +142,8 @@ class Api {
 
   Future<Quote> createQuote(Map<String, dynamic> data) async => Quote.fromJson((await post('/quotations', data))['data']);
 
-  Future<InvoiceRequest> cancelRequest(int id) async =>
-      InvoiceRequest.fromJson((await post('/invoice-requests/$id/cancel'))['data']);
+  Future<InvoiceRequest> cancelRequest(String key) async =>
+      InvoiceRequest.fromJson((await post('/invoice-requests/$key/cancel'))['data']);
 
   // طلبات الشراء الداخلية (احتياج الفرع)
   // ── طلبات تحويل المخزون ──
@@ -152,21 +152,21 @@ class Api {
   Future<Map<String, dynamic>> transferRequestLocations() => get('/transfer-requests/locations');
 
   // توصيلات المندوب: طلباته، الاستلام من الفرع، التسليم والتحصيل
-  Future<Map<String, dynamic>> customerAccount(int id, {bool supplier = false}) async => (await get('/${supplier ? 'suppliers' : 'customers'}/$id/account'))['data'];
+  Future<Map<String, dynamic>> customerAccount(String key, {bool supplier = false}) async => (await get('/${supplier ? 'suppliers' : 'customers'}/$key/account'))['data'];
   Future<List<Customer>> suppliers(String q) async => ((await get('/suppliers', {'q': q}))['data'] as List).map((e) => Customer.fromJson(e)).toList();
-  Future<Map<String, dynamic>> customerStatementLink(int id, {bool renew = false}) async =>
-      (await post('/customers/$id/statement-link', {if (renew) 'renew': true}))['data'];
+  Future<Map<String, dynamic>> customerStatementLink(String key, {bool renew = false}) async =>
+      (await post('/customers/$key/statement-link', {if (renew) 'renew': true}))['data'];
   Future<Map<String, dynamic>> myCollections({int days = 1}) async => (await get('/collections/mine', {'days': days}))['data'];
-  Future<Map<String, dynamic>> collectPayment(int customerId, Map<String, dynamic> data) async => (await post('/customers/$customerId/payments', data))['data'];
+  Future<Map<String, dynamic>> collectPayment(String customerKey, Map<String, dynamic> data) async => (await post('/customers/$customerKey/payments', data))['data'];
   Future<Map<String, dynamic>> deliveries() => get('/deliveries');
 
-  Future<Map<String, dynamic>> pickupDelivery(int id) async => (await post('/deliveries/$id/pickup'))['data'];
+  Future<Map<String, dynamic>> pickupDelivery(String key) async => (await post('/deliveries/$key/pickup'))['data'];
 
   /// وصلت عند العميل: يرجع الطلب + رابط واتساب برسالة جاهزة
-  Future<Map<String, dynamic>> arrivedDelivery(int id) async => post('/deliveries/$id/arrived');
+  Future<Map<String, dynamic>> arrivedDelivery(String key) async => post('/deliveries/$key/arrived');
 
-  Future<Map<String, dynamic>> deliverOrder(int id, String method, {int? terminalId}) async =>
-      (await post('/deliveries/$id/deliver', {'method': method, 'payment_terminal_id': ?terminalId}))['data'];
+  Future<Map<String, dynamic>> deliverOrder(String key, String method, {int? terminalId}) async =>
+      (await post('/deliveries/$key/deliver', {'method': method, 'payment_terminal_id': ?terminalId}))['data'];
 
   /// رصيد بطاقة هدية (الرمز السري لو البطاقة تطلبه)
   Future<Map<String, dynamic>> giftCard(String code, {String? pin}) async => (await get('/gift-cards/lookup', {'code': code, if (pin != null && pin.isNotEmpty) 'pin': pin}))['data'];
@@ -176,18 +176,18 @@ class Api {
 
   Future<Map<String, dynamic>> submitTransferRequest(Map<String, dynamic> data) async => (await post('/transfer-requests', data))['data'];
 
-  Future<Map<String, dynamic>> cancelTransferRequest(int id) async => (await post('/transfer-requests/$id/cancel'))['data'];
+  Future<Map<String, dynamic>> cancelTransferRequest(String key) async => (await post('/transfer-requests/$key/cancel'))['data'];
 
   /// صرف (أمين مخزون المصدر): quantities [item_id => الكمية]
   /// serials [item_id => القطع المختارة] للأصناف المتتبَّعة (بدونها الأقدم)
-  Future<Map<String, dynamic>> dispatchTransferRequest(int id, {Map<String, double>? quantities, String? note, Map<String, List<String>>? serials}) async =>
-      (await post('/transfer-requests/$id/dispatch', {'quantities': ?quantities, if (note != null && note.isNotEmpty) 'review_note': note, if (serials != null && serials.isNotEmpty) 'serials': serials}))['data'];
+  Future<Map<String, dynamic>> dispatchTransferRequest(String key, {Map<String, double>? quantities, String? note, Map<String, List<String>>? serials}) async =>
+      (await post('/transfer-requests/$key/dispatch', {'quantities': ?quantities, if (note != null && note.isNotEmpty) 'review_note': note, if (serials != null && serials.isNotEmpty) 'serials': serials}))['data'];
 
-  Future<Map<String, dynamic>> rejectTransferRequest(int id, String note) async => (await post('/transfer-requests/$id/reject', {'review_note': note}))['data'];
+  Future<Map<String, dynamic>> rejectTransferRequest(String key, String note) async => (await post('/transfer-requests/$key/reject', {'review_note': note}))['data'];
 
   /// lines [product_id => الكمية] أو [product_id => {received, rejected, reason, action, note}]
-  Future<Map<String, dynamic>> receiveTransferRequest(int id, {Map<String, Object>? lines, String? notes}) async =>
-      (await post('/transfer-requests/$id/receive', {'lines': ?lines, if (notes != null && notes.isNotEmpty) 'notes': notes}))['data'];
+  Future<Map<String, dynamic>> receiveTransferRequest(String key, {Map<String, Object>? lines, String? notes}) async =>
+      (await post('/transfer-requests/$key/receive', {'lines': ?lines, if (notes != null && notes.isNotEmpty) 'notes': notes}))['data'];
 
   // ── الإشعارات (نتيجة طلبات الموظف) ──
   Future<Map<String, dynamic>> notifications({int page = 1}) => get('/notifications', {'page': page});
@@ -205,17 +205,17 @@ class Api {
   // ── وضع النادل (المطعم) ──
   Future<Map<String, dynamic>> restaurant(int registerId) async => (await get('/restaurant', {'register_id': registerId}))['data'];
 
-  Future<Map<String, dynamic>> restaurantOrder(int id) async => (await get('/restaurant/orders/$id'))['order'];
+  Future<Map<String, dynamic>> restaurantOrder(String key) async => (await get('/restaurant/orders/$key'))['order'];
 
   /// حفظ الطلب وإرسال الفرق إلى المطبخ (جديد أو تعديل بنسخته revision)
-  Future<Map<String, dynamic>> saveRestaurantOrder(Map<String, dynamic> data, {int? id}) async =>
-      (await post(id == null ? '/restaurant/orders' : '/restaurant/orders/$id', data))['order'];
+  Future<Map<String, dynamic>> saveRestaurantOrder(Map<String, dynamic> data, {String? key}) async =>
+      (await post(key == null ? '/restaurant/orders' : '/restaurant/orders/$key', data))['order'];
 
-  Future<void> cancelRestaurantOrder(int id, int revision) => post('/restaurant/orders/$id/cancel', {'revision': revision});
+  Future<void> cancelRestaurantOrder(String key, int revision) => post('/restaurant/orders/$key/cancel', {'revision': revision});
 
   /// طلب الضيف من رمز QR الطاولة: التأكيد يضيفه إلى طلب الطاولة ويرسله للمطبخ (يُرجع الطلب، أو null للاستدعاء)
-  Future<Map<String, dynamic>?> handleTableRequest(int id, int registerId, {required bool accept}) async =>
-      (await post('/restaurant/requests/$id/${accept ? 'accept' : 'reject'}', {'register': registerId}))['order'] as Map<String, dynamic>?;
+  Future<Map<String, dynamic>?> handleTableRequest(String key, int registerId, {required bool accept}) async =>
+      (await post('/restaurant/requests/$key/${accept ? 'accept' : 'reject'}', {'register': registerId}))['order'] as Map<String, dynamic>?;
 
   Future<Map<String, dynamic>> purchaseRequests({int page = 1}) => get('/purchase-requests', {'page': page});
 
@@ -223,5 +223,5 @@ class Api {
 
   Future<Map<String, dynamic>> submitPurchaseRequest(Map<String, dynamic> data) async => (await post('/purchase-requests', data))['data'];
 
-  Future<Map<String, dynamic>> cancelPurchaseRequest(int id) async => (await post('/purchase-requests/$id/cancel'))['data'];
+  Future<Map<String, dynamic>> cancelPurchaseRequest(String key) async => (await post('/purchase-requests/$key/cancel'))['data'];
 }

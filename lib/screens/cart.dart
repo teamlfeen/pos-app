@@ -38,7 +38,7 @@ class _CartScreenState extends State<CartScreen> {
       if (!mounted) return;
       toast(context, 'أُرسل الطلب ${req.number} للصندوق');
       HomeShell.goTo(context, 2);
-      Navigator.push(context, MaterialPageRoute(builder: (_) => RequestDetailScreen(id: req.id, initial: req)));
+      Navigator.push(context, MaterialPageRoute(builder: (_) => RequestDetailScreen(requestKey: req.key, initial: req)));
     } on ApiException catch (e) {
       if (mounted) toast(context, e.message);
     } finally {

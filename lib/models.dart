@@ -110,6 +110,7 @@ class ProductUnit {
 class Product {
   Product({
     required this.id,
+    this.key = '',
     required this.sku,
     required this.name,
     this.category,
@@ -131,6 +132,7 @@ class Product {
 
   factory Product.fromJson(Map<String, dynamic> j) => Product(
         id: j['id'],
+        key: j['key'] as String? ?? '',
         sku: '${j['sku'] ?? ''}',
         name: '${j['name']}',
         category: j['category']?['name']?.toString(),
@@ -151,6 +153,8 @@ class Product {
       );
 
   final int id;
+  /// المعرّف العشوائي في مسارات الـ API (الرقم للعلاقات وجسم الطلب)
+  final String key;
   final String sku;
   final String name;
   /// رابط صورة الصنف (WebP مصغّرة) أو null
@@ -193,12 +197,13 @@ class BundlePart {
 }
 
 class VariantGroup {
-  VariantGroup({required this.parentId, required this.name, required this.count, required this.priceMin, required this.priceMax, required this.stock, this.image});
+  VariantGroup({required this.parentId, this.parentKey = '', required this.name, required this.count, required this.priceMin, required this.priceMax, required this.stock, this.image});
 
   factory VariantGroup.fromJson(Map<String, dynamic> j) => VariantGroup(
-      parentId: j['parent_id'], name: '${j['name']}', count: j['count'] ?? 0, priceMin: _d(j['price_min']), priceMax: _d(j['price_max']), stock: _d(j['stock']), image: j['image']?.toString());
+      parentId: j['parent_id'], parentKey: j['parent_key'] as String? ?? '', name: '${j['name']}', count: j['count'] ?? 0, priceMin: _d(j['price_min']), priceMax: _d(j['price_max']), stock: _d(j['stock']), image: j['image']?.toString());
 
   final int parentId;
+  final String parentKey;
   final String? image;
   final String name;
   final int count;
@@ -218,16 +223,18 @@ class VariantOption {
 
 /// كل متغيرات صنف أب مع خياراته
 class VariantSet {
-  VariantSet(this.parentId, this.name, this.options, this.variants);
+  VariantSet(this.parentId, this.parentKey, this.name, this.options, this.variants);
 
   factory VariantSet.fromJson(Map<String, dynamic> j) => VariantSet(
         j['parent']['id'],
+        j['parent']['key'] as String? ?? '',
         '${j['parent']['name']}',
         ((j['parent']['options'] ?? []) as List).map((e) => VariantOption.fromJson(e)).toList(),
         ((j['data'] ?? []) as List).map((e) => Product.fromJson(e)).toList(),
       );
 
   final int parentId;
+  final String parentKey;
   final String name;
   final List<VariantOption> options;
   final List<Product> variants;
@@ -244,12 +251,13 @@ class VariantSet {
 }
 
 class Customer {
-  Customer(this.id, this.name, this.phone, this.vatNumber, {this.loyaltyPoints = 0, this.priceList, this.balance = 0});
+  Customer(this.id, this.name, this.phone, this.vatNumber, {this.key = '', this.loyaltyPoints = 0, this.priceList, this.balance = 0});
 
   factory Customer.fromJson(Map<String, dynamic> j) => Customer(j['id'], '${j['name']}', j['phone']?.toString(), j['vat_number']?.toString(),
-      loyaltyPoints: (j['loyalty_points'] as num?)?.toInt() ?? 0, priceList: (j['price_list'] as Map?)?['name']?.toString(), balance: (j['balance'] as num?)?.toDouble() ?? 0);
+      key: j['key'] as String? ?? '', loyaltyPoints: (j['loyalty_points'] as num?)?.toInt() ?? 0, priceList: (j['price_list'] as Map?)?['name']?.toString(), balance: (j['balance'] as num?)?.toDouble() ?? 0);
 
   final int id;
+  final String key;
   final String name;
   final String? phone;
   final String? vatNumber;
@@ -296,6 +304,7 @@ class IssuedInvoice {
 class InvoiceRequest {
   InvoiceRequest({
     required this.id,
+    this.key = '',
     required this.number,
     required this.status,
     required this.statusLabel,
@@ -313,6 +322,7 @@ class InvoiceRequest {
 
   factory InvoiceRequest.fromJson(Map<String, dynamic> j) => InvoiceRequest(
         id: j['id'],
+        key: j['key'] as String? ?? '',
         number: '${j['number']}',
         status: '${j['status']}',
         statusLabel: '${j['status_label']}',
@@ -329,6 +339,7 @@ class InvoiceRequest {
       );
 
   final int id;
+  final String key;
   final String number;
   final String status;
   final String statusLabel;
@@ -385,9 +396,10 @@ String minutesLabel(int m) => m < 60 ? '$m د' : '${m ~/ 60} س${m % 60 > 0 ? ' 
 
 /// عرض سعر أُرسل للعميل من التطبيق
 class Quote {
-  Quote({required this.id, required this.number, required this.statusLabel, required this.total, required this.customerName, this.customerPhone, this.publicUrl, this.pdfUrl, this.validUntil});
+  Quote({required this.id, this.key = '', required this.number, required this.statusLabel, required this.total, required this.customerName, this.customerPhone, this.publicUrl, this.pdfUrl, this.validUntil});
 
   final int id;
+  final String key;
   final String number;
   final String statusLabel;
   final double total;
@@ -399,6 +411,7 @@ class Quote {
 
   factory Quote.fromJson(Map<String, dynamic> j) => Quote(
         id: j['id'] as int,
+        key: j['key'] as String? ?? '',
         number: '${j['order_number'] ?? j['number']}',
         statusLabel: '${j['status_label']}',
         total: (j['total'] as num).toDouble(),
@@ -412,7 +425,7 @@ class Quote {
 
 /// إشعار للموظف: اعتماد/رفض/طلب من المورد لطلب الشراء، أو تحصيل/رفض طلب الفاتورة
 class StaffNote {
-  StaffNote({required this.id, required this.kind, required this.title, required this.body, required this.tone, this.refType, this.refId, this.read = false, this.createdAt});
+  StaffNote({required this.id, required this.kind, required this.title, required this.body, required this.tone, this.refType, this.refId, this.refKey, this.read = false, this.createdAt});
 
   factory StaffNote.fromJson(Map<String, dynamic> j) => StaffNote(
         id: '${j['id']}',
@@ -422,6 +435,7 @@ class StaffNote {
         tone: '${j['tone'] ?? 'info'}',
         refType: j['ref_type'] as String?,
         refId: (j['ref_id'] as num?)?.toInt(),
+        refKey: j['ref_key'] as String?,
         read: j['read'] == true,
         createdAt: DateTime.tryParse('${j['created_at']}')?.toLocal(),
       );
@@ -429,6 +443,8 @@ class StaffNote {
   final String id, kind, title, body, tone;
   final String? refType;
   final int? refId;
+  /// مفتاح العنصر في مسار الـ API (لفتح التفاصيل)
+  final String? refKey;
   bool read;
   final DateTime? createdAt;
 }

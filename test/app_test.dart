@@ -87,6 +87,7 @@ void main() {
           return _json({
             'data': {
               'id': 7,
+              'key': 'req7key0000000000000',
               'number': 'REQ-MAIN-000007',
               'status': 'accepted',
               'status_label': 'تم إصدار الفاتورة',
@@ -107,7 +108,8 @@ void main() {
       final (p, unit) = await api.barcode('222', 3);
       expect(unit, 5);
       expect(p.unitById(unit).name, 'علبة');
-      final r = await api.request(7);
+      final r = await api.request('req7key0000000000000');
+      expect(r.key, 'req7key0000000000000');
       expect(r.isPending, isFalse);
       expect(r.invoice!.total, 270);
       expect(r.branchName, 'الرئيسي');
@@ -133,6 +135,7 @@ void main() {
     final set = VariantSet.fromJson({
       'parent': {
         'id': 7,
+        'key': 'shoe7key000000000000',
         'name': 'حذاء رياضي',
         'options': [
           {'name': 'اللون', 'values': ['أسود', 'أبيض']},
@@ -141,6 +144,7 @@ void main() {
       },
       'data': [v(1, 'أسود', '42', 3, 239), v(2, 'أسود', '44', 0, 259), v(3, 'أبيض', '42', 0, 239), v(4, 'أبيض', '44', 5, 259)],
     });
+    expect(set.parentKey, 'shoe7key000000000000');
     expect(set.match({'اللون': 'أسود'}), isNull);
     expect(set.match({'اللون': 'أبيض', 'المقاس': '44'})!.id, 4);
     expect(set.match({'اللون': 'أبيض', 'المقاس': '44'})!.variantLabel, 'أبيض / 44');
@@ -150,18 +154,21 @@ void main() {
     // بدون اختيار: كل قيمة لها متغير متوفر
     expect(set.available('اللون', 'أبيض', {}), isTrue);
 
-    final grouped = Product.fromJson({...v(1, 'أسود', '42', 3, 239), 'group': {'parent_id': 7, 'name': 'حذاء رياضي', 'count': 4, 'price_min': 239, 'price_max': 259, 'stock': 8}});
+    final grouped = Product.fromJson({...v(1, 'أسود', '42', 3, 239), 'group': {'parent_id': 7, 'parent_key': 'shoe7key000000000000', 'name': 'حذاء رياضي', 'count': 4, 'price_min': 239, 'price_max': 259, 'stock': 8}});
     expect(grouped.group!.count, 4);
     expect(grouped.group!.priceMax, 259);
+    expect(grouped.group!.parentKey, 'shoe7key000000000000');
     expect(Customer.fromJson({'id': 1, 'name': 'محمد', 'loyalty_points': 679}).loyaltyPoints, 679);
+    expect(Customer.fromJson({'id': 1, 'key': 'cust1key000000000000', 'name': 'محمد'}).key, 'cust1key000000000000');
   });
 
   test('staff notification parses and links to its request', () {
     final n = StaffNote.fromJson({
       'id': '9b1c', 'kind': 'invoice_request.accepted', 'title': 'تم تحصيل طلب الفاتورة REQ-1', 'body': 'الفاتورة INV-1',
-      'tone': 'good', 'ref_type': 'invoice_request', 'ref_id': 7, 'read': false, 'created_at': '2026-11-27T10:00:00+03:00',
+      'tone': 'good', 'ref_type': 'invoice_request', 'ref_id': 7, 'ref_key': 'req7key0000000000000', 'read': false, 'created_at': '2026-11-27T10:00:00+03:00',
     });
     expect(n.refId, 7);
+    expect(n.refKey, 'req7key0000000000000');
     expect(n.refType, 'invoice_request');
     expect(n.read, isFalse);
     expect(n.createdAt, isNotNull);
@@ -190,11 +197,13 @@ void main() {
       final paths = <String>[];
       final api = Api(baseUrl: 'http://x', token: 't', client: MockClient((req) async {
         paths.add('${req.method} ${req.url.path}');
-        return _json({'order': {'id': 5, 'number': 2}});
+        return _json({'order': {'id': 5, 'key': 'ord5key0000000000000', 'number': 2}});
       }));
       await api.saveRestaurantOrder({'items': []});
-      await api.saveRestaurantOrder({'items': []}, id: 5);
-      expect(paths, ['POST /api/v1/restaurant/orders', 'POST /api/v1/restaurant/orders/5']);
+      await api.saveRestaurantOrder({'items': []}, key: 'ord5key0000000000000');
+      await api.restaurantOrder('ord5key0000000000000');
+      await api.cancelRestaurantOrder('ord5key0000000000000', 1);
+      expect(paths, ['POST /api/v1/restaurant/orders', 'POST /api/v1/restaurant/orders/ord5key0000000000000', 'GET /api/v1/restaurant/orders/ord5key0000000000000', 'POST /api/v1/restaurant/orders/ord5key0000000000000/cancel']);
     });
   });
 }

@@ -21,7 +21,7 @@ void openNoteTarget(BuildContext context, StaffNote n) {
     return;
   }
   final page = switch (n.refType) {
-    'invoice_request' when n.refId != null => RequestDetailScreen(id: n.refId!),
+    'invoice_request' when n.refKey != null && n.refKey!.isNotEmpty => RequestDetailScreen(requestKey: n.refKey!),
     'purchase_request' => const PurchaseRequestsScreen(),
     'transfer_request' => const TransferRequestsScreen(),
     'online_order' => const DeliveriesScreen(),

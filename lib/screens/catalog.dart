@@ -372,7 +372,7 @@ class _GroupTile extends StatelessWidget {
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () => showVariantPicker(context, g.parentId),
+        onTap: () => showVariantPicker(context, g.parentKey),
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: Row(children: [
@@ -408,16 +408,16 @@ class _GroupTile extends StatelessWidget {
   }
 }
 
-Future<void> showVariantPicker(BuildContext context, int parentId) => showModalBottomSheet(
+Future<void> showVariantPicker(BuildContext context, String parentKey) => showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      builder: (_) => _VariantSheet(parentId),
+      builder: (_) => _VariantSheet(parentKey),
     );
 
 class _VariantSheet extends StatefulWidget {
-  const _VariantSheet(this.parentId);
+  const _VariantSheet(this.parentKey);
 
-  final int parentId;
+  final String parentKey;
 
   @override
   State<_VariantSheet> createState() => _VariantSheetState();
@@ -438,7 +438,7 @@ class _VariantSheetState extends State<_VariantSheet> {
   Future<void> _load() async {
     final app = context.read<AppState>();
     try {
-      final set = await app.api.variants(widget.parentId, app.register!.id, partyId: app.customer?.id);
+      final set = await app.api.variants(widget.parentKey, app.register!.id, partyId: app.customer?.id);
       if (!mounted) return;
       setState(() {
         _set = set;

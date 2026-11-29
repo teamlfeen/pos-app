@@ -131,7 +131,7 @@ class _RequestTile extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () async {
-          await Navigator.push(context, MaterialPageRoute(builder: (_) => RequestDetailScreen(id: r.id, initial: r)));
+          await Navigator.push(context, MaterialPageRoute(builder: (_) => RequestDetailScreen(requestKey: r.key, initial: r)));
           onChanged();
         },
         child: Padding(
@@ -166,9 +166,9 @@ class _RequestTile extends StatelessWidget {
 }
 
 class RequestDetailScreen extends StatefulWidget {
-  const RequestDetailScreen({super.key, required this.id, this.initial});
+  const RequestDetailScreen({super.key, required this.requestKey, this.initial});
 
-  final int id;
+  final String requestKey;
   final InvoiceRequest? initial;
 
   @override
@@ -198,7 +198,7 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
 
   Future<void> _reload() async {
     try {
-      final r = await context.read<AppState>().api.request(widget.id);
+      final r = await context.read<AppState>().api.request(widget.requestKey);
       if (!mounted) return;
       final wasPending = _r?.isPending ?? false;
       setState(() => _r = r);
@@ -221,7 +221,7 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
     if (ok != true || !mounted) return;
     setState(() => _busy = true);
     try {
-      final r = await context.read<AppState>().api.cancelRequest(widget.id);
+      final r = await context.read<AppState>().api.cancelRequest(widget.requestKey);
       if (mounted) setState(() => _r = r);
     } on ApiException catch (e) {
       if (mounted) toast(context, e.message);

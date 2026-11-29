@@ -99,7 +99,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
                                   Text(widget.suppliers ? (cu.balance < 0 ? 'مستحق له' : 'لنا عنده') : (cu.balance > 0 ? 'عليه' : 'له'), style: TextStyle(fontSize: 12, color: c.onSurfaceVariant)),
                                 ]),
                           onTap: () async {
-                            await Navigator.push(context, MaterialPageRoute(builder: (_) => CustomerAccountScreen(cu.id, cu.name, supplier: widget.suppliers)));
+                            await Navigator.push(context, MaterialPageRoute(builder: (_) => CustomerAccountScreen(cu.key, cu.name, supplier: widget.suppliers)));
                             _summary.currentState?.reload(); // بعد تحصيل دفعة تتحدث العهدة
                           },
                         );
@@ -113,9 +113,10 @@ class _CustomersScreenState extends State<CustomersScreen> {
 
 /// حساب عميل: الرصيد والائتمان، أعمار الرصيد، الفواتير المفتوحة، آخر الحركات، ومشاركة الكشف والتذكير بالواتساب
 class CustomerAccountScreen extends StatefulWidget {
-  const CustomerAccountScreen(this.id, this.name, {super.key, this.supplier = false});
+  const CustomerAccountScreen(this.partyKey, this.name, {super.key, this.supplier = false});
 
-  final int id;
+  /// مفتاح العميل أو المورد في مسار الـ API
+  final String partyKey;
   final String name;
   final bool supplier;
 
@@ -136,7 +137,7 @@ class _CustomerAccountScreenState extends State<CustomerAccountScreen> {
 
   Future<void> _load() async {
     try {
-      final a = await context.read<AppState>().api.customerAccount(widget.id, supplier: widget.supplier);
+      final a = await context.read<AppState>().api.customerAccount(widget.partyKey, supplier: widget.supplier);
       if (mounted) setState(() => (_a = a, _error = null));
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
@@ -146,7 +147,7 @@ class _CustomerAccountScreenState extends State<CustomerAccountScreen> {
   Future<void> _share({bool whatsapp = true}) async {
     setState(() => _sharing = true);
     try {
-      final r = await context.read<AppState>().api.customerStatementLink(widget.id);
+      final r = await context.read<AppState>().api.customerStatementLink(widget.partyKey);
       if (!mounted) return;
       setState(() => _a = {...?_a, 'statement_url': r['statement_url']});
       if (whatsapp && r['whatsapp_url'] != null) {
@@ -456,7 +457,7 @@ class _CollectSheetState extends State<_CollectSheet> {
     if (_method == 'cheque' && (_chqNo.text.trim().isEmpty || _chqBank.text.trim().isEmpty)) return setState(() => _error = 'اكتب رقم الشيك والبنك.');
     setState(() => (_busy = true, _error = null));
     try {
-      final r = await context.read<AppState>().api.collectPayment(widget.account['id'], {
+      final r = await context.read<AppState>().api.collectPayment(widget.account['key'] as String, {
         'method': _method,
         'amount': amount,
         if (_method == 'card') 'payment_terminal_id': _terminal,

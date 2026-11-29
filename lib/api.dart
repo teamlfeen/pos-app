@@ -202,6 +202,17 @@ class Api {
 
   Future<void> readAllNotifications() => post('/notifications/read-all');
 
+  // ── وضع النادل (المطعم) ──
+  Future<Map<String, dynamic>> restaurant(int registerId) async => (await get('/restaurant', {'register_id': registerId}))['data'];
+
+  Future<Map<String, dynamic>> restaurantOrder(int id) async => (await get('/restaurant/orders/$id'))['order'];
+
+  /// حفظ الطلب وإرسال الفرق إلى المطبخ (جديد أو تعديل بنسخته revision)
+  Future<Map<String, dynamic>> saveRestaurantOrder(Map<String, dynamic> data, {int? id}) async =>
+      (await post(id == null ? '/restaurant/orders' : '/restaurant/orders/$id', data))['order'];
+
+  Future<void> cancelRestaurantOrder(int id, int revision) => post('/restaurant/orders/$id/cancel', {'revision': revision});
+
   Future<Map<String, dynamic>> purchaseRequests({int page = 1}) => get('/purchase-requests', {'page': page});
 
   Future<List<dynamic>> purchaseRequestLocations() async => (await get('/purchase-requests/locations'))['data'] as List;

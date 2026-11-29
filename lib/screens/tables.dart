@@ -1,0 +1,807 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../api.dart';
+import '../models.dart';
+import '../state.dart';
+import '../theme.dart';
+import '../widgets.dart';
+
+double _d(dynamic v) => v == null ? 0 : (v is num ? v.toDouble() : double.tryParse('$v') ?? 0);
+String _ago(int m) => m < 1 ? 'الآن' : (m < 60 ? 'منذ $m د' : 'منذ ${m ~/ 60} س ${m % 60} د');
+
+/// وضع النادل: خريطة طاولات فرع الصندوق والطلبات المفتوحة. الطاولة المشغولة بلون الحبر،
+/// وفتحها يعرض طلبها لإضافة أصناف وإرسالها للمطبخ. الدفع على الصندوق من «الطاولات» في نقطة البيع.
+class TablesScreen extends StatefulWidget {
+  const TablesScreen({super.key});
+
+  @override
+  State<TablesScreen> createState() => _TablesScreenState();
+}
+
+class _TablesScreenState extends State<TablesScreen> {
+  List<Map<String, dynamic>> _tables = [], _orders = [];
+  bool _loading = true;
+  String? _error;
+  int? _registerId;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    // تحديث دوري: نادل آخر أو الكاشير يفتح طاولة أو يغلقها
+    _timer = Timer.periodic(const Duration(seconds: 25), (_) => _load(silent: true));
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final id = context.watch<AppState>().register?.id;
+    if (id != _registerId) {
+      _registerId = id;
+      _load();
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load({bool silent = false}) async {
+    final id = _registerId;
+    if (id == null || !mounted) return;
+    if (!silent) setState(() => _loading = true);
+    try {
+      final r = await context.read<AppState>().api.restaurant(id);
+      if (!mounted) return;
+      setState(() {
+        _tables = (r['tables'] as List).cast<Map<String, dynamic>>();
+        _orders = (r['orders'] as List).cast<Map<String, dynamic>>();
+        _error = null;
+      });
+    } on ApiException catch (e) {
+      if (mounted && !silent) setState(() => _error = e.message);
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _openTable(Map<String, dynamic> t) async {
+    final order = _orders.where((o) => o['id'] == t['order_id']).firstOrNull;
+    if (order != null) return _open(order: order);
+    final guests = await showModalBottomSheet<int>(context: context, showDragHandle: true, builder: (_) => _GuestsSheet(table: '${t['name']}', seats: (t['seats'] as num?)?.toInt() ?? 4));
+    if (guests != null) _open(table: t, guests: guests);
+  }
+
+  Future<void> _newOther() async {
+    final service = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Padding(padding: EdgeInsets.only(bottom: 8), child: Text('طلب جديد', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700))),
+          ListTile(leading: const Icon(Icons.takeout_dining_outlined), title: const Text('سفري'), onTap: () => Navigator.pop(ctx, 'takeaway')),
+          ListTile(leading: const Icon(Icons.delivery_dining_outlined), title: const Text('توصيل'), onTap: () => Navigator.pop(ctx, 'delivery')),
+          const SizedBox(height: 8),
+        ]),
+      ),
+    );
+    if (service != null) _open(service: service);
+  }
+
+  Future<void> _open({Map<String, dynamic>? order, Map<String, dynamic>? table, int? guests, String service = 'dine_in'}) async {
+    final changed = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => TableOrderScreen(registerId: _registerId!, order: order, table: table, guests: guests, service: order?['service'] ?? service)),
+    );
+    if (changed == true) _load(silent: true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.watch<AppState>();
+    final c = Theme.of(context).colorScheme;
+    final others = _orders.where((o) => o['table_id'] == null).toList();
+    final busy = _tables.where((t) => t['order_id'] != null).length;
+    Widget body;
+    if (app.register == null) {
+      body = const EmptyState(icon: Icons.point_of_sale_outlined, title: 'اختر الصندوق أولًا', subtitle: 'من «حسابي» ← الصندوق، لتظهر طاولات فرعه.');
+    } else if (_loading && _tables.isEmpty) {
+      body = const Center(child: CircularProgressIndicator());
+    } else if (_error != null && _tables.isEmpty) {
+      body = ListView(padding: const EdgeInsets.all(16), children: [ErrorBox(_error!)]);
+    } else if (_tables.isEmpty && others.isEmpty) {
+      body = ListView(children: const [
+        SizedBox(height: 80),
+        EmptyState(icon: Icons.table_restaurant_outlined, title: 'لا توجد طاولات في هذا الفرع', subtitle: 'يضيفها المدير من الإعدادات ← الطاولات. ويمكنك الآن فتح طلب سفري أو توصيل.'),
+      ]);
+    } else {
+      body = CustomScrollView(slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+          sliver: SliverToBoxAdapter(
+            child: Text('${_tables.length} طاولة · $busy مشغولة', style: TextStyle(color: c.onSurfaceVariant)),
+          ),
+        ),
+        SliverPadding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          sliver: SliverGrid.builder(
+            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 130, mainAxisExtent: 96, crossAxisSpacing: 10, mainAxisSpacing: 10),
+            itemCount: _tables.length,
+            itemBuilder: (_, i) => _TableTile(table: _tables[i], order: _orders.where((o) => o['id'] == _tables[i]['order_id']).firstOrNull, onTap: () => _openTable(_tables[i])),
+          ),
+        ),
+        if (others.isNotEmpty) ...[
+          const SliverPadding(
+            padding: EdgeInsets.fromLTRB(16, 20, 16, 8),
+            sliver: SliverToBoxAdapter(child: Text('سفري وتوصيل', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
+          ),
+          SliverList.builder(
+            itemCount: others.length,
+            itemBuilder: (_, i) {
+              final o = others[i];
+              return Card(
+                margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  title: Text('#${o['number']} · ${o['service_label']}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                  subtitle: Text('${o['party'] ?? 'بدون عميل'} · ${(o['items'] as List).length} صنف · ${_ago((o['minutes'] as num).toInt())}'),
+                  trailing: Text(money(_d(o['total'])), style: const TextStyle(fontWeight: FontWeight.w700)),
+                  onTap: () => _open(order: o),
+                ),
+              );
+            },
+          ),
+        ],
+        const SliverToBoxAdapter(child: SizedBox(height: 96)),
+      ]);
+    }
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('الطاولات'),
+        actions: [IconButton(tooltip: 'تحديث', onPressed: _load, icon: const Icon(Icons.refresh_rounded))],
+      ),
+      body: RefreshIndicator(onRefresh: _load, child: body),
+      floatingActionButton: app.register == null
+          ? null
+          : FloatingActionButton.extended(onPressed: _newOther, icon: const Icon(Icons.add_rounded), label: const Text('سفري أو توصيل')),
+    );
+  }
+}
+
+class _TableTile extends StatelessWidget {
+  const _TableTile({required this.table, required this.order, required this.onTap});
+
+  final Map<String, dynamic> table;
+  final Map<String, dynamic>? order;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    final o = order;
+    final fg = o != null ? c.onPrimary : c.onSurface;
+    return Material(
+      color: o != null ? c.primary : c.surface,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: o != null ? c.primary : c.outlineVariant)),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('${table['name']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: fg, fontWeight: FontWeight.w700)),
+            if (table['area'] != null) Text('${table['area']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: fg.withValues(alpha: .75), fontSize: 12)),
+            const Spacer(),
+            if (o != null) ...[
+              Text('#${o['number']} · ${money(_d(o['total']))}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: fg, fontSize: 12, fontWeight: FontWeight.w600)),
+              Text(_ago((o['minutes'] as num).toInt()), style: TextStyle(color: fg.withValues(alpha: .8), fontSize: 11)),
+            ] else
+              Text('${table['seats']} مقاعد · فارغة', style: TextStyle(color: c.onSurfaceVariant, fontSize: 12)),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+class _GuestsSheet extends StatefulWidget {
+  const _GuestsSheet({required this.table, required this.seats});
+
+  final String table;
+  final int seats;
+
+  @override
+  State<_GuestsSheet> createState() => _GuestsSheetState();
+}
+
+class _GuestsSheetState extends State<_GuestsSheet> {
+  late int _n = widget.seats.clamp(1, 2);
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text('فتح ${widget.table}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 4),
+          const Text('عدد الأشخاص'),
+          const SizedBox(height: 12),
+          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            IconButton.outlined(onPressed: _n > 1 ? () => setState(() => _n--) : null, icon: const Icon(Icons.remove_rounded)),
+            SizedBox(width: 64, child: Text('$_n', textAlign: TextAlign.center, style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700))),
+            IconButton.outlined(onPressed: _n < 500 ? () => setState(() => _n++) : null, icon: const Icon(Icons.add_rounded)),
+          ]),
+          const SizedBox(height: 16),
+          SizedBox(width: double.infinity, child: FilledButton(onPressed: () => Navigator.pop(context, _n), child: const Text('فتح الطلب'))),
+        ]),
+      ),
+    );
+  }
+}
+
+/// سطر في طلب الطاولة. [sent] = ما وصل المطبخ من هذا السطر (من آخر حفظ)
+class _Line {
+  _Line({required this.productId, required this.name, required this.unitPrice, this.quantity = 1, this.note = '', this.mods = const [], this.sent = 0, this.product});
+
+  final int productId;
+  final String name;
+  final double unitPrice;
+  double quantity;
+  String note;
+  List<({int id, String name, double price})> mods;
+  double sent;
+  Product? product;
+
+  String get key => '$productId|$note|${(mods.map((m) => m.id).toList()..sort()).join(',')}';
+  double get total => quantity * (unitPrice + mods.fold(0.0, (s, m) => s + m.price));
+}
+
+/// طلب الطاولة (أو السفري): الأصناف بإضافاتها وملاحظة المطبخ، و«إرسال للمطبخ» يرسل ما تغيّر فقط
+class TableOrderScreen extends StatefulWidget {
+  const TableOrderScreen({super.key, required this.registerId, this.order, this.table, this.guests, required this.service});
+
+  final int registerId;
+  final Map<String, dynamic>? order;
+  final Map<String, dynamic>? table;
+  final int? guests;
+  final String service;
+
+  @override
+  State<TableOrderScreen> createState() => _TableOrderScreenState();
+}
+
+class _TableOrderScreenState extends State<TableOrderScreen> {
+  Map<String, dynamic>? _order;
+  final List<_Line> _lines = [];
+  late int? _guests = widget.guests;
+  final _notes = TextEditingController();
+  bool _busy = false, _changed = false;
+
+  static const _services = {'dine_in': 'محلي', 'takeaway': 'سفري', 'delivery': 'توصيل'};
+
+  @override
+  void initState() {
+    super.initState();
+    _use(widget.order);
+  }
+
+  @override
+  void dispose() {
+    _notes.dispose();
+    super.dispose();
+  }
+
+  void _use(Map<String, dynamic>? o) {
+    _order = o;
+    if (o == null) return;
+    _guests = (o['guests'] as num?)?.toInt();
+    _notes.text = '${o['notes'] ?? ''}';
+    _lines
+      ..clear()
+      ..addAll((o['items'] as List).map((i) {
+        final q = _d(i['quantity']);
+        // سعر الوحدة التقديري: من إجمالي الطلب لا يُستخرج، فيُحسب من الصنف عند تحميل القائمة؛ وحتى ذلك من السعر المحفوظ إن وُجد
+        return _Line(
+          productId: i['product_id'],
+          name: '${i['name']}',
+          unitPrice: _d(i['price']),
+          quantity: q,
+          note: '${i['note'] ?? ''}',
+          mods: ((i['modifiers'] ?? []) as List).map((m) => (id: m['id'] as int, name: '${m['name']}', price: _d(m['price']))).toList(),
+          sent: _d(i['sent'] ?? q),
+        );
+      }));
+    _reprice();
+  }
+
+  /// أسعار الأصناف الحالية بسعر الفرع (الإجمالي تقديري، والصندوق يحسب الفاتورة النهائية)
+  Future<void> _reprice() async {
+    final ids = _lines.where((l) => l.product == null).map((l) => l.productId).toSet().toList();
+    if (ids.isEmpty) return;
+    try {
+      final page = await context.read<AppState>().api.products(registerId: widget.registerId, ids: ids);
+      final byId = {for (final p in page.items) p.id: p};
+      if (!mounted) return;
+      setState(() {
+        for (var i = 0; i < _lines.length; i++) {
+          final l = _lines[i], p = byId[l.productId];
+          if (p == null || l.product != null) continue;
+          _lines[i] = _Line(productId: l.productId, name: l.name, unitPrice: p.price, quantity: l.quantity, note: l.note, mods: l.mods, sent: l.sent, product: p);
+        }
+      });
+    } on ApiException catch (_) {}
+  }
+
+  String get _place {
+    final o = _order;
+    if (o != null) return '#${o['number']} · ${o['place'] ?? _services[o['service']]}';
+    return widget.table != null ? '${widget.table!['name']}' : 'طلب ${_services[widget.service]}';
+  }
+
+  double get _total => _lines.fold(0.0, (s, l) => s + l.total);
+
+  /// ما تغيّر عن آخر إرسال للمطبخ (إضافة أو نقص أو حذف)
+  bool get _dirty {
+    final o = _order;
+    if (o == null) return _lines.isNotEmpty;
+    final sent = <String, double>{};
+    for (final i in o['items'] as List) {
+      final mods = ((i['modifiers'] ?? []) as List).map((m) => m['id'] as int).toList()..sort();
+      final k = '${i['product_id']}|${i['note'] ?? ''}|${mods.join(',')}';
+      sent[k] = (sent[k] ?? 0) + _d(i['sent'] ?? i['quantity']);
+    }
+    final now = <String, double>{};
+    for (final l in _lines) {
+      now[l.key] = (now[l.key] ?? 0) + l.quantity;
+    }
+    if (sent.length != now.length) return true;
+    return now.entries.any((e) => (sent[e.key] ?? -1) != e.value) || _notes.text.trim() != '${o['notes'] ?? ''}'.trim() || _guests != (o['guests'] as num?)?.toInt();
+  }
+
+  Future<void> _add() async {
+    final picked = await Navigator.push<_Line>(context, MaterialPageRoute(builder: (_) => _MenuScreen(registerId: widget.registerId)));
+    if (picked == null || !mounted) return;
+    setState(() {
+      final same = _lines.where((l) => l.key == picked.key).firstOrNull;
+      same != null ? same.quantity += picked.quantity : _lines.add(picked);
+    });
+  }
+
+  Future<void> _editNote(_Line l) async {
+    final ctrl = TextEditingController(text: l.note);
+    final note = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('ملاحظة للمطبخ: ${l.name}'),
+        content: TextField(controller: ctrl, autofocus: true, maxLength: 120, decoration: const InputDecoration(hintText: 'بدون بصل، حار، مستوى الاستواء…')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: const Text('حفظ')),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (note != null && note != l.note) setState(() => l.note = note);
+  }
+
+  Future<void> _send() async {
+    if (_lines.isEmpty) return toast(context, 'أضف صنفًا واحدًا على الأقل.');
+    setState(() => _busy = true);
+    final o = _order;
+    try {
+      final saved = await context.read<AppState>().api.saveRestaurantOrder({
+        'cash_register_id': widget.registerId,
+        'service': o?['service'] ?? widget.service,
+        'table_id': o?['table_id'] ?? widget.table?['id'],
+        'guests': _guests,
+        'notes': _notes.text.trim().isEmpty ? null : _notes.text.trim(),
+        'revision': o?['revision'],
+        'items': [
+          for (final l in _lines)
+            {'product_id': l.productId, 'quantity': l.quantity, if (l.note.isNotEmpty) 'note': l.note, 'modifiers': l.mods.map((m) => m.id).toList()},
+        ],
+      }, id: o?['id']);
+      if (!mounted) return;
+      _changed = true;
+      toast(context, 'أُرسل الطلب #${saved['number']} إلى المطبخ.');
+      Navigator.pop(context, true);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      toast(context, e.message);
+      // نسخة أقدم (عدّله جهاز آخر): تُحمّل آخر نسخة
+      if (o != null && e.status == 422 && e.message.contains('جهاز آخر')) _reload();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _reload() async {
+    try {
+      final fresh = await context.read<AppState>().api.restaurantOrder(_order!['id']);
+      if (mounted) setState(() => _use(fresh));
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.message);
+    }
+  }
+
+  Future<void> _cancel() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('إلغاء الطلب #${_order!['number']}؟'),
+        content: const Text('تصل المطبخ تذكرة بإلغاء ما أُرسل، وتفرغ الطاولة. وإذا وصل شيء إلى المطبخ يحتاج الإلغاء إلى المدير.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('رجوع')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('إلغاء الطلب')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await context.read<AppState>().api.cancelRestaurantOrder(_order!['id'], (_order!['revision'] as num).toInt());
+      if (!mounted) return;
+      toast(context, 'أُلغي الطلب.');
+      Navigator.pop(context, true);
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.message);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    final dirty = _dirty;
+    return PopScope(
+      canPop: !dirty || _busy,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        final leave = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('لم يُرسل التعديل إلى المطبخ'),
+            content: const Text('هل تخرج دون إرسال؟'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('البقاء')),
+              TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('خروج دون إرسال')),
+            ],
+          ),
+        );
+        if (leave == true && context.mounted) Navigator.pop(context, _changed);
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(_place),
+          actions: [
+            if (_order != null)
+              PopupMenuButton<String>(
+                onSelected: (v) => v == 'cancel' ? _cancel() : _reload(),
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'reload', child: Text('تحديث الطلب')),
+                  PopupMenuItem(value: 'cancel', child: Text('إلغاء الطلب')),
+                ],
+              ),
+          ],
+        ),
+        body: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 120), children: [
+          if ((_order?['service'] ?? widget.service) == 'dine_in')
+            Card(
+              margin: const EdgeInsets.only(bottom: 10),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                child: Row(children: [
+                  const Icon(Icons.groups_outlined),
+                  const SizedBox(width: 10),
+                  const Expanded(child: Text('عدد الأشخاص')),
+                  IconButton(onPressed: (_guests ?? 1) > 1 ? () => setState(() => _guests = (_guests ?? 1) - 1) : null, icon: const Icon(Icons.remove_rounded)),
+                  Text('${_guests ?? '—'}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+                  IconButton(onPressed: () => setState(() => _guests = (_guests ?? 0) + 1), icon: const Icon(Icons.add_rounded)),
+                ]),
+              ),
+            ),
+          if (_lines.isEmpty)
+            const Padding(
+              padding: EdgeInsets.only(top: 40),
+              child: EmptyState(icon: Icons.restaurant_menu_rounded, title: 'الطلب فارغ', subtitle: 'أضف الأصناف من القائمة، ثم أرسلها إلى المطبخ.'),
+            ),
+          for (final (i, l) in _lines.indexed)
+            Card(
+              margin: const EdgeInsets.only(bottom: 8),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 10, 6, 10),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(children: [
+                    Expanded(child: Text(l.name, style: const TextStyle(fontWeight: FontWeight.w700))),
+                    Text(money(l.total), style: const TextStyle(fontWeight: FontWeight.w600)),
+                    PopupMenuButton<String>(
+                      onSelected: (v) => v == 'note' ? _editNote(l) : setState(() => _lines.removeAt(i)),
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(value: 'note', child: Text('ملاحظة للمطبخ')),
+                        PopupMenuItem(value: 'remove', child: Text('حذف')),
+                      ],
+                    ),
+                  ]),
+                  if (l.mods.isNotEmpty) Text(l.mods.map((m) => m.name).join('، '), style: TextStyle(color: c.onSurfaceVariant, fontSize: 13)),
+                  if (l.note.isNotEmpty) Text('ملاحظة: ${l.note}', style: TextStyle(color: c.onSurfaceVariant, fontSize: 13)),
+                  Row(children: [
+                    IconButton(onPressed: l.quantity > 1 ? () => setState(() => l.quantity--) : null, icon: const Icon(Icons.remove_circle_outline_rounded)),
+                    Text(qty(l.quantity), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                    IconButton(onPressed: () => setState(() => l.quantity++), icon: const Icon(Icons.add_circle_outline_rounded)),
+                    const Spacer(),
+                    if (l.sent > 0)
+                      Padding(
+                        padding: const EdgeInsetsDirectional.only(end: 8),
+                        child: Text(l.quantity == l.sent ? 'في المطبخ' : 'في المطبخ ${qty(l.sent)}', style: TextStyle(color: c.onSurfaceVariant, fontSize: 12)),
+                      )
+                    else
+                      Padding(
+                        padding: const EdgeInsetsDirectional.only(end: 8),
+                        child: Text('جديد', style: TextStyle(color: c.primary, fontSize: 12, fontWeight: FontWeight.w700)),
+                      ),
+                  ]),
+                ]),
+              ),
+            ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(onPressed: _add, icon: const Icon(Icons.add_rounded), label: const Text('إضافة صنف')),
+          const SizedBox(height: 12),
+          TextField(controller: _notes, maxLength: 500, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'ملاحظة على الطلب (اختيارية)')),
+        ]),
+        bottomNavigationBar: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+            child: Row(children: [
+              Expanded(
+                child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('الإجمالي التقديري', style: TextStyle(color: c.onSurfaceVariant, fontSize: 12)),
+                  Text(money(_total), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                ]),
+              ),
+              FilledButton.icon(
+                onPressed: _busy || !dirty ? null : _send,
+                icon: _busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.soup_kitchen_outlined),
+                label: const Text('إرسال للمطبخ'),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// قائمة الطعام: البحث والتصنيفات، والصنف ذو الإضافات يفتح اختيارها
+class _MenuScreen extends StatefulWidget {
+  const _MenuScreen({required this.registerId});
+
+  final int registerId;
+
+  @override
+  State<_MenuScreen> createState() => _MenuScreenState();
+}
+
+class _MenuScreenState extends State<_MenuScreen> {
+  List<Category> _categories = [];
+  List<Product> _items = [];
+  int? _category;
+  String _q = '';
+  bool _loading = true;
+  String? _error;
+  Timer? _debounce;
+  int _seq = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    context.read<AppState>().api.categories().then((c) => mounted ? setState(() => _categories = c) : null, onError: (_) {});
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final seq = ++_seq;
+    setState(() => _loading = true);
+    try {
+      final page = await context.read<AppState>().api.products(registerId: widget.registerId, q: _q, categoryId: _category);
+      if (!mounted || seq != _seq) return;
+      setState(() {
+        _items = page.items;
+        _error = null;
+      });
+    } on ApiException catch (e) {
+      if (mounted && seq == _seq) setState(() => _error = e.message);
+    } finally {
+      if (mounted && seq == _seq) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _pick(Product p) async {
+    if (p.modifiers.isEmpty) return Navigator.pop(context, _Line(productId: p.id, name: p.name, unitPrice: p.price, product: p));
+    final line = await showModalBottomSheet<_Line>(context: context, isScrollControlled: true, showDragHandle: true, builder: (_) => _ModifiersSheet(product: p));
+    if (line != null && mounted) Navigator.pop(context, line);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(title: const Text('القائمة')),
+      body: Column(children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+          child: TextField(
+            autofocus: false,
+            decoration: const InputDecoration(prefixIcon: Icon(Icons.search_rounded), hintText: 'ابحث باسم الصنف أو رقمه'),
+            onChanged: (v) {
+              _debounce?.cancel();
+              _debounce = Timer(const Duration(milliseconds: 300), () {
+                _q = v.trim();
+                _load();
+              });
+            },
+          ),
+        ),
+        if (_categories.isNotEmpty)
+          SizedBox(
+            height: 44,
+            child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 12), children: [
+              for (final cat in [null, ..._categories])
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: ChoiceChip(
+                    label: Text(cat?.name ?? 'الكل'),
+                    selected: _category == cat?.id,
+                    onSelected: (_) {
+                      _category = cat?.id;
+                      _load();
+                    },
+                  ),
+                ),
+            ]),
+          ),
+        Expanded(
+          child: _error != null
+              ? ListView(padding: const EdgeInsets.all(16), children: [ErrorBox(_error!)])
+              : _loading && _items.isEmpty
+                  ? const Center(child: CircularProgressIndicator())
+                  : _items.isEmpty
+                      ? const EmptyState(icon: Icons.search_off_rounded, title: 'لا توجد أصناف مطابقة')
+                      : ListView.separated(
+                          padding: const EdgeInsets.fromLTRB(8, 4, 8, 24),
+                          itemCount: _items.length,
+                          separatorBuilder: (_, _) => const Divider(height: 1),
+                          itemBuilder: (_, i) {
+                            final p = _items[i];
+                            return ListTile(
+                              leading: ProductThumb(image: p.image, child: Icon(Icons.restaurant_rounded, color: c.onSurfaceVariant)),
+                              title: Text(p.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+                              subtitle: p.modifiers.isEmpty ? null : Text(p.modifiers.map((g) => g.name).join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis),
+                              trailing: Text(money(p.price), style: const TextStyle(fontWeight: FontWeight.w700)),
+                              onTap: () => _pick(p),
+                            );
+                          },
+                        ),
+        ),
+      ]),
+    );
+  }
+}
+
+/// اختيار الإضافات والكمية والملاحظة للصنف. المجموعة الإجبارية تُختار قبل الإضافة، والخيار الافتراضي مختار مسبقًا
+class _ModifiersSheet extends StatefulWidget {
+  const _ModifiersSheet({required this.product});
+
+  final Product product;
+
+  @override
+  State<_ModifiersSheet> createState() => _ModifiersSheetState();
+}
+
+class _ModifiersSheetState extends State<_ModifiersSheet> {
+  late final Map<int, Set<int>> _picked = {
+    for (final g in widget.product.modifiers) g.id: g.options.where((o) => o.isDefault).take(g.max ?? 1000).map((o) => o.id).toSet(),
+  };
+  double _qty = 1;
+  final _note = TextEditingController();
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  void _toggle(ModifierGroup g, ModifierOption o) {
+    setState(() {
+      final s = _picked[g.id]!;
+      if (g.single) {
+        s
+          ..clear()
+          ..add(o.id);
+      } else if (!s.remove(o.id) && (g.max == null || s.length < g.max!)) {
+        s.add(o.id);
+      }
+    });
+  }
+
+  List<ModifierGroup> get _missing => widget.product.modifiers.where((g) => _picked[g.id]!.length < g.min).toList();
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.product, c = Theme.of(context).colorScheme;
+    final chosen = [
+      for (final g in p.modifiers)
+        for (final o in g.options)
+          if (_picked[g.id]!.contains(o.id)) (id: o.id, name: o.name, price: o.price),
+    ];
+    final total = _qty * (p.price + chosen.fold(0.0, (s, m) => s + m.price));
+    final missing = _missing;
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .85),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Row(children: [
+                Expanded(child: Text(p.name, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700))),
+                Text(money(p.price), style: TextStyle(color: c.onSurfaceVariant)),
+              ]),
+            ),
+            Flexible(
+              child: ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(20, 8, 20, 8), children: [
+                for (final g in p.modifiers) ...[
+                  Padding(
+                    padding: const EdgeInsets.only(top: 10, bottom: 6),
+                    child: Text(
+                      '${g.name} · ${g.min > 0 ? 'إجباري' : 'اختياري'}${g.single ? ' · خيار واحد' : (g.max != null ? ' · حتى ${g.max}' : '')}',
+                      style: TextStyle(fontWeight: FontWeight.w700, color: missing.contains(g) ? c.error : null),
+                    ),
+                  ),
+                  Wrap(spacing: 8, runSpacing: 8, children: [
+                    for (final o in g.options)
+                      FilterChip(
+                        label: Text(o.price > 0 ? '${o.name}  +${money(o.price)}' : o.name),
+                        selected: _picked[g.id]!.contains(o.id),
+                        showCheckmark: !g.single,
+                        onSelected: (_) => _toggle(g, o),
+                      ),
+                  ]),
+                ],
+                const SizedBox(height: 14),
+                TextField(controller: _note, maxLength: 120, decoration: const InputDecoration(labelText: 'ملاحظة للمطبخ (اختيارية)', hintText: 'بدون بصل، حار…')),
+              ]),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+              child: Row(children: [
+                IconButton.outlined(onPressed: _qty > 1 ? () => setState(() => _qty--) : null, icon: const Icon(Icons.remove_rounded)),
+                SizedBox(width: 44, child: Text(qty(_qty), textAlign: TextAlign.center, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700))),
+                IconButton.outlined(onPressed: () => setState(() => _qty++), icon: const Icon(Icons.add_rounded)),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: FilledButton(
+                    onPressed: missing.isNotEmpty
+                        ? () => toast(context, 'اختر «${missing.first.name}».')
+                        : () => Navigator.pop(context, _Line(productId: p.id, name: p.name, unitPrice: p.price, quantity: _qty, note: _note.text.trim(), mods: chosen, product: p)),
+                    child: Text('إضافة · ${money(total)}'),
+                  ),
+                ),
+              ]),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+}

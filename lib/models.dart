@@ -63,7 +63,7 @@ class User {
 }
 
 class Register {
-  Register({required this.id, required this.code, required this.name, required this.branch, required this.location, required this.isOpen});
+  Register({required this.id, required this.code, required this.name, required this.branch, required this.location, required this.isOpen, this.restaurant = false});
 
   factory Register.fromJson(Map<String, dynamic> j) => Register(
         id: j['id'],
@@ -72,6 +72,7 @@ class Register {
         branch: Branch.fromJson(j['branch']),
         location: j['location']?['name']?.toString(),
         isOpen: j['is_open'] == true,
+        restaurant: j['restaurant'] == true,
       );
 
   final int id;
@@ -80,6 +81,8 @@ class Register {
   final Branch branch;
   final String? location;
   final bool isOpen;
+  /// وضع المطعم في فرع الصندوق: تبويب «الطاولات» (وضع النادل)
+  final bool restaurant;
 }
 
 class Category {
@@ -123,6 +126,7 @@ class Product {
     this.group,
     this.bundle = const [],
     this.image,
+    this.modifiers = const [],
   });
 
   factory Product.fromJson(Map<String, dynamic> j) => Product(
@@ -143,6 +147,7 @@ class Product {
         group: j['group'] == null ? null : VariantGroup.fromJson(j['group']),
         bundle: ((j['bundle'] ?? []) as List).map((e) => BundlePart(name: '${e['name']}', quantity: _d(e['quantity']))).toList(),
         image: j['image']?.toString(),
+        modifiers: ((j['modifiers'] ?? []) as List).map((e) => ModifierGroup.fromJson(e)).toList(),
       );
 
   final int id;
@@ -166,6 +171,9 @@ class Product {
   final VariantGroup? group;
   /// طقم/باقة: مكوناته (المخزون = أطقم متاحة من مكونات موقع الصندوق)
   final List<BundlePart> bundle;
+
+  /// إضافات الصنف (الحجم، الإضافات…) في وضع المطعم
+  final List<ModifierGroup> modifiers;
 
   bool get isBundle => bundle.isNotEmpty;
 
@@ -416,4 +424,34 @@ class StaffNote {
   final int? refId;
   bool read;
   final DateTime? createdAt;
+}
+
+/// مجموعة إضافات: [min] الحد الأدنى للاختيار (1 = إجباري)، و[max] الحد الأعلى (null = بلا حد)
+class ModifierGroup {
+  ModifierGroup({required this.id, required this.name, required this.min, this.max, required this.options});
+
+  factory ModifierGroup.fromJson(Map<String, dynamic> j) => ModifierGroup(
+        id: j['id'],
+        name: '${j['name']}',
+        min: (j['min'] as num?)?.toInt() ?? 0,
+        max: (j['max'] as num?)?.toInt(),
+        options: ((j['options'] ?? []) as List).map((o) => ModifierOption(id: o['id'], name: '${o['name']}', price: _d(o['price']), isDefault: o['default'] == true)).toList(),
+      );
+
+  final int id;
+  final String name;
+  final int min;
+  final int? max;
+  final List<ModifierOption> options;
+
+  bool get single => max == 1;
+}
+
+class ModifierOption {
+  ModifierOption({required this.id, required this.name, required this.price, this.isDefault = false});
+
+  final int id;
+  final String name;
+  final double price;
+  final bool isDefault;
 }

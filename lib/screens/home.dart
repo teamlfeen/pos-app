@@ -7,8 +7,9 @@ import 'cart.dart';
 import 'catalog.dart';
 import 'notifications.dart';
 import 'requests.dart';
+import 'tables.dart';
 
-/// التنقل الرئيسي: البيع ← السلة ← طلباتي ← حسابي
+/// التنقل الرئيسي: البيع ← السلة ← طلباتي ← حسابي، و«الطاولات» أولًا إذا كان الصندوق بوضع المطعم (رقم التبويب 4)
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
 
@@ -21,7 +22,7 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   int _tab = 0;
   final _requestsKey = GlobalKey<RequestsScreenState>();
-  final _messengers = List.generate(4, (_) => GlobalKey<ScaffoldMessengerState>());
+  final _messengers = List.generate(5, (_) => GlobalKey<ScaffoldMessengerState>());
   late final AppState _app = context.read<AppState>();
 
   @override
@@ -63,15 +64,20 @@ class _HomeShellState extends State<HomeShell> {
   Widget build(BuildContext context) {
     final count = context.select<AppState, int>((a) => a.cartCount);
     final unread = context.select<AppState, int>((a) => a.unread);
+    final restaurant = context.select<AppState, bool>((a) => a.register?.restaurant ?? false);
+    // ترتيب العرض ← رقم التبويب (الأرقام ثابتة لـ goTo)
+    final order = restaurant ? const [4, 0, 1, 2, 3] : const [0, 1, 2, 3];
+    if (!order.contains(_tab)) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? setState(() => _tab = 0) : null);
     return Scaffold(
       // لكل تبويب رسائله الخاصة: التنبيه يطلع فوق زر السلة العائم بدل ما يغطيه
       body: IndexedStack(index: _tab, children: [
-        for (final (i, tab) in [const CatalogScreen(), const CartScreen(), RequestsScreen(key: _requestsKey), const AccountScreen()].indexed) ScaffoldMessenger(key: _messengers[i], child: tab),
+        for (final (i, tab) in [const CatalogScreen(), const CartScreen(), RequestsScreen(key: _requestsKey), const AccountScreen(), restaurant ? const TablesScreen() : const SizedBox()].indexed) ScaffoldMessenger(key: _messengers[i], child: tab),
       ]),
       bottomNavigationBar: NavigationBar(
-        selectedIndex: _tab,
-        onDestinationSelected: setTab,
+        selectedIndex: order.contains(_tab) ? order.indexOf(_tab) : 0,
+        onDestinationSelected: (i) => setTab(order[i]),
         destinations: [
+          if (restaurant) const NavigationDestination(icon: Icon(Icons.table_restaurant_outlined), selectedIcon: Icon(Icons.table_restaurant_rounded), label: 'الطاولات'),
           const NavigationDestination(icon: Icon(Icons.storefront_outlined), selectedIcon: Icon(Icons.storefront_rounded), label: 'البيع'),
           NavigationDestination(
             icon: Badge(isLabelVisible: count > 0, label: Text('$count'), child: const Icon(Icons.shopping_bag_outlined)),

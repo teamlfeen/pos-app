@@ -166,4 +166,35 @@ void main() {
     expect(n.read, isFalse);
     expect(n.createdAt, isNotNull);
   });
+
+  group('وضع النادل', () {
+    test('الصندوق بوضع المطعم وإضافات الصنف تُقرأ من الكتالوج', () {
+      final r = Register.fromJson({'id': 1, 'code': 'R1', 'name': 'الكاشير', 'branch': {'id': 2, 'code': 'B1', 'name': 'الفرع'}, 'is_open': true, 'restaurant': true});
+      expect(r.restaurant, isTrue);
+      final p = Product.fromJson({
+        ..._cable(),
+        'modifiers': [
+          {'id': 3, 'name': 'الحجم', 'min': 1, 'max': 1, 'options': [{'id': 7, 'name': 'عادي', 'price': 0, 'default': true}, {'id': 8, 'name': 'كبير', 'price': 5}]},
+          {'id': 4, 'name': 'الإضافات', 'min': 0, 'max': null, 'options': [{'id': 9, 'name': 'جبن', 'price': '4.00'}]},
+        ],
+      });
+      expect(p.modifiers.length, 2);
+      expect(p.modifiers.first.single, isTrue);
+      expect(p.modifiers.first.options.first.isDefault, isTrue);
+      expect(p.modifiers.last.max, isNull);
+      expect(p.modifiers.last.options.first.price, 4);
+      expect(Product.fromJson(_cable()).modifiers, isEmpty);
+    });
+
+    test('حفظ طلب الطاولة يرسل إلى مسار التعديل عند وجود الطلب', () async {
+      final paths = <String>[];
+      final api = Api(baseUrl: 'http://x', token: 't', client: MockClient((req) async {
+        paths.add('${req.method} ${req.url.path}');
+        return _json({'order': {'id': 5, 'number': 2}});
+      }));
+      await api.saveRestaurantOrder({'items': []});
+      await api.saveRestaurantOrder({'items': []}, id: 5);
+      expect(paths, ['POST /api/v1/restaurant/orders', 'POST /api/v1/restaurant/orders/5']);
+    });
+  });
 }

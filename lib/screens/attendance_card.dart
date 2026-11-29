@@ -105,7 +105,7 @@ class _AttendanceCardState extends State<AttendanceCard> {
             _Mini('حضور الشهر', '${s.presentDays}/${s.workDays}'),
             _Mini('غياب', '${s.absentDays}'),
             _Mini('تأخير', minutesLabel(s.monthLate)),
-            _Mini('رصيد الإجازة', '${qty(s.leaveBalance)} يوم'),
+            if (s.leaveBalance != null) _Mini('رصيد الإجازة', '${qty(s.leaveBalance!)} يوم'),
           ]),
         ]),
       ),

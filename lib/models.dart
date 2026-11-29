@@ -380,7 +380,7 @@ class AttendanceStatus {
         workDays = (j['month']['work_days'] ?? 0) as int,
         absentDays = (j['month']['absent_days'] ?? 0) as int,
         monthLate = (j['month']['late_minutes'] ?? 0) as int,
-        leaveBalance = _d(j['leave_balance']);
+        leaveBalance = j['leave_balance'] == null ? null : _d(j['leave_balance']);
 
   final String name, code, branch, shift;
   final bool isOffDay, canCheckIn, canCheckOut;
@@ -389,7 +389,9 @@ class AttendanceStatus {
   /// فترات اليوم (يمكن الحضور والانصراف أكثر من مرة)، وoutAt الفارغ = حاضر الآن
   final List<({String inAt, String? outAt})> periods;
   final int lateMinutes, workedMinutes, presentDays, workDays, absentDays, monthLate;
-  final double leaveBalance;
+
+  /// null = المنشأة لا تتابع رصيد الإجازات
+  final double? leaveBalance;
 }
 
 String minutesLabel(int m) => m < 60 ? '$m د' : '${m ~/ 60} س${m % 60 > 0 ? ' ${m % 60} د' : ''}';

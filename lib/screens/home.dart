@@ -13,7 +13,8 @@ import 'tables.dart';
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
 
-  static void goTo(BuildContext context, int tab) => context.findAncestorStateOfType<_HomeShellState>()?.setTab(tab);
+  // الشاشات المفتوحة على الـ Navigator الجذري (الإشعارات مثلًا) ليست تحت الغلاف، فيُرجع إلى الغلاف الحالي
+  static void goTo(BuildContext context, int tab) => (context.findAncestorStateOfType<_HomeShellState>() ?? _HomeShellState._current)?.setTab(tab);
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -25,14 +26,18 @@ class _HomeShellState extends State<HomeShell> {
   final _messengers = List.generate(5, (_) => GlobalKey<ScaffoldMessengerState>());
   late final AppState _app = context.read<AppState>();
 
+  static _HomeShellState? _current;
+
   @override
   void initState() {
     super.initState();
+    _current = this;
     _app.addListener(_onApp);
   }
 
   @override
   void dispose() {
+    if (_current == this) _current = null;
     _app.removeListener(_onApp);
     super.dispose();
   }

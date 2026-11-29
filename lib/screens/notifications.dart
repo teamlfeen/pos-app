@@ -7,12 +7,19 @@ import '../state.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'deliveries.dart';
+import 'home.dart';
 import 'purchase_requests.dart';
 import 'requests.dart';
 import 'transfer_requests.dart';
 
 /// فتح الطلب المرتبط بالإشعار (طلب فاتورة → التفاصيل، طلب شراء → القائمة)
 void openNoteTarget(BuildContext context, StaffNote n) {
+  // «الطلب جاهز» من المطبخ: تبويب الطاولات (رقمه 4) بعد إغلاق ما فوقه
+  if (n.refType == 'restaurant_order') {
+    Navigator.of(context).popUntil((r) => r.isFirst);
+    HomeShell.goTo(context, 4);
+    return;
+  }
   final page = switch (n.refType) {
     'invoice_request' when n.refId != null => RequestDetailScreen(id: n.refId!),
     'purchase_request' => const PurchaseRequestsScreen(),
@@ -101,8 +108,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                       ? ListView(children: const [
                           EmptyState(
                             icon: Icons.notifications_none_rounded,
-                            title: 'ما عندك إشعارات',
-                            subtitle: 'توصلك هنا نتيجة طلباتك: تحصيل الفواتير، اعتماد طلبات الشراء، صرف طلبات التحويل، والرفض بسببه.',
+                            title: 'لا توجد إشعارات',
+                            subtitle: 'تصلك هنا نتائج طلباتك: تحصيل الفواتير، واعتماد طلبات الشراء، وصرف طلبات التحويل، والرفض وسببه، وجاهزية طلبات المطبخ.',
                           ),
                         ])
                       : ListView.separated(

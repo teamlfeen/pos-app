@@ -361,7 +361,7 @@ class _TableOrderScreenState extends State<TableOrderScreen> {
   final _notes = TextEditingController();
   bool _busy = false, _changed = false;
 
-  static const _services = {'dine_in': 'محلي', 'takeaway': 'سفري', 'delivery': 'توصيل'};
+  static const _services = {'dine_in': 'محلي', 'takeaway': 'سفري', 'pickup': 'استلام', 'delivery': 'توصيل'};
 
   @override
   void initState() {

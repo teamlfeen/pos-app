@@ -352,11 +352,15 @@ class AttendanceStatus {
       : name = '${j['employee']['name']}',
         code = '${j['employee']['code']}',
         branch = '${j['employee']['branch']?['name'] ?? ''}',
-        shift = '${j['employee']['shift_start']} – ${j['employee']['shift_end']}',
+        shift = (j['employee']['shifts'] as List?)?.map((p) => '${p['start']} – ${p['end']}').join(' · ') ??
+            '${j['employee']['shift_start']} – ${j['employee']['shift_end']}',
         isOffDay = j['today']['is_off_day'] == true,
         leave = j['today']['leave']?.toString(),
         checkIn = j['today']['check_in']?.toString(),
         checkOut = j['today']['check_out']?.toString(),
+        periods = [
+          for (final p in (j['today']['periods'] as List? ?? const [])) (inAt: '${p['in']}', outAt: p['out']?.toString()),
+        ],
         lateMinutes = (j['today']['late_minutes'] ?? 0) as int,
         workedMinutes = (j['today']['worked_minutes'] ?? 0) as int,
         canCheckIn = j['today']['can_check_in'] == true,
@@ -370,6 +374,9 @@ class AttendanceStatus {
   final String name, code, branch, shift;
   final bool isOffDay, canCheckIn, canCheckOut;
   final String? leave, checkIn, checkOut;
+
+  /// فترات اليوم (يمكن الحضور والانصراف أكثر من مرة)، وoutAt الفارغ = حاضر الآن
+  final List<({String inAt, String? outAt})> periods;
   final int lateMinutes, workedMinutes, presentDays, workDays, absentDays, monthLate;
   final double leaveBalance;
 }

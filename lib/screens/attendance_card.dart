@@ -43,7 +43,8 @@ class _AttendanceCardState extends State<AttendanceCard> {
       final s = await context.read<AppState>().api.punch(action);
       if (!mounted) return;
       setState(() => _s = s);
-      toast(context, action == 'check-in' ? 'تم تسجيل حضورك الساعة ${s.checkIn}' : 'تم تسجيل انصرافك الساعة ${s.checkOut}');
+      final last = s.periods.isEmpty ? null : s.periods.last;
+      toast(context, action == 'check-in' ? 'تم تسجيل حضورك الساعة ${last?.inAt ?? s.checkIn}' : 'تم تسجيل انصرافك الساعة ${last?.outAt ?? s.checkOut}');
     } on ApiException catch (e) {
       if (mounted) toast(context, e.message);
     }
@@ -56,12 +57,14 @@ class _AttendanceCardState extends State<AttendanceCard> {
     if (_loading) return const Card(child: SizedBox(height: 96, child: Center(child: CircularProgressIndicator(strokeWidth: 2.4))));
     if (_notLinked || _s == null) return const SizedBox.shrink();
     final s = _s!;
+    final open = s.canCheckOut && s.periods.isNotEmpty ? s.periods.last.inAt : null;
+    final late = s.lateMinutes > 0 ? ' · تأخير ${minutesLabel(s.lateMinutes)}' : '';
     final state = s.leave != null
         ? 'في إجازة ${s.leave}'
-        : s.checkOut != null
-            ? 'انصرفت الساعة ${s.checkOut} · ${minutesLabel(s.workedMinutes)}'
-            : s.checkIn != null
-                ? 'حاضر منذ ${s.checkIn}${s.lateMinutes > 0 ? ' · تأخير ${minutesLabel(s.lateMinutes)}' : ''}'
+        : open != null
+            ? 'حاضر منذ $open$late'
+            : s.checkOut != null
+                ? 'انصرفت الساعة ${s.checkOut} · ${minutesLabel(s.workedMinutes)}$late'
                 : s.isOffDay
                     ? 'اليوم إجازتك الأسبوعية'
                     : 'لم تسجّل حضورك بعد';
@@ -78,6 +81,16 @@ class _AttendanceCardState extends State<AttendanceCard> {
           ]),
           const SizedBox(height: 10),
           Text(state, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+          if (s.periods.length > 1 || (s.periods.length == 1 && open == null && s.canCheckIn)) ...[
+            const SizedBox(height: 6),
+            Wrap(spacing: 6, runSpacing: 6, children: [
+              for (final (i, p) in s.periods.indexed)
+                Chip(
+                  visualDensity: VisualDensity.compact,
+                  label: Text('الفترة ${i + 1}: \u2066${p.inAt} – ${p.outAt ?? '…'}\u2069', style: const TextStyle(fontSize: 12.5)),
+                ),
+            ]),
+          ],
           const SizedBox(height: 12),
           if (s.canCheckIn || s.canCheckOut)
             FilledButton.icon(
@@ -85,7 +98,7 @@ class _AttendanceCardState extends State<AttendanceCard> {
               icon: _busy
                   ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2.2))
                   : Icon(s.canCheckIn ? Icons.login_rounded : Icons.logout_rounded),
-              label: Text(s.canCheckIn ? 'تسجيل الحضور' : 'تسجيل الانصراف'),
+              label: Text(s.canCheckIn ? (s.periods.isEmpty ? 'تسجيل الحضور' : 'حضور فترة جديدة') : 'تسجيل الانصراف'),
             ),
           const SizedBox(height: 12),
           Row(children: [

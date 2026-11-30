@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -386,6 +387,8 @@ const _saudiBanks = ['البنك الأهلي السعودي', 'مصرف الر�
 
 String _ymd(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
+String _label(Map<String, dynamic> x) => '${x['label']}${x['required'] == true ? ' *' : ' (اختياري)'}';
+
 class _CollectSheetState extends State<_CollectSheet> {
   String _method = 'cash';
   int? _terminal, _bank;
@@ -396,6 +399,40 @@ class _CollectSheetState extends State<_CollectSheet> {
   String? _error;
   // فواتير محددة يسددها التحصيل (بترتيب الاختيار)، وإلا يتوزع على الأقدم
   final List<int> _picked = [];
+  // حقول الطريقة ومرفقاتها كما حددها المالك في «طرق الدفع»: القيم حسب المفتاح، والمرفقات المرفوعة {id, name}
+  final Map<String, TextEditingController> _fields = {};
+  final Map<String, Map<String, dynamic>> _files = {};
+  String? _uploading;
+
+  Map<String, dynamic> get _req {
+    final c = widget.account['collect'] as Map;
+    Map<String, dynamic>? find(List list, int? id) => list.cast<Map<String, dynamic>>().where((x) => x['id'] == id).firstOrNull;
+    final r = switch (_method) {
+      'cash' => c['cash'],
+      'card' => find(_terminals, _terminal),
+      'transfer' => find(_banks, _bank),
+      'cheque' => c['cheque'],
+      _ => null,
+    };
+    return (r as Map?)?.cast<String, dynamic>() ?? const {};
+  }
+
+  List<Map<String, dynamic>> _list(String k) => ((_req[k] as List?) ?? const []).cast<Map<String, dynamic>>();
+  TextEditingController _ctl(String key) => _fields.putIfAbsent(key, TextEditingController.new);
+
+  Future<void> _pick(Map<String, dynamic> a) async {
+    final f = await FilePicker.pickFile(type: FileType.custom, allowedExtensions: const ['jpg', 'jpeg', 'png', 'webp', 'heic', 'pdf']);
+    if (f == null || !mounted) return;
+    setState(() => (_uploading = a['key'] as String, _error = null));
+    try {
+      final r = await context.read<AppState>().api.uploadPaymentAttachment(a['key'] as String, await f.readAsBytes(), f.name);
+      if (mounted) setState(() => _files[a['key'] as String] = r);
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } finally {
+      if (mounted) setState(() => _uploading = null);
+    }
+  }
 
   List<Map<String, dynamic>> get _docs => ((widget.account['open_documents'] as List?) ?? []).cast<Map<String, dynamic>>().where((d) => d['id'] != null).toList();
 
@@ -448,6 +485,9 @@ class _CollectSheetState extends State<_CollectSheet> {
     _note.dispose();
     _chqNo.dispose();
     _chqBank.dispose();
+    for (final c in _fields.values) {
+      c.dispose();
+    }
     super.dispose();
   }
 
@@ -455,13 +495,25 @@ class _CollectSheetState extends State<_CollectSheet> {
     final amount = double.tryParse(_amount.text.trim().replaceAll(',', ''));
     if (amount == null || amount <= 0) return setState(() => _error = 'اكتب المبلغ المستلم.');
     if (_method == 'cheque' && (_chqNo.text.trim().isEmpty || _chqBank.text.trim().isEmpty)) return setState(() => _error = 'اكتب رقم الشيك والبنك.');
+    for (final f in _list('fields')) {
+      if (f['required'] == true && _ctl(f['key'] as String).text.trim().isEmpty) return setState(() => _error = 'اكتب ${f['label']}.');
+    }
+    for (final a in _list('attachments')) {
+      if (a['required'] == true && !_files.containsKey(a['key'])) return setState(() => _error = 'أرفق ${a['label']}.');
+    }
+    final values = {for (final f in _list('fields')) f['key'] as String: _ctl(f['key'] as String).text.trim()}..removeWhere((k, v) => v.isEmpty);
+    final reference = values.remove('reference');
+    final files = {for (final a in _list('attachments')) if (_files[a['key']] != null) a['key'] as String: _files[a['key']]!['id']};
     setState(() => (_busy = true, _error = null));
     try {
       final r = await context.read<AppState>().api.collectPayment(widget.account['key'] as String, {
         'method': _method,
         'amount': amount,
         if (_method == 'card') 'payment_terminal_id': _terminal,
-        if (_method == 'transfer') ...{'financial_account_id': _bank, 'reference': _ref.text.trim()},
+        if (_method == 'transfer') 'financial_account_id': _bank,
+        if (reference != null && _method != 'cheque') 'reference': reference,
+        if (values.isNotEmpty) 'details': values,
+        if (files.isNotEmpty) 'attachments': files,
         if (_method == 'cheque') ...{'cheque_number': _chqNo.text.trim(), 'cheque_bank': _chqBank.text.trim(), 'due_date': _ymd(_due)},
         if (_note.text.trim().isNotEmpty) 'note': _note.text.trim(),
         if (_picked.isNotEmpty) 'allocations': _allocations(amount),
@@ -527,8 +579,6 @@ class _CollectSheetState extends State<_CollectSheet> {
               items: [for (final b in _banks) DropdownMenuItem(value: b['id'] as int, child: Text('${b['name']}'))],
               onChanged: (v) => setState(() => _bank = v),
             ),
-            const SizedBox(height: 12),
-            TextField(controller: _ref, decoration: const InputDecoration(labelText: 'رقم التحويل')),
           ],
           if (_method == 'cheque') ...[
             Row(children: [
@@ -554,6 +604,33 @@ class _CollectSheetState extends State<_CollectSheet> {
             const SizedBox(height: 8),
             Text('الشيك يدخل «تحت التحصيل» ويتابعه المكتب لين يتحصّل في البنك — سلّم الورقة للكاشير.', textAlign: TextAlign.center, style: TextStyle(color: c.onSurfaceVariant, fontSize: 12)),
           ],
+          for (final f in _list('fields'))
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: f['input'] == 'date'
+                  ? InkWell(
+                      onTap: () async {
+                        final d = await showDatePicker(context: context, initialDate: DateTime.now(), firstDate: DateTime(2000), lastDate: DateTime.now());
+                        if (d != null) setState(() => _ctl(f['key'] as String).text = _ymd(d));
+                      },
+                      child: InputDecorator(decoration: InputDecoration(labelText: _label(f)), child: Text(_ctl(f['key'] as String).text)),
+                    )
+                  : TextField(
+                      controller: _ctl(f['key'] as String),
+                      keyboardType: switch (f['input']) { 'phone' => TextInputType.phone, 'last4' || 'id' => TextInputType.number, _ => TextInputType.text },
+                      maxLength: switch (f['input']) { 'last4' => 4, 'id' => 10, _ => null },
+                      decoration: InputDecoration(labelText: _label(f), counterText: ''),
+                    ),
+            ),
+          for (final a in _list('attachments'))
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: OutlinedButton.icon(
+                onPressed: _uploading != null ? null : () => _pick(a),
+                icon: _uploading == a['key'] ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)) : Icon(_files[a['key']] != null ? Icons.check_circle : Icons.attach_file),
+                label: Text(_files[a['key']] != null ? '${a['label']}: ${_files[a['key']]!['name']}' : _label(a), overflow: TextOverflow.ellipsis),
+              ),
+            ),
           if (_docs.isNotEmpty) ...[
             const SizedBox(height: 8),
             Card(

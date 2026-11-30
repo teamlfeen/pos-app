@@ -157,6 +157,14 @@ class Api {
   Future<Map<String, dynamic>> customerStatementLink(String key, {bool renew = false}) async =>
       (await post('/customers/$key/statement-link', {if (renew) 'renew': true}))['data'];
   Future<Map<String, dynamic>> myCollections({int days = 1}) async => (await get('/collections/mine', {'days': days}))['data'];
+  /// مرفق دفعة (إيصال تحويل، صورة شيك…) يُرفع قبل إرسال الدفعة، ويرجع رقمه للإرسال في attachments
+  Future<Map<String, dynamic>> uploadPaymentAttachment(String kind, List<int> bytes, String name) async => (await _send(() async {
+        final req = http.MultipartRequest('POST', _uri('/payment-attachments'))
+          ..headers.addAll({'Accept': 'application/json', if (token != null) 'Authorization': 'Bearer $token'})
+          ..fields['kind'] = kind
+          ..files.add(http.MultipartFile.fromBytes('file', bytes, filename: name));
+        return http.Response.fromStream(await _http.send(req));
+      }))['data'];
   Future<Map<String, dynamic>> collectPayment(String customerKey, Map<String, dynamic> data) async => (await post('/customers/$customerKey/payments', data))['data'];
   Future<Map<String, dynamic>> deliveries() => get('/deliveries');
 

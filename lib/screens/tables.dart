@@ -91,7 +91,7 @@ class _TablesScreenState extends State<TablesScreen> {
     try {
       final order = await context.read<AppState>().api.handleTableRequest(r['key'] as String, _registerId!, accept: accept);
       if (order != null) {
-        messenger.showSnackBar(SnackBar(content: Text(order['held'] == true ? 'حُفظ طلب «${r['table']}» (رقم ${order['number']})، ويصل المطبخ بعد الدفع.' : 'أُرسل طلب «${r['table']}» إلى المطبخ (الطلب رقم ${order['number']}).')));
+        messenger.showSnackBar(SnackBar(content: Text(order['held'] == true ? 'حُفظ طلب «${r['table']}» (رقم ${order['number']})، ويصل المطبخ بعد الدفع.' : order['waiting'] == true ? 'أُضيف طلب «${r['table']}» إلى الطلب رقم ${order['number']}، ويرسله الكاشير إلى المطبخ.' : 'أُرسل طلب «${r['table']}» إلى المطبخ (الطلب رقم ${order['number']}).')));
       }
     } on ApiException catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(e.message)));
@@ -487,7 +487,7 @@ class _TableOrderScreenState extends State<TableOrderScreen> {
       }, key: o?['key'] as String?);
       if (!mounted) return;
       _changed = true;
-      toast(context, saved['held'] == true ? 'حُفظ الطلب #${saved['number']}. يصل المطبخ بعد الدفع على الصندوق.' : 'أُرسل الطلب #${saved['number']} إلى المطبخ.');
+      toast(context, saved['held'] == true ? 'حُفظ الطلب #${saved['number']}. يصل المطبخ بعد الدفع على الصندوق.' : saved['waiting'] == true ? 'حُفظ الطلب #${saved['number']}. يرسله الكاشير إلى المطبخ.' : 'أُرسل الطلب #${saved['number']} إلى المطبخ.');
       Navigator.pop(context, true);
     } on ApiException catch (e) {
       if (!mounted) return;

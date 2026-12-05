@@ -3,7 +3,7 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- سيرفر الكاشير على الشبكة المحلية غالباً http -->
     <application
-        android:label="سبيل الموظف"
+        android:label="لفين الموظف"
         android:usesCleartextTraffic="true"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">

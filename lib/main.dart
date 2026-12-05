@@ -25,7 +25,7 @@ class SabeelStaffApp extends StatelessWidget {
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
     return MaterialApp(
-      title: 'سبيل — الموظف',
+      title: 'لفين — الموظف',
       debugShowCheckedModeBanner: false,
       theme: buildTheme(Brightness.light),
       darkTheme: buildTheme(Brightness.dark),

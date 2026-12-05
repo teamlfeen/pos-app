@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
-/// هوية سبيل: أبيض وأسود فقط (فاتح/داكن)، الحبر ينقلب مع الوضع
+/// هوية لفين: أبيض وأسود فقط (فاتح/داكن)، الحبر ينقلب مع الوضع
 ThemeData buildTheme(Brightness b) {
   final dark = b == Brightness.dark;
   final ink = dark ? const Color(0xFFF5F5F5) : const Color(0xFF0A0A0A);

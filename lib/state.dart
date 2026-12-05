@@ -146,7 +146,7 @@ class AppState extends ChangeNotifier {
     if (notify) notifyListeners();
   }
 
-  String _deviceName() => 'sabeel-staff-${kIsWeb ? 'web' : defaultTargetPlatform.name}';
+  String _deviceName() => 'lfeen-staff-${kIsWeb ? 'web' : defaultTargetPlatform.name}';
 
   /// معرّف ثابت لهذا التثبيت: الدخول من الجهاز نفسه يغلق جلسته السابقة فقط، لا جلسات أجهزة أخرى بالمنصة نفسها
   Future<String> _deviceId() async {

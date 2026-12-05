@@ -244,7 +244,7 @@ class AccountScreen extends StatelessWidget {
         const SizedBox(height: 18),
         const Center(child: BrandMark(size: 28)),
         const SizedBox(height: 6),
-        Center(child: Text('سبيل — تطبيق الموظف 1.0', style: TextStyle(color: c.onSurfaceVariant, fontSize: 12))),
+        Center(child: Text('لفين — تطبيق الموظف 1.0', style: TextStyle(color: c.onSurfaceVariant, fontSize: 12))),
       ]),
     );
   }

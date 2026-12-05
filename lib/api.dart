@@ -18,14 +18,20 @@ class ApiException implements Exception {
   String toString() => message;
 }
 
-/// عميل API v1 (docs/API.md). التوكن يُضاف لكل طلب، و401 يُبلّغ عبر [onUnauthorized].
+/// عميل API v1 (docs/API.md). الأكسس توكن يُضاف لكل طلب، وعند 401 يُجدَّد بالرفرش توكن مرة واحدة
+/// لكل الطلبات المتوازية ثم يُعاد الطلب، وإذا رُفض التجديد يُبلَّغ [onUnauthorized] (العودة إلى الدخول).
 class Api {
-  Api({required this.baseUrl, this.token, http.Client? client}) : _http = client ?? http.Client();
+  Api({required this.baseUrl, this.token, this.refreshToken, http.Client? client}) : _http = client ?? http.Client();
 
   String baseUrl;
   String? token;
+  String? refreshToken;
   void Function()? onUnauthorized;
+
+  /// يُستدعى بعد كل تجديد لحفظ التوكنين الجديدين
+  Future<void> Function(String access, String refresh)? onTokens;
   final http.Client _http;
+  Future<bool?>? _refreshing;
 
   Uri _uri(String path, [Map<String, dynamic>? query]) {
     final base = baseUrl.endsWith('/') ? baseUrl.substring(0, baseUrl.length - 1) : baseUrl;
@@ -42,14 +48,23 @@ class Api {
         if (token != null) 'Authorization': 'Bearer $token',
       };
 
-  Future<Map<String, dynamic>> _send(Future<http.Response> Function() call) async {
-    http.Response res;
+  Future<http.Response> _raw(Future<http.Response> Function() call) async {
     try {
-      res = await call().timeout(const Duration(seconds: 20));
+      return await call().timeout(const Duration(seconds: 20));
     } on TimeoutException {
       throw ApiException('انتهت مهلة الاتصال بالسيرفر.');
     } catch (_) {
       throw ApiException('تعذّر الاتصال بالسيرفر. تأكد من العنوان والشبكة.');
+    }
+  }
+
+  Future<Map<String, dynamic>> _send(Future<http.Response> Function() call, {bool retry = true}) async {
+    final sentWith = token;
+    final res = await _raw(call);
+    if (res.statusCode == 401 && retry && sentWith != null && refreshToken != null) {
+      final renewed = await _renew(sentWith);
+      if (renewed == true) return _send(call, retry: false);
+      if (renewed == null) throw ApiException('تعذّر الاتصال بالسيرفر. تأكد من العنوان والشبكة.');
     }
     Map<String, dynamic> body = {};
     try {
@@ -82,11 +97,49 @@ class Api {
   Future<Map<String, dynamic>> post(String path, [Map<String, dynamic>? data]) =>
       _send(() => _http.post(_uri(path), headers: _headers, body: jsonEncode(data ?? {})));
 
-  // ── الدخول ──
-  Future<(String, User)> login(String email, String password, String device) async {
-    final r = await post('/auth/login', {'email': email, 'password': password, 'device_name': device});
-    return (r['token'] as String, User.fromJson(r['user']));
+  /// تجديد واحد مشترك: الطلبات التي ردّت 401 معًا تنتظر الطلب نفسه، لأن الرفرش يُستخدم مرة واحدة
+  /// (إرساله مرتين يلغي الجلسة). true = جُدّد، false = رُفض، null = لا اتصال (تبقى الجلسة).
+  Future<bool?> _renew(String failedToken) {
+    if (token != null && token != failedToken) return Future.value(true); // جدّده طلب آخر
+    return _refreshing ??= _refresh().whenComplete(() => _refreshing = null);
   }
+
+  Future<bool?> _refresh() async {
+    final rt = refreshToken;
+    if (rt == null) return false;
+    http.Response res;
+    try {
+      res = await _http
+          .post(_uri('/auth/refresh'), headers: {'Accept': 'application/json', 'Content-Type': 'application/json'}, body: jsonEncode({'refresh_token': rt}))
+          .timeout(const Duration(seconds: 20));
+    } catch (_) {
+      return null;
+    }
+    if (res.statusCode == 200) {
+      final r = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+      token = r['access_token'] as String;
+      refreshToken = r['refresh_token'] as String;
+      await onTokens?.call(token!, refreshToken!);
+      return true;
+    }
+    if (res.statusCode == 401 || res.statusCode == 422) {
+      refreshToken = null;
+      return false;
+    }
+    return null; // 429 أو خطأ في السيرفر: لا يخرج المستخدم
+  }
+
+  // ── الدخول ──
+  /// يرجع الأكسس توكن والرفرش توكن (null من سيرفر قديم بلا جلسات) والمستخدم
+  Future<(String, String?, User)> login(String email, String password, String device, {required String deviceId, String? platform}) async {
+    final r = await post('/auth/login', {'email': email, 'password': password, 'device_name': device, 'device_id': deviceId, 'platform': ?platform});
+    return ((r['access_token'] ?? r['token']) as String, r['refresh_token'] as String?, User.fromJson(r['user']));
+  }
+
+  /// الأجهزة المتصلة بحساب المستخدم في التطبيق
+  Future<List<Map<String, dynamic>>> sessions() async => ((await get('/auth/sessions'))['data'] as List).cast<Map<String, dynamic>>();
+
+  Future<void> endSession(String id) => _send(() => _http.delete(_uri('/auth/sessions/$id'), headers: _headers));
 
   Future<User> me() async => User.fromJson((await get('/me'))['user']);
 

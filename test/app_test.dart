@@ -78,6 +78,56 @@ void main() {
       expect(called, isTrue);
     });
 
+    test('401 بأكسس منتهٍ: تجديد واحد للطلبات المتوازية ثم تُعاد بالتوكن الجديد', () async {
+      var refreshes = 0;
+      String? saved;
+      final api = Api(
+        baseUrl: 'http://pos.test',
+        token: 'old',
+        refreshToken: 'rt1',
+        client: MockClient((req) async {
+          if (req.url.path.endsWith('/auth/refresh')) {
+            refreshes++;
+            expect(jsonDecode(req.body)['refresh_token'], 'rt1');
+            await Future<void>.delayed(const Duration(milliseconds: 20));
+            return _json({'access_token': 'new', 'refresh_token': 'rt2'});
+          }
+          if (req.headers['Authorization'] != 'Bearer new') return _json({'message': 'Unauthenticated.'}, 401);
+          return _json({'user': {'id': 1, 'name': 'موظف', 'email': 'e@x.test', 'establishment': {'name': 'سبيل'}}});
+        }),
+      )..onTokens = (a, r) async => saved = '$a/$r';
+      final users = await Future.wait([api.me(), api.me(), api.me()]);
+      expect(users.length, 3);
+      expect(refreshes, 1);
+      expect(api.token, 'new');
+      expect(api.refreshToken, 'rt2');
+      expect(saved, 'new/rt2');
+    });
+
+    test('رفض الرفرش يعيد إلى الدخول، وانقطاع الشبكة أثناء التجديد لا يخرج المستخدم', () async {
+      var called = false;
+      var offline = true;
+      final api = Api(
+        baseUrl: 'http://pos.test',
+        token: 'old',
+        refreshToken: 'rt1',
+        client: MockClient((req) async {
+          if (req.url.path.endsWith('/auth/refresh')) {
+            if (offline) throw Exception('no network');
+            return _json({'message': 'x', 'code': 'REFRESH_REUSED'}, 401);
+          }
+          return _json({'message': 'Unauthenticated.'}, 401);
+        }),
+      )..onUnauthorized = () => called = true;
+      await expectLater(api.me(), throwsA(isA<ApiException>().having((e) => e.unauthorized, 'unauthorized', false)));
+      expect(called, isFalse);
+      expect(api.refreshToken, 'rt1');
+      offline = false;
+      await expectLater(api.me(), throwsA(isA<ApiException>().having((e) => e.unauthorized, 'unauthorized', true)));
+      expect(called, isTrue);
+      expect(api.refreshToken, isNull);
+    });
+
     test('باركود الكرتون يرجّع الوحدة، والفاتورة الصادرة تُقرأ', () async {
       final api = Api(
         baseUrl: 'http://pos.test',

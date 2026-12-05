@@ -12,6 +12,7 @@ import 'notifications.dart';
 import 'purchase_requests.dart';
 import 'transfer_requests.dart';
 import 'registers.dart';
+import 'sessions.dart';
 
 class AccountScreen extends StatelessWidget {
   const AccountScreen({super.key});
@@ -179,6 +180,14 @@ class AccountScreen extends StatelessWidget {
                 if (u.can('sell')) 'البيع',
                 if (u.can('request-purchase')) 'طلب شراء',
               ].join(' · ').ifEmpty('عرض فقط')),
+            ),
+            const Divider(),
+            ListTile(
+              leading: const Icon(Icons.devices_rounded),
+              title: const Text('الأجهزة المتصلة'),
+              subtitle: const Text('الأجهزة التي دخلت منها حسابك في التطبيق'),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SessionsScreen())),
             ),
           ]),
         ),

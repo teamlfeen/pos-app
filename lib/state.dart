@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -28,8 +29,12 @@ class CartLine {
 
 class AppState extends ChangeNotifier {
   AppState(this._prefs, {String? defaultServer})
-      : api = Api(baseUrl: _prefs.getString('server') ?? defaultServer ?? 'http://192.168.1.10:8090', token: _prefs.getString('token')) {
+      : api = Api(baseUrl: _prefs.getString('server') ?? defaultServer ?? 'http://192.168.1.10:8090', token: _prefs.getString('token'), refreshToken: _prefs.getString('refresh')) {
     api.onUnauthorized = () => _clearSession(notify: true);
+    api.onTokens = (access, refresh) async {
+      await _prefs.setString('token', access);
+      await _prefs.setString('refresh', refresh);
+    };
     themeMode = ThemeMode.values.byName(_prefs.getString('theme') ?? 'system');
   }
 
@@ -104,11 +109,17 @@ class AppState extends ChangeNotifier {
 
   Future<void> login(String server, String email, String password) async {
     api.baseUrl = server.trim();
-    final (token, u) = await api.login(email.trim(), password, _deviceName());
+    final (token, refresh, u) = await api.login(email.trim(), password, _deviceName(), deviceId: await _deviceId(), platform: _platform());
     api.token = token;
+    api.refreshToken = refresh;
     user = u;
     await _prefs.setString('server', api.baseUrl);
     await _prefs.setString('token', token);
+    if (refresh != null) {
+      await _prefs.setString('refresh', refresh);
+    } else {
+      await _prefs.remove('refresh');
+    }
     await loadRegisters();
     startNotes();
     notifyListeners();
@@ -124,16 +135,40 @@ class AppState extends ChangeNotifier {
     unread = 0;
     incoming = null;
     api.token = null;
+    api.refreshToken = null;
     user = null;
     register = null;
     registers = [];
     cart.clear();
     customer = null;
     await _prefs.remove('token');
+    await _prefs.remove('refresh');
     if (notify) notifyListeners();
   }
 
   String _deviceName() => 'sabeel-staff-${kIsWeb ? 'web' : defaultTargetPlatform.name}';
+
+  /// معرّف ثابت لهذا التثبيت: الدخول من الجهاز نفسه يغلق جلسته السابقة فقط، لا جلسات أجهزة أخرى بالمنصة نفسها
+  Future<String> _deviceId() async {
+    var id = _prefs.getString('deviceId');
+    if (id == null) {
+      final r = Random.secure();
+      id = List.generate(16, (_) => r.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+      await _prefs.setString('deviceId', id);
+    }
+    return id;
+  }
+
+  String? _platform() => kIsWeb
+      ? 'web'
+      : switch (defaultTargetPlatform) {
+          TargetPlatform.android => 'android',
+          TargetPlatform.iOS => 'ios',
+          TargetPlatform.windows => 'windows',
+          TargetPlatform.macOS => 'macos',
+          TargetPlatform.linux => 'linux',
+          _ => null,
+        };
 
   // ── الصندوق ──
   Future<void> loadRegisters() async {

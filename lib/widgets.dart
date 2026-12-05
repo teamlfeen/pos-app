@@ -13,7 +13,8 @@ class BrandMark extends StatelessWidget {
       height: size,
       alignment: Alignment.center,
       decoration: BoxDecoration(color: c.primary, borderRadius: BorderRadius.circular(size * .28)),
-      child: Text('س', style: TextStyle(color: c.onPrimary, fontSize: size * .5, fontWeight: FontWeight.w700, height: 1.1)),
+      // علامة لفين (TAS-3096) بلون النص فوق الخلفية، فتنقلب مع الوضع الداكن
+      child: Image.asset('assets/brand/mark.png', width: size * .6, height: size * .6, color: c.onPrimary, semanticLabel: 'لفين'),
     );
   }
 }

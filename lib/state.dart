@@ -107,9 +107,16 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> login(String server, String email, String password) async {
+  /// [login] بريد أو جوال. يرمي TwoFactorRequired إن طلب الخادم رمز تحقق، ثم [verifyLogin]
+  Future<void> login(String server, String login, String password) async {
     api.baseUrl = server.trim();
-    final (token, refresh, u) = await api.login(email.trim(), password, _deviceName(), deviceId: await _deviceId(), platform: _platform());
+    await _open(await api.login(login.trim(), password, _deviceName(), deviceId: await _deviceId(), platform: _platform()));
+  }
+
+  Future<void> verifyLogin(String challenge, String code) async => _open(await api.twoFactor(challenge, code.trim()));
+
+  Future<void> _open((String, String?, User) session) async {
+    final (token, refresh, u) = session;
     api.token = token;
     api.refreshToken = refresh;
     user = u;

@@ -7,15 +7,36 @@ import 'models.dart';
 
 /// خطأ من السيرفر برسالة جاهزة للعرض (أول خطأ تحقق أو message).
 class ApiException implements Exception {
-  ApiException(this.message, {this.status = 0});
+  ApiException(this.message, {this.status = 0, this.data = const {}});
 
   final String message;
   final int status;
+
+  /// جسم الرد كما هو (مثل two_factor في الدخول)
+  final Map<String, dynamic> data;
+
+  /// رمز الرفض من الخادم (TWO_FACTOR_REQUIRED، TWO_FACTOR_EXPIRED…)
+  String? get code => data['code'] is String ? data['code'] as String : null;
 
   bool get unauthorized => status == 401;
 
   @override
   String toString() => message;
+}
+
+/// الدخول يحتاج رمز تحقق (TAS-3101): [info] فيها challenge وmethod وdestination وmethods وresend_in
+class TwoFactorRequired implements Exception {
+  TwoFactorRequired(this.message, this.info);
+
+  final String message;
+  final Map<String, dynamic> info;
+
+  String get challenge => info['challenge'] as String;
+  String get method => info['method'] as String? ?? 'sms';
+  List<String> get methods => (info['methods'] as List? ?? const []).cast<String>();
+  int get resendIn => (info['resend_in'] as num?)?.toInt() ?? 0;
+  bool get canResend => info['can_resend'] != false;
+  String? get debugCode => info['debug_code'] as String?;
 }
 
 /// عميل API v1 (docs/API.md). الأكسس توكن يُضاف لكل طلب، وعند 401 يُجدَّد بالرفرش توكن مرة واحدة
@@ -88,7 +109,7 @@ class Api {
     } else if (body['message'] is String && (body['message'] as String).isNotEmpty && res.statusCode != 401) {
       msg = body['message'];
     }
-    throw ApiException(msg, status: res.statusCode);
+    throw ApiException(msg, status: res.statusCode, data: body);
   }
 
   Future<Map<String, dynamic>> get(String path, [Map<String, dynamic>? query]) =>
@@ -130,11 +151,30 @@ class Api {
   }
 
   // ── الدخول ──
-  /// يرجع الأكسس توكن والرفرش توكن (null من سيرفر قديم بلا جلسات) والمستخدم
-  Future<(String, String?, User)> login(String email, String password, String device, {required String deviceId, String? platform}) async {
-    final r = await post('/auth/login', {'email': email, 'password': password, 'device_name': device, 'device_id': deviceId, 'platform': ?platform});
-    return ((r['access_token'] ?? r['token']) as String, r['refresh_token'] as String?, User.fromJson(r['user']));
+  /// يرجع الأكسس توكن والرفرش توكن (null من سيرفر قديم بلا جلسات) والمستخدم. [login] بريد أو جوال.
+  /// إن كان على الحساب تحقق بخطوتين يرمي [TwoFactorRequired] بالتحدي، ثم [twoFactor] يكمل الدخول.
+  Future<(String, String?, User)> login(String login, String password, String device, {required String deviceId, String? platform}) async {
+    try {
+      final r = await post('/auth/login', {if (login.contains('@')) 'email': login else 'phone': login, 'password': password, 'device_name': device, 'device_id': deviceId, 'platform': ?platform});
+      return _session(r);
+    } on ApiException catch (e) {
+      if (e.code == 'TWO_FACTOR_REQUIRED' && e.data['two_factor'] is Map) {
+        throw TwoFactorRequired(e.message, Map<String, dynamic>.from(e.data['two_factor'] as Map));
+      }
+      rethrow;
+    }
   }
+
+  /// رمز التحقق (أو رمز استرداد) لتحدي الدخول
+  Future<(String, String?, User)> twoFactor(String challenge, String code) async => _session(await post('/auth/two-factor', {'challenge': challenge, 'code': code}));
+
+  /// إعادة إرسال الرمز أو التحويل إلى طريقة أخرى (sms | email | totp) ← وصف التحدي الجديد
+  Future<TwoFactorRequired> twoFactorResend(String challenge, {String? method}) async {
+    final r = await post('/auth/two-factor/resend', {'challenge': challenge, 'method': ?method});
+    return TwoFactorRequired(r['message'] as String? ?? '', Map<String, dynamic>.from(r['two_factor'] as Map));
+  }
+
+  (String, String?, User) _session(Map<String, dynamic> r) => ((r['access_token'] ?? r['token']) as String, r['refresh_token'] as String?, User.fromJson(r['user']));
 
   /// الأجهزة المتصلة بحساب المستخدم في التطبيق
   Future<List<Map<String, dynamic>>> sessions() async => ((await get('/auth/sessions'))['data'] as List).cast<Map<String, dynamic>>();

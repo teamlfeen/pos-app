@@ -52,6 +52,39 @@ void main() {
   });
 
   group('API', () {
+    test('الدخول بالجوال يطلب رمز التحقق ثم يكمل الجلسة بالرمز (TAS-3101)', () async {
+      final sent = <Map<String, dynamic>>[];
+      final api = Api(
+        baseUrl: 'http://pos.test',
+        client: MockClient((req) async {
+          final body = jsonDecode(req.body) as Map<String, dynamic>;
+          sent.add(body);
+          if (req.url.path.endsWith('/auth/login')) {
+            return _json({
+              'message': 'أرسلنا رمز التحقق إلى جوالك 050•••••00.',
+              'code': 'TWO_FACTOR_REQUIRED',
+              'two_factor': {'challenge': 'ch-1', 'method': 'sms', 'methods': ['sms', 'email'], 'resend_in': 60, 'can_resend': true},
+            }, 422);
+          }
+          expect(req.url.path, '/api/v1/auth/two-factor');
+          return _json({
+            'access_token': 'a1',
+            'refresh_token': 'r1',
+            'user': {'id': 1, 'name': 'مالك', 'email': 'o@x.sa', 'role': 'owner', 'permissions': [], 'establishment': {'id': 1, 'name': 'متجر'}, 'branches': []},
+          });
+        }),
+      );
+      final tf = await api.login('0500000000', 'secret', 'phone', deviceId: 'd').then<TwoFactorRequired?>((_) => null, onError: (e) => e as TwoFactorRequired);
+      expect(sent.first['phone'], '0500000000');
+      expect(sent.first.containsKey('email'), isFalse);
+      expect(tf!.challenge, 'ch-1');
+      expect(tf.methods, ['sms', 'email']);
+      expect(tf.resendIn, 60);
+      final (token, refresh, user) = await api.twoFactor(tf.challenge, '123456');
+      expect((token, refresh, user.id), ('a1', 'r1', 1));
+      expect(sent.last, {'challenge': 'ch-1', 'code': '123456'});
+    });
+
     test('خطأ التحقق 422 يرجّع أول رسالة', () async {
       final api = Api(
         baseUrl: 'http://pos.test/',

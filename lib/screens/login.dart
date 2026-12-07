@@ -18,7 +18,9 @@ class LoginScreen extends StatefulWidget {
 class _LoginScreenState extends State<LoginScreen> {
   final _form = GlobalKey<FormState>();
   late final _server = TextEditingController(text: context.read<AppState>().server);
+  // بريد مع كلمة المرور، أو جوال وحده يُرسل إليه رمز الدخول (TAS-3199)
   final _email = TextEditingController();
+  bool _byEmail = false;
   final _password = TextEditingController();
   bool _hide = true;
   bool _busy = false;
@@ -34,6 +36,14 @@ class _LoginScreenState extends State<LoginScreen> {
   static const _methodLabels = {'sms': 'رمز على الجوال', 'email': 'رمز على البريد', 'totp': 'تطبيق المصادقة'};
 
   @override
+  void initState() {
+    super.initState();
+    _email.addListener(() {
+      if (_byEmail != _email.text.contains('@')) setState(() => _byEmail = !_byEmail);
+    });
+  }
+
+  @override
   void dispose() {
     _timer?.cancel();
     _code.dispose();
@@ -44,7 +54,7 @@ class _LoginScreenState extends State<LoginScreen> {
     if (!_form.currentState!.validate()) return;
     await _run(() async {
       if (_tf == null) {
-        await context.read<AppState>().login(_server.text, _email.text, _password.text);
+        await context.read<AppState>().login(_server.text, _email.text, _byEmail ? _password.text : '');
       } else {
         await context.read<AppState>().verifyLogin(_tf!.challenge, _code.text);
       }
@@ -181,30 +191,37 @@ class _LoginScreenState extends State<LoginScreen> {
                         keyboardType: TextInputType.emailAddress,
                         textDirection: TextDirection.ltr,
                         autofillHints: const [AutofillHints.username],
-                        decoration: const InputDecoration(labelText: 'البريد الإلكتروني أو رقم الجوال', prefixIcon: Icon(Icons.person_outline_rounded)),
+                        onFieldSubmitted: (_) => _byEmail ? null : _submit(),
+                        decoration: const InputDecoration(
+                          labelText: 'رقم الجوال أو البريد الإلكتروني',
+                          helperText: 'بالجوال يصلك رمز دخول، وبالبريد تكتب كلمة المرور.',
+                          prefixIcon: Icon(Icons.person_outline_rounded),
+                        ),
                         validator: (v) {
                           final t = (v ?? '').trim();
                           return t.contains('@') || RegExp(r'^\+?[0-9٠-٩ ]{9,15}$').hasMatch(t) ? null : 'اكتب بريدًا صحيحًا أو رقم جوال';
                         },
                       ),
-                      const SizedBox(height: 12),
-                      TextFormField(
-                        controller: _password,
-                        obscureText: _hide,
-                        textDirection: TextDirection.ltr,
-                        autofillHints: const [AutofillHints.password],
-                        onFieldSubmitted: (_) => _submit(),
-                        decoration: InputDecoration(
-                          labelText: 'كلمة المرور',
-                          prefixIcon: const Icon(Icons.lock_outline_rounded),
-                          suffixIcon: IconButton(
-                            tooltip: _hide ? 'إظهار' : 'إخفاء',
-                            icon: Icon(_hide ? Icons.visibility_outlined : Icons.visibility_off_outlined),
-                            onPressed: () => setState(() => _hide = !_hide),
+                      if (_byEmail) ...[
+                        const SizedBox(height: 12),
+                        TextFormField(
+                          controller: _password,
+                          obscureText: _hide,
+                          textDirection: TextDirection.ltr,
+                          autofillHints: const [AutofillHints.password],
+                          onFieldSubmitted: (_) => _submit(),
+                          decoration: InputDecoration(
+                            labelText: 'كلمة المرور',
+                            prefixIcon: const Icon(Icons.lock_outline_rounded),
+                            suffixIcon: IconButton(
+                              tooltip: _hide ? 'إظهار' : 'إخفاء',
+                              icon: Icon(_hide ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+                              onPressed: () => setState(() => _hide = !_hide),
+                            ),
                           ),
+                          validator: (v) => (v ?? '').isEmpty ? 'اكتب كلمة المرور' : null,
                         ),
-                        validator: (v) => (v ?? '').isEmpty ? 'اكتب كلمة المرور' : null,
-                      ),
+                      ],
                       if (_showServer) ...[
                         const SizedBox(height: 12),
                         TextFormField(
@@ -223,7 +240,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       const SizedBox(height: 20),
                       FilledButton(
                         onPressed: _busy ? null : _submit,
-                        child: _busy ? const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2.4)) : const Text('دخول'),
+                        child: _busy ? const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2.4)) : Text(_byEmail ? 'دخول' : 'إرسال رمز الدخول'),
                       ),
                       if (!_showServer)
                         TextButton.icon(

@@ -151,22 +151,30 @@ class Api {
   }
 
   // ── الدخول ──
-  /// يرجع الأكسس توكن والرفرش توكن (null من سيرفر قديم بلا جلسات) والمستخدم. [login] بريد أو جوال.
+  /// يرجع الأكسس توكن والرفرش توكن (null من سيرفر قديم بلا جلسات) والمستخدم. [login] بريد أو جوال، و[password] فارغة مع الجوال.
   /// إن كان على الحساب تحقق بخطوتين يرمي [TwoFactorRequired] بالتحدي، ثم [twoFactor] يكمل الدخول.
   Future<(String, String?, User)> login(String login, String password, String device, {required String deviceId, String? platform}) async {
     try {
-      final r = await post('/auth/login', {if (login.contains('@')) 'email': login else 'phone': login, 'password': password, 'device_name': device, 'device_id': deviceId, 'platform': ?platform});
+      // الجوال بلا كلمة مرور (TAS-3199): الخادم يرسل رمزًا إلى الجوال ويرد بتحدٍّ
+      final r = await post('/auth/login', {if (login.contains('@')) 'email': login else 'phone': login, if (password.isNotEmpty) 'password': password, 'device_name': device, 'device_id': deviceId, 'platform': ?platform});
       return _session(r);
     } on ApiException catch (e) {
-      if (e.code == 'TWO_FACTOR_REQUIRED' && e.data['two_factor'] is Map) {
-        throw TwoFactorRequired(e.message, Map<String, dynamic>.from(e.data['two_factor'] as Map));
-      }
-      rethrow;
+      throw _challenge(e);
     }
   }
 
-  /// رمز التحقق (أو رمز استرداد) لتحدي الدخول
-  Future<(String, String?, User)> twoFactor(String challenge, String code) async => _session(await post('/auth/two-factor', {'challenge': challenge, 'code': code}));
+  /// رمز التحقق (أو رمز استرداد) لتحدي الدخول. بعد رمز الجوال قد يطلب الخادم رمز تطبيق المصادقة ([TwoFactorRequired] جديد)
+  Future<(String, String?, User)> twoFactor(String challenge, String code) async {
+    try {
+      return _session(await post('/auth/two-factor', {'challenge': challenge, 'code': code}));
+    } on ApiException catch (e) {
+      throw _challenge(e);
+    }
+  }
+
+  Object _challenge(ApiException e) => e.code == 'TWO_FACTOR_REQUIRED' && e.data['two_factor'] is Map
+      ? TwoFactorRequired(e.message, Map<String, dynamic>.from(e.data['two_factor'] as Map))
+      : e;
 
   /// إعادة إرسال الرمز أو التحويل إلى طريقة أخرى (sms | email | totp) ← وصف التحدي الجديد
   Future<TwoFactorRequired> twoFactorResend(String challenge, {String? method}) async {

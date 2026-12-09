@@ -11,6 +11,7 @@ import '../models.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'checkout.dart';
 
 const _filters = <String?, String>{null: 'الكل', 'pending': 'بانتظار الكاشير', 'accepted': 'صدرت', 'rejected': 'مرفوضة', 'cancelled': 'ملغاة'};
 
@@ -350,6 +351,7 @@ class _InvoiceCard extends StatelessWidget {
     final c = Theme.of(context).colorScheme;
     final link = _fix(context, inv.publicUrl);
     final pdf = _fix(context, inv.pdfUrl);
+    final printer = context.watch<AppState>().printer;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -370,9 +372,23 @@ class _InvoiceCard extends StatelessWidget {
           const SizedBox(height: 8),
           Text('العميل يمسح الباركود ويفتح فاتورته', style: TextStyle(color: c.onSurfaceVariant, fontSize: 12.5)),
           const SizedBox(height: 14),
+          // جهاز بطابعة مدمجة (Sunmi): الإيصال الحراري على طابعته بدل فتح نسخة A4 في المتصفح
+          if (printer.ready && inv.key.isNotEmpty) ...[
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: printer.busy ? null : () => printWithFeedback(context, () => context.read<AppState>().printOnDevice('invoice', inv.key)),
+                icon: printer.busy ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.print_rounded, size: 19),
+                label: Text(printer.busy ? 'جارٍ الطباعة…' : 'طباعة الإيصال'),
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
           SizedBox(
             width: double.infinity,
-            child: FilledButton.icon(onPressed: () => _open(context, link), icon: const Icon(Icons.open_in_new_rounded, size: 19), label: const Text('فتح الفاتورة')),
+            child: printer.ready
+                ? OutlinedButton.icon(onPressed: () => _open(context, link), icon: const Icon(Icons.open_in_new_rounded, size: 19), label: const Text('فتح الفاتورة'))
+                : FilledButton.icon(onPressed: () => _open(context, link), icon: const Icon(Icons.open_in_new_rounded, size: 19), label: const Text('فتح الفاتورة')),
           ),
           const SizedBox(height: 8),
           Row(children: [

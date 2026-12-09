@@ -5,6 +5,7 @@ import '../api.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'checkout.dart';
 
 /// فحص رصيد بطاقة هدية / قسيمة: الرقم (والرمز السري لو البطاقة تطلبه) → الرصيد والصلاحية والحالة
 Future<void> showGiftCardCheck(BuildContext context) => showModalBottomSheet(
@@ -120,6 +121,18 @@ class _GiftCardSheetState extends State<_GiftCardSheet> {
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
             child: Text('يقدر العميل يدفع بها في الصندوق — يمسحها الكاشير من «+ بطاقة هدية».', style: TextStyle(color: c.onSurfaceVariant, fontSize: 13)),
+          ),
+        // طباعة البطاقة بتصميم نشاط المتجر (TAS-3283) على طابعة الجهاز
+        if (card != null && card['key'] != null && context.watch<AppState>().printer.ready)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: OutlinedButton.icon(
+              onPressed: context.watch<AppState>().printer.busy
+                  ? null
+                  : () => printWithFeedback(context, () => context.read<AppState>().printOnDevice('gift-card', '${card['key']}')),
+              icon: const Icon(Icons.print_rounded),
+              label: const Text('طباعة البطاقة'),
+            ),
           ),
         FilledButton(
           onPressed: _busy ? null : _check,

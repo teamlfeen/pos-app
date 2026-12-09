@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -17,14 +16,12 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   final _form = GlobalKey<FormState>();
-  late final _server = TextEditingController(text: context.read<AppState>().server);
   // بريد مع كلمة المرور، أو جوال وحده يُرسل إليه رمز الدخول (TAS-3199)
   final _email = TextEditingController();
   bool _byEmail = false;
   final _password = TextEditingController();
   bool _hide = true;
   bool _busy = false;
-  bool _showServer = !kIsWeb;
   String? _error;
 
   // التحقق بخطوتين (TAS-3101): بعد كلمة المرور يطلب الخادم رمزًا
@@ -54,7 +51,7 @@ class _LoginScreenState extends State<LoginScreen> {
     if (!_form.currentState!.validate()) return;
     await _run(() async {
       if (_tf == null) {
-        await context.read<AppState>().login(_server.text, _email.text, _byEmail ? _password.text : '');
+        await context.read<AppState>().login(context.read<AppState>().server, _email.text, _byEmail ? _password.text : '');
       } else {
         await context.read<AppState>().verifyLogin(_tf!.challenge, _code.text);
       }
@@ -222,32 +219,12 @@ class _LoginScreenState extends State<LoginScreen> {
                           validator: (v) => (v ?? '').isEmpty ? 'اكتب كلمة المرور' : null,
                         ),
                       ],
-                      if (_showServer) ...[
-                        const SizedBox(height: 12),
-                        TextFormField(
-                          controller: _server,
-                          keyboardType: TextInputType.url,
-                          textDirection: TextDirection.ltr,
-                          decoration: const InputDecoration(
-                            labelText: 'عنوان السيرفر',
-                            prefixIcon: Icon(Icons.dns_outlined),
-                            hintText: 'https://pos.example.com',
-                          ),
-                          validator: (v) => Uri.tryParse(v ?? '')?.hasScheme == true ? null : 'العنوان يبدأ بـ http:// أو https://',
-                        ),
-                      ],
                       if (_error != null) ...[const SizedBox(height: 14), ErrorBox(_error!)],
                       const SizedBox(height: 20),
                       FilledButton(
                         onPressed: _busy ? null : _submit,
                         child: _busy ? const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2.4)) : Text(_byEmail ? 'دخول' : 'إرسال رمز الدخول'),
                       ),
-                      if (!_showServer)
-                        TextButton.icon(
-                          onPressed: () => setState(() => _showServer = true),
-                          icon: const Icon(Icons.dns_outlined, size: 18),
-                          label: const Text('تغيير السيرفر'),
-                        ),
                     ],
                   ],
                 ),

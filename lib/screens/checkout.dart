@@ -1,0 +1,279 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
+
+import '../api.dart';
+import '../printing.dart';
+import '../state.dart';
+import '../theme.dart';
+import '../widgets.dart';
+
+/// الدفع وإصدار الفاتورة من الجهاز (TAS-3284): الإجمالي من الخادم، ثم نقد أو شبكة أو آجل، ثم الطباعة على طابعة الجهاز
+class CheckoutScreen extends StatefulWidget {
+  const CheckoutScreen({super.key});
+
+  @override
+  State<CheckoutScreen> createState() => _CheckoutScreenState();
+}
+
+class _CheckoutScreenState extends State<CheckoutScreen> {
+  double? _total;
+  List<Map<String, dynamic>> _terminals = [];
+  int? _terminal;
+  String? _error;
+  String _method = 'cash';
+  bool _sending = false;
+  final _received = TextEditingController();
+  final _reference = TextEditingController();
+
+  /// معرّف المحاولة: إعادة الإرسال بعد انقطاع لا تُصدر فاتورة ثانية
+  final _uuid = AppState.newUuid();
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _received.dispose();
+    _reference.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    setState(() => _error = null);
+    try {
+      final t = await context.read<AppState>().saleTotal();
+      if (mounted) {
+        setState(() {
+          _total = (t['total'] as num).toDouble();
+          _terminals = ((t['terminals'] ?? []) as List).cast<Map<String, dynamic>>();
+          _terminal = _terminals.length == 1 ? _terminals.first['id'] as int : null;
+        });
+      }
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    }
+  }
+
+  double get _paid => double.tryParse(_received.text.trim().replaceAll(',', '.')) ?? _total ?? 0;
+  double get _change => _method == 'cash' ? (_paid - (_total ?? 0)).clamp(0, double.infinity).toDouble() : 0;
+
+  Future<void> _pay() async {
+    final app = context.read<AppState>();
+    final total = _total!;
+    if (_method == 'cash' && _paid + 0.009 < total) {
+      toast(context, 'المبلغ المستلم أقل من الإجمالي.');
+      return;
+    }
+    if (_method == 'card' && _terminal == null) {
+      toast(context, 'اختر جهاز الشبكة.');
+      return;
+    }
+    setState(() => _sending = true);
+    try {
+      final r = await app.sell([
+        {
+          'method': _method,
+          'amount': _method == 'cash' ? _paid : total,
+          if (_method == 'card') 'payment_terminal_id': _terminal,
+          if (_reference.text.trim().isNotEmpty) 'reference': _reference.text.trim(),
+        },
+      ], _uuid);
+      if (!mounted) return;
+      Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => SaleDoneScreen(sale: r)));
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.message);
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.watch<AppState>();
+    final c = Theme.of(context).colorScheme;
+    final total = _total;
+    final credit = app.customer != null; // الآجل لعميل فقط، وحد الائتمان يتحقق منه الخادم
+    return Scaffold(
+      appBar: AppBar(title: const Text('الدفع')),
+      body: _error != null
+          ? ListView(padding: const EdgeInsets.all(16), children: [
+              ErrorBox(_error!),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(onPressed: _load, icon: const Icon(Icons.refresh_rounded), label: const Text('إعادة المحاولة')),
+            ])
+          : total == null
+              ? const Center(child: CircularProgressIndicator())
+              : ListView(padding: const EdgeInsets.all(16), children: [
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(children: [
+                        Text('الإجمالي', style: TextStyle(color: c.onSurfaceVariant)),
+                        const SizedBox(height: 4),
+                        Text(money(total), style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800)),
+                        const SizedBox(height: 4),
+                        Text('${app.cartCount} صنف${app.customer != null ? ' · ${app.customer!.name}' : ''}', style: TextStyle(color: c.onSurfaceVariant)),
+                      ]),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  SegmentedButton<String>(
+                    segments: [
+                      const ButtonSegment(value: 'cash', icon: Icon(Icons.payments_outlined), label: Text('نقد')),
+                      if (_terminals.isNotEmpty) const ButtonSegment(value: 'card', icon: Icon(Icons.credit_card_rounded), label: Text('شبكة')),
+                      if (credit) const ButtonSegment(value: 'credit', icon: Icon(Icons.schedule_rounded), label: Text('آجل')),
+                    ],
+                    selected: {_method},
+                    onSelectionChanged: (v) => setState(() => _method = v.first),
+                  ),
+                  const SizedBox(height: 16),
+                  if (_method == 'cash') ...[
+                    TextField(
+                      controller: _received,
+                      autofocus: true,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))],
+                      onChanged: (_) => setState(() {}),
+                      decoration: InputDecoration(labelText: 'المبلغ المستلم', hintText: total.toStringAsFixed(2), prefixIcon: const Icon(Icons.payments_outlined)),
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(spacing: 8, runSpacing: 8, children: [
+                      for (final v in _quick(total))
+                        ActionChip(label: Text(v == total ? 'المبلغ نفسه' : money(v)), onPressed: () => setState(() => _received.text = v.toStringAsFixed(2))),
+                    ]),
+                    const SizedBox(height: 12),
+                    InfoRow('الباقي للعميل', money(_change), bold: true),
+                  ] else ...[
+                    if (_method == 'card' && _terminals.length > 1) ...[
+                      Text('جهاز الشبكة', style: TextStyle(color: c.onSurfaceVariant)),
+                      const SizedBox(height: 6),
+                      Wrap(spacing: 8, runSpacing: 8, children: [
+                        for (final t in _terminals)
+                          ChoiceChip(label: Text('${t['name']}'), selected: _terminal == t['id'], onSelected: (_) => setState(() => _terminal = t['id'] as int)),
+                      ]),
+                      const SizedBox(height: 12),
+                    ],
+                    TextField(
+                      controller: _reference,
+                      decoration: InputDecoration(
+                        labelText: _method == 'card' ? 'رقم العملية من جهاز الشبكة (اختياري)' : 'ملاحظة الآجل (اختياري)',
+                        prefixIcon: const Icon(Icons.tag_rounded),
+                      ),
+                    ),
+                  ],
+                ]),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+          child: FilledButton.icon(
+            onPressed: _sending || total == null ? null : _pay,
+            icon: _sending ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2.2)) : const Icon(Icons.check_rounded),
+            label: Text(total == null ? 'إصدار الفاتورة' : 'إصدار الفاتورة · ${money(total)}'),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// المبلغ نفسه، ثم أقرب أوراق نقدية أعلى منه
+  static List<double> _quick(double total) {
+    final out = <double>{total};
+    for (final step in [5, 10, 50, 100, 500]) {
+      final v = (total / step).ceil() * step.toDouble();
+      if (v > total) out.add(v);
+      if (out.length >= 5) break;
+    }
+    return out.toList()..sort();
+  }
+}
+
+/// تمت الفاتورة: الرقم والباقي، والطباعة التلقائية على طابعة الجهاز إن كانت مفعّلة
+class SaleDoneScreen extends StatefulWidget {
+  const SaleDoneScreen({super.key, required this.sale});
+
+  final Map<String, dynamic> sale;
+
+  @override
+  State<SaleDoneScreen> createState() => _SaleDoneScreenState();
+}
+
+class _SaleDoneScreenState extends State<SaleDoneScreen> {
+  bool _printed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final printer = context.read<AppState>().printer;
+    if (printer.ready && printer.autoPrint) WidgetsBinding.instance.addPostFrameCallback((_) => _print());
+  }
+
+  Future<void> _print() async {
+    final app = context.read<AppState>();
+    final s = widget.sale;
+    // أول طباعة برابط الفاتورة نفسه، وما بعدها «نسخة — إعادة طباعة» تُسجَّل في سجل الفاتورة
+    final ok = await printWithFeedback(context, () => _printed
+        ? app.printOnDevice('invoice', '${s['key']}', reprint: true)
+        : app.printOnDevice('invoice', '${s['key']}', link: (s['print'] as Map?)?.cast<String, dynamic>()));
+    if (ok && mounted) setState(() => _printed = true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.watch<AppState>();
+    final printer = app.printer;
+    final c = Theme.of(context).colorScheme;
+    final s = widget.sale;
+    final change = (s['change_due'] as num?)?.toDouble() ?? 0;
+    return Scaffold(
+      appBar: AppBar(title: const Text('تم إصدار الفاتورة'), automaticallyImplyLeading: false),
+      body: ListView(padding: const EdgeInsets.all(24), children: [
+        Icon(Icons.check_circle_rounded, size: 72, color: c.primary),
+        const SizedBox(height: 12),
+        Text('فاتورة ${s['number']}', textAlign: TextAlign.center, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 16),
+        InfoRow('الإجمالي', money((s['total'] as num).toDouble())),
+        if (change > 0) InfoRow('الباقي للعميل', money(change), bold: true),
+        const SizedBox(height: 20),
+        if (printer.ready)
+          OutlinedButton.icon(
+            onPressed: printer.busy ? null : _print,
+            icon: printer.busy ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.print_rounded),
+            label: Text(printer.busy ? 'جارٍ الطباعة…' : _printed ? 'إعادة الطباعة (نسخة)' : 'طباعة الإيصال'),
+          ),
+      ]),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+          child: FilledButton.icon(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.add_shopping_cart_rounded), label: const Text('بيع جديد')),
+        ),
+      ),
+    );
+  }
+}
+
+/// يطبع ويعرض الخطأ للموظف (نفاد الورق وغيره). true = طُبع
+Future<bool> printWithFeedback(BuildContext context, Future<void> Function() job) async {
+  try {
+    await job();
+    return true;
+  } on PrinterException catch (e) {
+    if (context.mounted) _printError(context, e.message);
+  } on ApiException catch (e) {
+    if (context.mounted) _printError(context, e.message);
+  }
+  return false;
+}
+
+void _printError(BuildContext context, String msg) => showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.print_disabled_rounded),
+        title: const Text('لم تكتمل الطباعة'),
+        content: Text(msg),
+        actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('حسنًا'))],
+      ),
+    );

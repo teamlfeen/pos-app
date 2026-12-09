@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../api.dart';
@@ -43,6 +44,29 @@ class _CatalogScreenState extends State<CatalogScreen> {
     _scroll.addListener(() {
       if (_hasMore && !_loading && _scroll.position.extentAfter < 400) _load(more: true);
     });
+    HardwareKeyboard.instance.addHandler(_onKey);
+  }
+
+  // الماسح المدمج (أجهزة Sunmi وأمثالها، TAS-3284) يكتب الرمز كلوحة مفاتيح ثم Enter: يُضاف الصنف ولو لم يكن حقل البحث في التركيز.
+  // أحرف متتابعة بسرعة الماسح فقط (أقل من 60 ملي ثانية بينها)، فلا تُلتقط كتابة الموظف
+  final _wedge = StringBuffer();
+  DateTime _wedgeAt = DateTime(0);
+
+  bool _onKey(KeyEvent e) {
+    if (e is! KeyDownEvent || !mounted || ModalRoute.of(context)?.isCurrent != true) return false;
+    if (FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<EditableText>() != null) return false;
+    final now = DateTime.now();
+    if (now.difference(_wedgeAt).inMilliseconds > 60) _wedge.clear();
+    _wedgeAt = now;
+    if (e.logicalKey == LogicalKeyboardKey.enter || e.logicalKey == LogicalKeyboardKey.numpadEnter) {
+      final code = _wedge.toString().trim();
+      _wedge.clear();
+      if (code.length >= 4 && context.read<AppState>().register != null) addByBarcode(context, code);
+      return code.length >= 4;
+    }
+    final ch = e.character;
+    if (ch != null && ch.length == 1 && RegExp(r'[0-9A-Za-z_-]').hasMatch(ch)) _wedge.write(ch);
+    return false;
   }
 
   @override
@@ -62,6 +86,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onKey);
     _debounce?.cancel();
     _search.dispose();
     _scroll.dispose();

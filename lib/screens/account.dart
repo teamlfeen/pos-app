@@ -13,6 +13,8 @@ import 'purchase_requests.dart';
 import 'transfer_requests.dart';
 import 'registers.dart';
 import 'sessions.dart';
+import 'pos_invoices.dart';
+import 'printer_settings.dart';
 
 class AccountScreen extends StatelessWidget {
   const AccountScreen({super.key});
@@ -164,6 +166,26 @@ class AccountScreen extends StatelessWidget {
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () => pickRegister(context),
             ),
+            if (app.canSell) ...[
+              const Divider(),
+              ListTile(
+                leading: const Icon(Icons.receipt_long_rounded),
+                title: const Text('الوردية والفواتير'),
+                subtitle: Text(app.register?.isOpen ?? false ? 'فواتير الوردية، وإعادة الطباعة، وإغلاق الوردية' : 'الوردية مغلقة · افتحها للبيع من الجهاز'),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PosInvoicesScreen())),
+              ),
+            ],
+            if (app.printer.sunmi == true) ...[
+              const Divider(),
+              ListTile(
+                leading: const Icon(Icons.print_rounded),
+                title: const Text('طابعة الجهاز'),
+                subtitle: Text(app.printer.enabled ? (app.printer.autoPrint ? 'مفعّلة · تطبع بعد كل بيع' : 'مفعّلة · الطباعة يدويًا') : 'موقوفة'),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PrinterSettingsScreen())),
+              ),
+            ],
             const Divider(),
             ListTile(
               leading: const Icon(Icons.store_mall_directory_outlined),
@@ -215,12 +237,6 @@ class AccountScreen extends StatelessWidget {
         Card(
           clipBehavior: Clip.antiAlias,
           child: Column(children: [
-            ListTile(
-              leading: const Icon(Icons.dns_outlined),
-              title: const Text('السيرفر'),
-              subtitle: Text(app.server, textDirection: TextDirection.ltr, textAlign: TextAlign.start),
-            ),
-            const Divider(),
             ListTile(
               leading: Icon(Icons.logout_rounded, color: c.error),
               title: Text('تسجيل الخروج', style: TextStyle(color: c.error, fontWeight: FontWeight.w700)),

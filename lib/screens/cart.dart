@@ -8,7 +8,9 @@ import '../models.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'checkout.dart';
 import 'home.dart';
+import 'pos_invoices.dart';
 import 'quote.dart';
 import 'requests.dart';
 
@@ -111,13 +113,35 @@ class _CartScreenState extends State<CartScreen> {
             Text('إلى ${app.register!.name} · ${app.register!.branch.name}${app.register!.isOpen ? '' : ' (الصندوق مغلق حالياً)'}',
                 style: TextStyle(color: c.onSurfaceVariant, fontSize: 12.5)),
             const SizedBox(height: 10),
+            // جهاز الكاشير (TAS-3284): من له صلاحية البيع يصدر الفاتورة من الجهاز مباشرة على وردية الصندوق
+            if (app.canSell) ...[
+              SizedBox(
+                width: double.infinity,
+                child: app.register!.isOpen
+                    ? FilledButton.icon(
+                        onPressed: _sending ? null : () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CheckoutScreen())),
+                        icon: const Icon(Icons.point_of_sale_rounded),
+                        label: const Text('الدفع وإصدار الفاتورة'),
+                      )
+                    : OutlinedButton.icon(
+                        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PosInvoicesScreen())),
+                        icon: const Icon(Icons.lock_open_rounded),
+                        label: const Text('افتح الوردية للبيع من الجهاز'),
+                      ),
+              ),
+              const SizedBox(height: 8),
+            ],
             SizedBox(
               width: double.infinity,
-              child: FilledButton.icon(
-                onPressed: _sending || !(app.user?.can('request-invoice') ?? false) ? null : _send,
-                icon: _sending ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2.2)) : const Icon(Icons.send_rounded),
-                label: Text(app.user?.can('request-invoice') ?? false ? 'إرسال طلب الفاتورة للصندوق' : 'ما عندك صلاحية طلب فاتورة'),
-              ),
+              // مع البيع من الجهاز يصير طلب الفاتورة زرًا ثانويًا
+              child: Builder(builder: (_) {
+                final onPressed = _sending || !(app.user?.can('request-invoice') ?? false) ? null : _send;
+                final icon = _sending ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2.2)) : const Icon(Icons.send_rounded);
+                final label = Text(app.user?.can('request-invoice') ?? false ? 'إرسال طلب الفاتورة للصندوق' : 'ما عندك صلاحية طلب فاتورة');
+                return app.canSell
+                    ? OutlinedButton.icon(onPressed: onPressed, icon: icon, label: label)
+                    : FilledButton.icon(onPressed: onPressed, icon: icon, label: label);
+              }),
             ),
             if (app.user?.can('quote') ?? false) ...[
               const SizedBox(height: 8),

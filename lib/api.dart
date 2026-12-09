@@ -333,4 +333,25 @@ class Api {
   Future<Map<String, dynamic>> submitPurchaseRequest(Map<String, dynamic> data) async => (await post('/purchase-requests', data))['data'];
 
   Future<Map<String, dynamic>> cancelPurchaseRequest(String key) async => (await post('/purchase-requests/$key/cancel'))['data'];
+
+  // ── جهاز الكاشير (TAS-3284): البيع المباشر، وفواتير الوردية، والوردية، وروابط الطباعة على طابعة الجهاز ──
+  Future<Map<String, dynamic>> saleTotal(Map<String, dynamic> data) async => (await post('/pos/total', data))['data'];
+
+  /// الفاتورة الصادرة: id وkey وnumber وtotal وchange_due، وprint لطابعة الجهاز
+  Future<Map<String, dynamic>> sell(Map<String, dynamic> data) => post('/pos/sales', data);
+
+  Future<Map<String, dynamic>> posInvoices(int registerId, {String scope = 'shift', String? q, int page = 1}) =>
+      get('/pos/invoices', {'register': registerId, 'scope': scope, 'q': q, 'page': page});
+
+  /// kind: invoice (copy=reprint لإعادة الطباعة) أو gift-card أو kitchen أو session أو test
+  Future<Map<String, dynamic>> printLink(String kind, String key, {bool reprint = false}) async =>
+      (await get('/print/$kind/$key', {if (reprint) 'copy': 'reprint'}))['data'];
+
+  Future<Map<String, dynamic>> registerSession(int registerId) async => (await get('/registers/$registerId/session'))['data'];
+
+  Future<Map<String, dynamic>> openSession(int registerId, double openingCash) async =>
+      (await post('/registers/$registerId/session', {'opening_cash': openingCash}))['data'];
+
+  Future<Map<String, dynamic>> closeSession(String key, double countedCash, {String? notes}) async =>
+      (await post('/sessions/$key/close', {'counted_cash': countedCash, 'notes': notes}))['data'];
 }

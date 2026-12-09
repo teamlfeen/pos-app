@@ -63,10 +63,11 @@ class User {
 }
 
 class Register {
-  Register({required this.id, required this.code, required this.name, required this.branch, required this.location, required this.isOpen, this.restaurant = false});
+  Register({required this.id, this.key = '', required this.code, required this.name, required this.branch, required this.location, required this.isOpen, this.restaurant = false});
 
   factory Register.fromJson(Map<String, dynamic> j) => Register(
         id: j['id'],
+        key: '${j['key'] ?? ''}',
         code: '${j['code'] ?? ''}',
         name: '${j['name']}',
         branch: Branch.fromJson(j['branch']),
@@ -76,6 +77,9 @@ class Register {
       );
 
   final int id;
+
+  /// المعرّف العام (روابط الطباعة على الجهاز)
+  final String key;
   final String code;
   final String name;
   final Branch branch;
@@ -288,10 +292,13 @@ class RequestItem {
 }
 
 class IssuedInvoice {
-  IssuedInvoice(this.id, this.number, this.total, this.vat, this.publicUrl, this.pdfUrl);
+  IssuedInvoice(this.id, this.number, this.total, this.vat, this.publicUrl, this.pdfUrl, {this.key = ''});
 
   factory IssuedInvoice.fromJson(Map<String, dynamic> j) =>
-      IssuedInvoice(j['id'], '${j['number']}', _d(j['total']), _d(j['vat']), '${j['public_url']}', '${j['pdf_url']}');
+      IssuedInvoice(j['id'], '${j['number']}', _d(j['total']), _d(j['vat']), '${j['public_url']}', '${j['pdf_url']}', key: '${j['key'] ?? ''}');
+
+  /// المعرّف العام: طباعة الإيصال على طابعة الجهاز (TAS-3284)
+  final String key;
 
   final int id;
   final String number;

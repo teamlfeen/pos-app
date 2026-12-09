@@ -7,8 +7,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api.dart';
 import 'models.dart';
+import 'printing.dart';
 
-/// الخادم الافتراضي في تطبيق الجوال، ويُغيَّر عند البناء: --dart-define=LFEEN_SERVER=<الرابط>
+/// خادم التطبيق: pos.lfeen.com، ويُغيَّر عند البناء فقط (--dart-define=LFEEN_SERVER=<الرابط>). لا يختاره المستخدم (طلب حسن 10/12)
 const kDefaultServer = String.fromEnvironment('LFEEN_SERVER', defaultValue: 'https://pos.lfeen.com');
 
 /// سطر في السلة: الصنف + الوحدة (null = الأساسية) + الكمية + الخصم
@@ -32,17 +33,21 @@ class CartLine {
 
 class AppState extends ChangeNotifier {
   AppState(this._prefs, {String? defaultServer})
-      : api = Api(baseUrl: _prefs.getString('server') ?? defaultServer ?? kDefaultServer, token: _prefs.getString('token'), refreshToken: _prefs.getString('refresh')) {
+      : api = Api(baseUrl: defaultServer ?? kDefaultServer, token: _prefs.getString('token'), refreshToken: _prefs.getString('refresh')) {
     api.onUnauthorized = () => _clearSession(notify: true);
     api.onTokens = (access, refresh) async {
       await _prefs.setString('token', access);
       await _prefs.setString('refresh', refresh);
     };
     themeMode = ThemeMode.values.byName(_prefs.getString('theme') ?? 'system');
+    printer.addListener(notifyListeners); // حالة الطابعة (مشغولة، مفعّلة) تُحدّث الشاشات
   }
 
   final SharedPreferences _prefs;
   final Api api;
+
+  /// طابعة الجهاز المدمجة (Sunmi)، تُكشف عند التشغيل
+  late final DevicePrinter printer = DevicePrinter(_prefs)..detect();
 
   User? user;
   List<Register> registers = [];
@@ -123,7 +128,6 @@ class AppState extends ChangeNotifier {
     api.token = token;
     api.refreshToken = refresh;
     user = u;
-    await _prefs.setString('server', api.baseUrl);
     await _prefs.setString('token', token);
     if (refresh != null) {
       await _prefs.setString('refresh', refresh);
@@ -265,18 +269,53 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  List<Map<String, dynamic>> get _cartItems => [
+        for (final l in cart)
+          {'product_id': l.product.id, 'unit_id': l.unitId, 'quantity': l.quantity, if (user!.can('discount')) 'discount': l.discount},
+      ];
+
   Future<InvoiceRequest> submit() async {
     final r = await api.submitRequest({
       'cash_register_id': register!.id,
       'party_id': customer?.id,
       'notes': cartNotes.trim().isEmpty ? null : cartNotes.trim(),
-      'items': [
-        for (final l in cart)
-          {'product_id': l.product.id, 'unit_id': l.unitId, 'quantity': l.quantity, if (user!.can('discount')) 'discount': l.discount},
-      ],
+      'items': _cartItems,
     });
     clearCart();
     return r;
+  }
+
+  // ── جهاز الكاشير (TAS-3284): البيع من الصندوق مباشرة ──
+  bool get canSell => (user?.can('sell') ?? false) && register != null;
+
+  /// إجمالي السلة كما ستصدر الفاتورة (أسعار العميل والعروض)، وأجهزة الشبكة في الفرع: {total, vat, terminals:[{id,name}]}
+  Future<Map<String, dynamic>> saleTotal() => api.saleTotal({'cash_register_id': register!.id, 'party_id': customer?.id, 'items': _cartItems});
+
+  /// يصدر الفاتورة. [uuid] ثابت للمحاولة نفسها: لو ضاع الرد وأُعيد الإرسال يرجع الخادم الفاتورة نفسها لا فاتورة ثانية
+  Future<Map<String, dynamic>> sell(List<Map<String, dynamic>> payments, String uuid) async {
+    final r = await api.sell({
+      'cash_register_id': register!.id,
+      'client_uuid': uuid,
+      'party_id': customer?.id,
+      'notes': cartNotes.trim().isEmpty ? null : cartNotes.trim(),
+      'items': _cartItems,
+      'payments': payments,
+    });
+    clearCart();
+    return r;
+  }
+
+  /// طباعة على طابعة الجهاز برابط من الخادم ([printLink]) أو برابط جاهز في رد سابق
+  Future<void> printOnDevice(String kind, String key, {bool reprint = false, Map<String, dynamic>? link}) async =>
+      printer.printJob(PrintJob.fromJson(link ?? await api.printLink(kind, key, reprint: reprint)));
+
+  static String newUuid() {
+    final r = Random.secure();
+    final b = List<int>.generate(16, (_) => r.nextInt(256));
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    final h = b.map((x) => x.toRadixString(16).padLeft(2, '0')).join();
+    return '${h.substring(0, 8)}-${h.substring(8, 12)}-${h.substring(12, 16)}-${h.substring(16, 20)}-${h.substring(20)}';
   }
 
   /// عرض سعر من السلة للعميل (المسجل أو بالاسم والجوال) — يُرسل مباشرة ويرجع الرابط
@@ -287,10 +326,7 @@ class AppState extends ChangeNotifier {
       if (customer == null) 'buyer_name': buyerName,
       if (customer == null) 'buyer_phone': buyerPhone,
       'notes': cartNotes.trim().isEmpty ? null : cartNotes.trim(),
-      'items': [
-        for (final l in cart)
-          {'product_id': l.product.id, 'unit_id': l.unitId, 'quantity': l.quantity, if (user!.can('discount')) 'discount': l.discount},
-      ],
+      'items': _cartItems,
     });
     clearCart();
     return q;

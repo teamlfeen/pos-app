@@ -8,6 +8,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'api.dart';
 import 'models.dart';
 
+/// الخادم الافتراضي في تطبيق الجوال، ويُغيَّر عند البناء: --dart-define=LFEEN_SERVER=<الرابط>
+const kDefaultServer = String.fromEnvironment('LFEEN_SERVER', defaultValue: 'https://pos.lfeen.com');
+
 /// سطر في السلة: الصنف + الوحدة (null = الأساسية) + الكمية + الخصم
 class CartLine {
   CartLine(this.product, this.unitId, this.quantity);
@@ -29,7 +32,7 @@ class CartLine {
 
 class AppState extends ChangeNotifier {
   AppState(this._prefs, {String? defaultServer})
-      : api = Api(baseUrl: _prefs.getString('server') ?? defaultServer ?? 'http://192.168.1.10:8090', token: _prefs.getString('token'), refreshToken: _prefs.getString('refresh')) {
+      : api = Api(baseUrl: _prefs.getString('server') ?? defaultServer ?? kDefaultServer, token: _prefs.getString('token'), refreshToken: _prefs.getString('refresh')) {
     api.onUnauthorized = () => _clearSession(notify: true);
     api.onTokens = (access, refresh) async {
       await _prefs.setString('token', access);

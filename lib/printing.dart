@@ -4,8 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart';
-import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sunmi_printer_plus/sunmi_printer_plus.dart';
 
@@ -126,65 +125,28 @@ class DevicePrinter extends ChangeNotifier {
   }
 }
 
-/// يحمّل صفحة الإيصال في WebView خفي بعرض [PrintJob.dots] نقطة فعلية، ويلتقطها صورة أبيض وأسود مقسّمة شرائح للطابعة
+/// يرسم صفحة الإيصال صورة بعرض [PrintJob.dots] نقطة (WebView أندرويد خارج الشاشة في MainActivity/ReceiptRenderer)،
+/// ثم يحوّلها أبيض وأسود مقسّمة شرائح للطابعة
 class ReceiptRenderer {
   static const _stripRows = 1000;
+  static const _channel = MethodChannel('lfeen/receipt');
 
   static Future<List<Uint8List>> render(PrintJob job) async {
-    final dpr = ui.PlatformDispatcher.instance.views.first.devicePixelRatio;
-    final width = job.dots / dpr;
-    final shot = Completer<Uint8List>();
-    late final HeadlessInAppWebView view;
-    view = HeadlessInAppWebView(
-      initialUrlRequest: URLRequest(url: WebUri(job.url)),
-      initialSize: Size(width, 900),
-      initialSettings: InAppWebViewSettings(
-        useWideViewPort: false,
-        loadWithOverviewMode: false,
-        supportZoom: false,
-        textZoom: 100,
-        cacheEnabled: false,
-        transparentBackground: false,
-      ),
-      onReceivedHttpError: (c, req, res) {
-        if (req.isForMainFrame == true && !shot.isCompleted) {
-          shot.completeError(PrinterException(res.statusCode == 403 ? 'انتهت صلاحية رابط الطباعة. أعد المحاولة.' : 'تعذّر تحميل الإيصال (${res.statusCode}).'));
-        }
-      },
-      onReceivedError: (c, req, err) {
-        if (req.isForMainFrame == true && !shot.isCompleted) shot.completeError(PrinterException('تعذّر تحميل الإيصال. تحقق من الاتصال.'));
-      },
-      onLoadStop: (c, _) async {
-        if (shot.isCompleted) return;
-        try {
-          // الإيصال بعرض المنطقة المطبوعة (mm) يملأ عرض الصفحة، بعد اكتمال الخطوط والصور (الشعار وQR)
-          final r = await c.callAsyncJavaScript(functionBody: '''
-            await document.fonts.ready;
-            await Promise.all([...document.images].map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; })));
-            const z = window.innerWidth / (${job.mm} * 96 / 25.4);
-            document.body.style.zoom = String(z);
-            await new Promise(r => setTimeout(r, 80));
-            const h = document.body.getBoundingClientRect().height;
-            return Math.ceil(Math.max(document.documentElement.scrollHeight, h, h * z)) + 8;
-          ''');
-          final h = ((r?.value as num?)?.toDouble() ?? 1200).clamp(100, 20000).toDouble();
-          await view.setSize(Size(width, h));
-          await Future.delayed(const Duration(milliseconds: 450));
-          final png = await c.takeScreenshot(screenshotConfiguration: ScreenshotConfiguration(compressFormat: CompressFormat.PNG));
-          if (png == null) throw PrinterException('تعذّر رسم الإيصال.');
-          if (!shot.isCompleted) shot.complete(png);
-        } catch (e) {
-          if (!shot.isCompleted) shot.completeError(e is PrinterException ? e : PrinterException('تعذّر رسم الإيصال.'));
-        }
-      },
-    );
+    Uint8List? png;
     try {
-      await view.run();
-      final png = await shot.future.timeout(const Duration(seconds: 30), onTimeout: () => throw PrinterException('تأخر تحميل الإيصال. تحقق من الاتصال.'));
-      return await strips(png, job.dots);
-    } finally {
-      await view.dispose();
+      png = await _channel
+          .invokeMethod<Uint8List>('render', {'url': job.url, 'dots': job.dots, 'mm': job.mm})
+          .timeout(const Duration(seconds: 30), onTimeout: () => throw PrinterException('تأخر تحميل الإيصال. تحقق من الاتصال.'));
+    } on PlatformException catch (e) {
+      throw PrinterException(switch (e.code) {
+        'http' when e.message == '403' => 'انتهت صلاحية رابط الطباعة. أعد المحاولة.',
+        'http' => 'تعذّر تحميل الإيصال (${e.message}).',
+        'network' => 'تعذّر تحميل الإيصال. تحقق من الاتصال.',
+        _ => 'تعذّر رسم الإيصال.',
+      });
     }
+    if (png == null) throw PrinterException('تعذّر رسم الإيصال.');
+    return strips(png, job.dots);
   }
 
   /// صورة الإيصال بعرض [dots]، أبيض وأسود (النص حاد بلا تنقيط)، بلا الفراغ الأبيض في آخرها، مقسّمة شرائح PNG

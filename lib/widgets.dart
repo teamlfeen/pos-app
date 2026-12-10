@@ -88,8 +88,9 @@ class InfoRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(children: [
         Text(label, style: TextStyle(color: bold ? c.onSurface : c.onSurfaceVariant, fontWeight: bold ? FontWeight.w700 : null)),
-        const Spacer(),
-        Flexible(
+        // القيمة تأخذ كل ما بقي من السطر (Spacer مع Flexible كانا يقسمانه نصفين فيلتف IMEI والأسماء الطويلة)
+        const SizedBox(width: 16),
+        Expanded(
           child: Text(value, textAlign: TextAlign.end, style: TextStyle(fontWeight: bold ? FontWeight.w700 : FontWeight.w600, fontSize: bold ? 17 : null)),
         ),
       ]),

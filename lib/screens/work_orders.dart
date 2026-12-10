@@ -72,14 +72,16 @@ class _WorkOrdersScreenState extends State<WorkOrdersScreen> {
   List<Map<String, dynamic>> _items = [];
   bool _loading = true;
   String? _error;
-  String _kind = 'vehicle';
+
+  /// نوع المركز من الخادم: vehicle أو device، وغيرهما (عام) يستقبل النوعين
+  String? _kind;
 
   @override
   void initState() {
     super.initState();
     _load();
     _meta(context).then((m) {
-      if (mounted) setState(() => _kind = _defaultKind(m));
+      if (mounted) setState(() => _kind = '${m['default_kind'] ?? ''}');
     }, onError: (_) {});
   }
 
@@ -116,9 +118,10 @@ class _WorkOrdersScreenState extends State<WorkOrdersScreen> {
   @override
   Widget build(BuildContext context) {
     final device = _kind == 'device';
-    final newLabel = device ? 'استلام جهاز' : 'استلام سيارة';
+    final vehicle = _kind == 'vehicle';
+    final newLabel = device ? 'استلام جهاز' : (vehicle ? 'استلام سيارة' : 'استلام جديد');
     return Scaffold(
-      appBar: AppBar(title: Text(device ? 'استلام الأجهزة' : 'استلام السيارات')),
+      appBar: AppBar(title: Text(device ? 'استلام الأجهزة' : (vehicle ? 'استلام السيارات' : 'الاستلام'))),
       floatingActionButton: FloatingActionButton.extended(onPressed: _new, icon: const Icon(Icons.add_rounded), label: Text(newLabel)),
       body: Column(
         children: [
@@ -131,7 +134,7 @@ class _WorkOrdersScreenState extends State<WorkOrdersScreen> {
               onChanged: (_) => setState(() {}),
               decoration: InputDecoration(
                 prefixIcon: const Icon(Icons.search_rounded),
-                hintText: device ? 'رقم الأمر أو الرقم التسلسلي أو اسم العميل أو جواله' : 'رقم الأمر أو اللوحة أو اسم العميل أو جواله',
+                hintText: device ? 'رقم الأمر أو الرقم التسلسلي أو اسم العميل أو جواله' : (vehicle ? 'رقم الأمر أو اللوحة أو اسم العميل أو جواله' : 'رقم الأمر أو اللوحة أو الرقم التسلسلي أو العميل'),
                 suffixIcon: _q.text.isEmpty
                     ? null
                     : IconButton(
@@ -172,11 +175,13 @@ class _WorkOrdersScreenState extends State<WorkOrdersScreen> {
                         ? ListView(
                             children: [
                               EmptyState(
-                                icon: kindIcon(_kind),
+                                icon: _kind == 'device' || _kind == 'vehicle' ? kindIcon(_kind) : Icons.assignment_outlined,
                                 title: 'لا توجد أوامر هنا',
                                 subtitle: device
                                     ? 'استلم الجهاز: بياناته ورقمه التسلسلي وقائمة الفحص والأضرار والصور، ثم توقيع العميل.'
-                                    : 'استلم السيارة: بياناتها وقائمة الفحص والأضرار والصور، ثم توقيع العميل.',
+                                    : vehicle
+                                    ? 'استلم السيارة: بياناتها وقائمة الفحص والأضرار والصور، ثم توقيع العميل.'
+                                    : 'استلم السيارة أو الجهاز: بياناته وقائمة الفحص والأضرار والصور، ثم توقيع العميل.',
                                 action: FilledButton.icon(onPressed: _new, icon: const Icon(Icons.add_rounded), label: Text(newLabel)),
                               ),
                             ],

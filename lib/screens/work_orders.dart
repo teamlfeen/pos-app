@@ -583,6 +583,8 @@ class _ChecksSummary extends StatelessWidget {
                   }, size: 18),
                   const SizedBox(width: 8),
                   Expanded(child: Text('${c['label']}${(v['note'] ?? '').toString().isNotEmpty ? ' — ${v['note']}' : ''}')),
+                  const SizedBox(width: 12),
+              const SizedBox(width: 12),
                   Text('${states[v['s']]}', style: TextStyle(fontWeight: v['s'] == 'ok' ? FontWeight.w400 : FontWeight.w700)),
                 ],
               ),
@@ -617,10 +619,12 @@ class CarDiagram extends StatelessWidget {
               border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
               borderRadius: BorderRadius.circular(12),
             ),
-            padding: const EdgeInsets.fromLTRB(6, 16, 6, 6),
-            child: Stack(
+            padding: const EdgeInsets.fromLTRB(6, 4, 6, 6),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Positioned.fill(
+                Text('${v['label']}', style: const TextStyle(fontSize: 11)),
+                Expanded(
                   child: LayoutBuilder(
                     builder: (context, box) {
                       final svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="${v['view_box']}"><g fill="none" stroke="$hex" stroke-width="1.6" stroke-linejoin="round">${v['svg']}</g></svg>';
@@ -650,7 +654,6 @@ class CarDiagram extends StatelessWidget {
                     },
                   ),
                 ),
-                PositionedDirectional(top: -14, start: 2, child: Text('${v['label']}', style: const TextStyle(fontSize: 11))),
               ],
             ),
           ),
@@ -877,7 +880,14 @@ class _IntakeScreenState extends State<IntakeScreen> {
             runSpacing: 8,
             children: [
               for (final a in ((m['accessories']?['vehicle'] ?? []) as List).cast<String>())
-                FilterChip(label: Text(a), selected: _acc.contains(a), onSelected: (on) => setState(() => on ? _acc.add(a) : _acc.remove(a))),
+                FilterChip(
+                  label: Text(a),
+                  selected: _acc.contains(a),
+                  // المختار بخلفية داكنة: النص بلون معاكس حتى يظهر
+                  labelStyle: TextStyle(color: _acc.contains(a) ? Theme.of(context).colorScheme.onPrimary : null),
+                  checkmarkColor: Theme.of(context).colorScheme.onPrimary,
+                  onSelected: (on) => setState(() => on ? _acc.add(a) : _acc.remove(a)),
+                ),
             ],
           ),
           const _Heading('قائمة الفحص'),

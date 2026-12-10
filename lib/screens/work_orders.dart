@@ -359,7 +359,7 @@ class _WorkOrderScreenState extends State<WorkOrderScreen> {
         body: _error != null ? ListView(padding: const EdgeInsets.all(16), children: [ErrorBox(_error!)]) : const Center(child: CircularProgressIndicator()),
       );
     }
-    final intake = (o['intake'] ?? {}) as Map<String, dynamic>;
+    final intake = (o['intake'] ?? <String, dynamic>{}) as Map<String, dynamic>;
     final photos = _list(o['photos']);
     final statuses = {for (final s in _list(m['statuses'])) s['key']: s['label']};
     final next = ((o['next'] ?? []) as List).cast<String>().where((s) => s != 'cancelled').toList();
@@ -415,7 +415,7 @@ class _WorkOrderScreenState extends State<WorkOrderScreen> {
             _Section(
               title: 'قائمة الفحص',
               action: open ? TextButton(onPressed: _edit, child: const Text('تعديل')) : null,
-              child: _ChecksSummary(meta: m, checks: (intake['checks'] ?? {}) as Map<String, dynamic>),
+              child: _ChecksSummary(meta: m, checks: (intake['checks'] ?? <String, dynamic>{}) as Map<String, dynamic>),
             ),
             if (((intake['damage'] ?? []) as List).isNotEmpty) ...[
               const SizedBox(height: 12),
@@ -696,7 +696,7 @@ class _IntakeScreenState extends State<IntakeScreen> {
     super.initState();
     final o = widget.order;
     if (o != null) {
-      final i = (o['intake'] ?? {}) as Map<String, dynamic>;
+      final i = (o['intake'] ?? <String, dynamic>{}) as Map<String, dynamic>;
       _item.text = '${o['item'] ?? ''}';
       _plate.text = '${o['identifier'] ?? ''}';
       _problem.text = '${o['problem'] ?? ''}';

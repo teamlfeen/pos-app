@@ -36,7 +36,7 @@ class User {
   });
 
   factory User.fromJson(Map<String, dynamic> j) {
-    final est = (j['establishment'] ?? {}) as Map<String, dynamic>;
+    final est = (j['establishment'] ?? <String, dynamic>{}) as Map<String, dynamic>;
     return User(
       id: j['id'],
       name: '${j['name']}',

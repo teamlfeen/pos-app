@@ -13,7 +13,7 @@ import 'printing.dart';
 const kDefaultServer = String.fromEnvironment('LFEEN_SERVER', defaultValue: 'https://pos.lfeen.com');
 
 /// إصدار التطبيق الظاهر للمستخدم ويُرسل مع بيانات الجهاز (يطابق version في pubspec.yaml)
-const kAppVersion = String.fromEnvironment('APP_VERSION', defaultValue: '1.3.0');
+const kAppVersion = String.fromEnvironment('APP_VERSION', defaultValue: '1.4.0');
 
 /// سطر في السلة: الصنف + الوحدة (null = الأساسية) + الكمية + الخصم
 class CartLine {

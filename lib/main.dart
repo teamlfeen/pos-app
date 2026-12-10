@@ -37,7 +37,8 @@ class SabeelStaffApp extends StatelessWidget {
           ? const _Splash()
           : !app.signedIn
               ? const LoginScreen()
-              : app.register == null
+              // موظف الاستقبال لا يحتاج صندوقًا: يبدأ بالاستلام مباشرة
+              : app.register == null && !(app.user?.intakeOnly ?? false)
                   ? const RegistersScreen()
                   : const HomeShell(),
     );

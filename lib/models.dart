@@ -64,6 +64,12 @@ class User {
   final List<Branch> branches;
 
   bool can(String p) => permissions.contains(p);
+
+  /// يفتح أوامر الشغل في التطبيق: البائع، أو مرسل طلبات الفاتورة، أو موظف الاستقبال (TAS-3286)
+  bool get workOrders => workshop && (can('sell') || can('request-invoice') || can('intake'));
+
+  /// موظف استقبال فقط: يبدأ التطبيق بالاستلام بلا صندوق ولا بيع
+  bool get intakeOnly => workshop && can('intake') && !can('sell') && !can('request-invoice');
 }
 
 class Register {

@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:sabeel_staff/api.dart';
+import 'package:sabeel_staff/models.dart';
 import 'package:sabeel_staff/screens/work_orders.dart';
 
 http.Response _json(Object body, [int status = 200]) => http.Response.bytes(utf8.encode(jsonEncode(body)), status, headers: {'content-type': 'application/json'});
@@ -85,6 +86,78 @@ void main() {
       await tester.tapAt(tester.getCenter(find.byType(CarDiagram)) + const Offset(-100, 0));
       expect(taps, isNotEmpty);
       expect(taps.last.$2, inInclusiveRange(0, 100));
+    });
+
+    test('نموذج النوع من by_kind: قائمة الجهاز ورسمته وتسمية IMEI، والخادم الأقدم يعود لقائمة السيارة', () {
+      final m = {
+        ..._meta,
+        'default_kind': 'device',
+        'by_kind': {
+          'device': {
+            'checks': [
+              {'key': 'screen', 'label': 'الشاشة واللمس'},
+            ],
+            'views': [
+              {'key': 'screen', 'label': 'الأمام والشاشة', 'view_box': '0 0 240 110', 'svg': '<rect x="94" y="3" width="52" height="104" rx="9"/>'},
+            ],
+            'accessories': ['الشاحن'],
+            'identifier_label': 'الرقم التسلسلي / IMEI',
+            'passcode': true,
+          },
+        },
+      };
+      final d = kindMeta(m, 'device');
+      expect(d['kind'], 'device');
+      expect((d['checks'] as List).first['key'], 'screen');
+      expect(d['identifier_label'], 'الرقم التسلسلي / IMEI');
+      expect(d['check_states'], _meta['check_states']);
+      final old = kindMeta(_meta, 'vehicle');
+      expect((old['checks'] as List).first['key'], 'glass');
+      expect(old['identifier_label'], 'رقم اللوحة');
+      expect(kindMeta(_meta, 'device')['checks'], isEmpty);
+      expect(kindIcon('device'), Icons.smartphone_outlined);
+    });
+
+    test('موظف الاستقبال وحده يبدأ بالاستلام بلا صندوق، والبائع يرى الاستلام مع البيع', () {
+      User user(Set<String> p, {bool workshop = true}) =>
+          User(id: 1, name: 'ريم', email: 'r@test.sa', role: '', permissions: p, establishment: 'م', pricesIncludeVat: true, vatNumber: null, workshop: workshop, branches: const []);
+      expect(user({'intake'}).intakeOnly, isTrue);
+      expect(user({'intake'}).workOrders, isTrue);
+      expect(user({'intake', 'sell'}).intakeOnly, isFalse);
+      expect(user({'request-invoice'}).workOrders, isTrue);
+      expect(user({'intake'}, workshop: false).workOrders, isFalse);
+      expect(user({'kitchen'}).workOrders, isFalse);
+    });
+
+    testWidgets('رسمة الجهاز تُرسم من مناظره وتضيف النقطة على منظره', (tester) async {
+      final taps = <String>[];
+      final m = kindMeta({
+        ..._meta,
+        'by_kind': {
+          'device': {
+            'checks': [],
+            'views': [
+              {'key': 'screen', 'label': 'الأمام والشاشة', 'view_box': '0 0 240 110', 'svg': '<rect x="94" y="3" width="52" height="104" rx="9"/>'},
+              {'key': 'rear', 'label': 'الخلف', 'view_box': '0 0 240 110', 'svg': '<rect x="94" y="3" width="52" height="104" rx="9"/>'},
+            ],
+          },
+        },
+      }, 'device');
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 400,
+              child: CarDiagram(meta: m, damage: const [], onTap: (v, x, y) => taps.add(v)),
+            ),
+          ),
+        ),
+      );
+      expect(find.text('الأمام والشاشة'), findsOneWidget);
+      expect(find.text('الجانب'), findsNothing);
+      final rect = tester.getRect(find.text('الأمام والشاشة'));
+      await tester.tapAt(rect.bottomCenter + const Offset(0, 30));
+      expect(taps, ['screen']);
     });
 
     testWidgets('التوقيع يطلب الاسم والرسم قبل الاعتماد', (tester) async {

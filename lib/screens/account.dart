@@ -133,13 +133,13 @@ class AccountScreen extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 12),
-        if (u.workshop && (u.can('sell') || u.can('request-invoice'))) ...[
+        if (u.workOrders && !u.intakeOnly) ...[
           Card(
             clipBehavior: Clip.antiAlias,
             child: ListTile(
-              leading: const Icon(Icons.directions_car_filled_outlined),
-              title: const Text('استلام السيارات'),
-              subtitle: const Text('فحص السيارة وصورها وتوقيع العميل، وتقرير الفحص له'),
+              leading: const Icon(Icons.assignment_outlined),
+              title: const Text('استلام السيارات والأجهزة'),
+              subtitle: const Text('الفحص والصور وتوقيع العميل، وتقرير الفحص له'),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MasterDetail(master: WorkOrdersScreen(), icon: Icons.directions_car_filled_outlined, hint: 'اختر أمر شغل لعرض الفحص والصور والتوقيع.'))),
             ),
@@ -172,16 +172,19 @@ class AccountScreen extends StatelessWidget {
           ),
           const SizedBox(height: 12),
         ],
-        Card(
+        // موظف الاستقبال يعمل بلا صندوق
+        if (!u.intakeOnly || (app.printer.sunmi != null && !kIsWeb))
+          Card(
           clipBehavior: Clip.antiAlias,
           child: Column(children: [
-            ListTile(
-              leading: const Icon(Icons.point_of_sale_rounded),
-              title: const Text('الصندوق الحالي'),
-              subtitle: Text('${app.register?.name ?? '—'} · ${app.register?.branch.name ?? ''}'),
-              trailing: const Icon(Icons.chevron_right_rounded),
-              onTap: () => pickRegister(context),
-            ),
+            if (!u.intakeOnly)
+              ListTile(
+                leading: const Icon(Icons.point_of_sale_rounded),
+                title: const Text('الصندوق الحالي'),
+                subtitle: Text('${app.register?.name ?? '—'} · ${app.register?.branch.name ?? ''}'),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => pickRegister(context),
+              ),
             if (app.canSell) ...[
               const Divider(),
               ListTile(
@@ -193,7 +196,7 @@ class AccountScreen extends StatelessWidget {
               ),
             ],
             if (app.printer.sunmi != null && !kIsWeb) ...[
-              const Divider(),
+              if (!u.intakeOnly) const Divider(),
               ListTile(
                 leading: const Icon(Icons.print_rounded),
                 title: const Text('طابعة الجهاز'),

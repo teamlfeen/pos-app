@@ -15,8 +15,9 @@ import '../state.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
-/// موظف المعاينة (TAS-3285): يستقبل السيارة في الورشة ويفتح أمر الشغل من الجوال،
-/// ويعبّئ الفحص (العداد والوقود وقائمة الفحص والأضرار على الرسمة)، ويصوّر كل جهة، ويأخذ توقيع العميل، ويرسل له تقرير الفحص.
+/// موظف الاستقبال (TAS-3285، TAS-3286): يستقبل السيارة أو الجهاز في المركز ويفتح أمر الشغل من الجوال،
+/// ويعبّئ الفحص حسب النوع (العداد والوقود للسيارة، والرقم التسلسلي/IMEI ورمز القفل للجهاز، وقائمة الفحص والأضرار على الرسمة)،
+/// ويصوّر كل جهة، ويأخذ توقيع العميل، ويرسل له تقرير الفحص. موظف الاستقبال وحده (صلاحية intake) لا يرى الأسعار ولا الحالة ولا الفاتورة.
 
 /// بيانات النموذج من الخادم (بنود الفحص والمناظر والوقود…) تُحمَّل مرة واحدة
 Map<String, dynamic>? _metaCache;
@@ -24,6 +25,38 @@ Map<String, dynamic>? _metaCache;
 Future<Map<String, dynamic>> _meta(BuildContext context) async => _metaCache ??= await context.read<AppState>().api.workOrderMeta();
 
 List<Map<String, dynamic>> _list(dynamic v) => ((v ?? []) as List).cast<Map<String, dynamic>>();
+
+/// نوع الاستلام الافتراضي للمنشأة: الجهاز لمراكز الأجهزة، والسيارة لغيرها
+String _defaultKind(Map<String, dynamic> m) => m['default_kind'] == 'device' ? 'device' : 'vehicle';
+
+/// نموذج الاستلام لنوع (قائمة الفحص والمناظر والملحقات والتسميات) من meta.by_kind، فوق بيانات meta العامة.
+/// خادم أقدم بلا by_kind: قائمة السيارة في الجذر
+Map<String, dynamic> kindMeta(Map<String, dynamic> m, String? kind) {
+  final k = kind == 'device' ? 'device' : 'vehicle';
+  final byKind = m['by_kind'];
+  final own = byKind is Map && byKind[k] is Map
+      ? (byKind[k] as Map).cast<String, dynamic>()
+      : <String, dynamic>{
+          'checks': k == 'vehicle' ? m['checks'] : <dynamic>[],
+          'views': k == 'vehicle' ? m['views'] : <dynamic>[],
+          'accessories': m['accessories']?[k] ?? <dynamic>[],
+          'item_label': k == 'vehicle' ? 'المركبة' : 'الجهاز',
+          'identifier_label': k == 'vehicle' ? 'رقم اللوحة' : 'الرقم التسلسلي / IMEI',
+          'odometer': k == 'vehicle',
+          'fuel': k == 'vehicle',
+          'passcode': k == 'device',
+        };
+  return {...m, ...own, 'kind': k};
+}
+
+/// أيقونة ما استُلم
+IconData kindIcon(String? kind) => kind == 'device' ? Icons.smartphone_outlined : Icons.directions_car_filled_outlined;
+
+/// جهات التصوير حسب النوع
+const _sidesByKind = {
+  'vehicle': ['الأمام', 'الخلف', 'الجهة اليمنى', 'الجهة اليسرى', 'المقصورة', 'لوحة العدادات', 'المحرك', 'أخرى'],
+  'device': ['الشاشة', 'الخلف', 'الأطراف', 'منفذ الشحن', 'الكاميرا', 'الملحقات', 'أخرى'],
+};
 
 /// قائمة أوامر الشغل: المفتوحة والجاهزة والمسلّمة، والبحث باللوحة أو الاسم أو الجوال
 class WorkOrdersScreen extends StatefulWidget {
@@ -39,11 +72,15 @@ class _WorkOrdersScreenState extends State<WorkOrdersScreen> {
   List<Map<String, dynamic>> _items = [];
   bool _loading = true;
   String? _error;
+  String _kind = 'vehicle';
 
   @override
   void initState() {
     super.initState();
     _load();
+    _meta(context).then((m) {
+      if (mounted) setState(() => _kind = _defaultKind(m));
+    }, onError: (_) {});
   }
 
   @override
@@ -78,9 +115,11 @@ class _WorkOrdersScreenState extends State<WorkOrdersScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final device = _kind == 'device';
+    final newLabel = device ? 'استلام جهاز' : 'استلام سيارة';
     return Scaffold(
-      appBar: AppBar(title: const Text('استلام السيارات')),
-      floatingActionButton: FloatingActionButton.extended(onPressed: _new, icon: const Icon(Icons.add_rounded), label: const Text('استلام سيارة')),
+      appBar: AppBar(title: Text(device ? 'استلام الأجهزة' : 'استلام السيارات')),
+      floatingActionButton: FloatingActionButton.extended(onPressed: _new, icon: const Icon(Icons.add_rounded), label: Text(newLabel)),
       body: Column(
         children: [
           Padding(
@@ -92,7 +131,7 @@ class _WorkOrdersScreenState extends State<WorkOrdersScreen> {
               onChanged: (_) => setState(() {}),
               decoration: InputDecoration(
                 prefixIcon: const Icon(Icons.search_rounded),
-                hintText: 'رقم الأمر أو اللوحة أو اسم العميل أو جواله',
+                hintText: device ? 'رقم الأمر أو الرقم التسلسلي أو اسم العميل أو جواله' : 'رقم الأمر أو اللوحة أو اسم العميل أو جواله',
                 suffixIcon: _q.text.isEmpty
                     ? null
                     : IconButton(
@@ -133,10 +172,12 @@ class _WorkOrdersScreenState extends State<WorkOrdersScreen> {
                         ? ListView(
                             children: [
                               EmptyState(
-                                icon: Icons.directions_car_outlined,
+                                icon: kindIcon(_kind),
                                 title: 'لا توجد أوامر هنا',
-                                subtitle: 'استلم السيارة: بياناتها وقائمة الفحص والأضرار والصور، ثم توقيع العميل.',
-                                action: FilledButton.icon(onPressed: _new, icon: const Icon(Icons.add_rounded), label: const Text('استلام سيارة')),
+                                subtitle: device
+                                    ? 'استلم الجهاز: بياناته ورقمه التسلسلي وقائمة الفحص والأضرار والصور، ثم توقيع العميل.'
+                                    : 'استلم السيارة: بياناتها وقائمة الفحص والأضرار والصور، ثم توقيع العميل.',
+                                action: FilledButton.icon(onPressed: _new, icon: const Icon(Icons.add_rounded), label: Text(newLabel)),
                               ),
                             ],
                           )
@@ -151,7 +192,7 @@ class _WorkOrdersScreenState extends State<WorkOrdersScreen> {
                                 child: ListTile(
                                   selected: MasterDetail.selectedOf(context) == o['key'],
                                   selectedTileColor: Theme.of(context).colorScheme.secondaryContainer,
-                                  leading: const Icon(Icons.directions_car_filled_outlined),
+                                  leading: Icon(kindIcon(o['kind'])),
                                   title: Text('${o['item']}', maxLines: 1, overflow: TextOverflow.ellipsis),
                                   subtitle: Text(
                                     [o['number'], if ((o['identifier'] ?? '').toString().isNotEmpty) o['identifier'], o['customer']?['name']].whereType<Object>().join(' · '),
@@ -205,8 +246,6 @@ class _WorkOrderScreenState extends State<WorkOrderScreen> {
   String? _error;
   bool _busy = false;
 
-  static const _sides = ['الأمام', 'الخلف', 'الجهة اليمنى', 'الجهة اليسرى', 'المقصورة', 'لوحة العدادات', 'المحرك', 'أخرى'];
-
   Api get _api => context.read<AppState>().api;
 
   @override
@@ -255,7 +294,7 @@ class _WorkOrderScreenState extends State<WorkOrderScreen> {
             const ListTile(
               title: Text('صوّر أي جهة؟', style: TextStyle(fontWeight: FontWeight.w700)),
             ),
-            for (final s in _sides)
+            for (final s in _sidesByKind[_o?['kind'] == 'device' ? 'device' : 'vehicle']!)
               Padding(
                 padding: const EdgeInsetsDirectional.only(start: 16),
                 child: ActionChip(label: Text(s), onPressed: () => Navigator.pop(c, s)),
@@ -364,6 +403,8 @@ class _WorkOrderScreenState extends State<WorkOrderScreen> {
       );
     }
     final intake = (o['intake'] ?? <String, dynamic>{}) as Map<String, dynamic>;
+    final km = kindMeta(m, o['kind']);
+    final device = km['kind'] == 'device';
     final photos = _list(o['photos']);
     final statuses = {for (final s in _list(m['statuses'])) s['key']: s['label']};
     final next = ((o['next'] ?? []) as List).cast<String>().where((s) => s != 'cancelled').toList();
@@ -395,10 +436,11 @@ class _WorkOrderScreenState extends State<WorkOrderScreen> {
                       ],
                     ),
                     const SizedBox(height: 8),
-                    if ((o['identifier'] ?? '').toString().isNotEmpty) InfoRow('رقم اللوحة', '${o['identifier']}'),
+                    if ((o['identifier'] ?? '').toString().isNotEmpty) InfoRow('${km['identifier_label']}', '${o['identifier']}'),
                     InfoRow('العميل', [o['customer']?['name'], o['customer']?['phone']].whereType<Object>().join(' · ')),
                     if (intake['odometer'] != null) InfoRow('العداد', '${NumberFormat.decimalPattern().format(intake['odometer'])} كم'),
                     if (intake['fuel'] != null) InfoRow('الوقود', '${(m['fuel'] as List)[intake['fuel']]}'),
+                    if ((intake['passcode'] ?? '').toString().isNotEmpty) InfoRow('رمز القفل', '${intake['passcode']}'),
                     InfoRow('المطلوب', '${o['problem']}'),
                     if (open && next.isNotEmpty) ...[
                       const SizedBox(height: 12),
@@ -419,13 +461,13 @@ class _WorkOrderScreenState extends State<WorkOrderScreen> {
             _Section(
               title: 'قائمة الفحص',
               action: open ? TextButton(onPressed: _edit, child: const Text('تعديل')) : null,
-              child: _ChecksSummary(meta: m, checks: (intake['checks'] ?? <String, dynamic>{}) as Map<String, dynamic>),
+              child: _ChecksSummary(meta: km, checks: (intake['checks'] ?? <String, dynamic>{}) as Map<String, dynamic>),
             ),
             if (((intake['damage'] ?? []) as List).isNotEmpty) ...[
               const SizedBox(height: 12),
               _Section(
                 title: 'الخدوش والأضرار',
-                child: CarDiagram(meta: m, damage: _list(intake['damage'])),
+                child: CarDiagram(meta: km, damage: _list(intake['damage'])),
               ),
             ],
             const SizedBox(height: 12),
@@ -433,7 +475,7 @@ class _WorkOrderScreenState extends State<WorkOrderScreen> {
               title: 'صور الاستلام (${photos.length}/${m['max_photos']})',
               action: open ? FilledButton.tonalIcon(onPressed: _busy ? null : _photo, icon: const Icon(Icons.photo_camera_outlined), label: const Text('تصوير')) : null,
               child: photos.isEmpty
-                  ? const Text('صوّر السيارة من كل جهة: الأمام والخلف والجانبين والمقصورة والعداد.')
+                  ? Text(device ? 'صوّر الجهاز من كل جهة: الشاشة والخلف والأطراف ومنفذ الشحن والملحقات.' : 'صوّر السيارة من كل جهة: الأمام والخلف والجانبين والمقصورة والعداد.')
                   : GridView.count(
                       crossAxisCount: 3,
                       shrinkWrap: true,
@@ -521,7 +563,7 @@ class _WorkOrderScreenState extends State<WorkOrderScreen> {
                   subtitle: Text(req['status'] == 'accepted' ? 'صدرت الفاتورة' : 'بانتظار التحصيل في الصندوق'),
                 ),
               )
-            else if (open && ((o['total'] ?? 0) as num) > 0)
+            else if (open && o['can']?['invoice'] != false && ((o['total'] ?? 0) as num) > 0)
               OutlinedButton.icon(
                 onPressed: _busy ? null : _invoice,
                 icon: const Icon(Icons.point_of_sale_rounded),
@@ -588,7 +630,6 @@ class _ChecksSummary extends StatelessWidget {
                   const SizedBox(width: 8),
                   Expanded(child: Text('${c['label']}${(v['note'] ?? '').toString().isNotEmpty ? ' — ${v['note']}' : ''}')),
                   const SizedBox(width: 12),
-              const SizedBox(width: 12),
                   Text('${states[v['s']]}', style: TextStyle(fontWeight: v['s'] == 'ok' ? FontWeight.w400 : FontWeight.w700)),
                 ],
               ),
@@ -598,7 +639,7 @@ class _ChecksSummary extends StatelessWidget {
   }
 }
 
-/// رسمة السيارة بأربعة مناظر من الخادم (مسارات SVG)، ونقاط الضرر مرقّمة عليها. onTap يضيف نقطة (x وy نسبة مئوية من المنظر)
+/// رسمة السيارة أو الجهاز بمناظرها من الخادم (meta من kindMeta) (مسارات SVG)، ونقاط الضرر مرقّمة عليها. onTap يضيف نقطة (x وy نسبة مئوية من المنظر)
 class CarDiagram extends StatelessWidget {
   const CarDiagram({super.key, required this.meta, required this.damage, this.onTap});
   final Map<String, dynamic> meta;
@@ -686,6 +727,8 @@ class _IntakeScreenState extends State<IntakeScreen> {
   final _problem = TextEditingController();
   final _odo = TextEditingController();
   final _condition = TextEditingController();
+  final _passcode = TextEditingController();
+  String? _kind;
   double? _fuel;
   int? _branch;
   final Set<String> _acc = {};
@@ -701,12 +744,14 @@ class _IntakeScreenState extends State<IntakeScreen> {
     final o = widget.order;
     if (o != null) {
       final i = (o['intake'] ?? <String, dynamic>{}) as Map<String, dynamic>;
+      _kind = o['kind'] == 'device' ? 'device' : 'vehicle';
       _item.text = '${o['item'] ?? ''}';
       _plate.text = '${o['identifier'] ?? ''}';
       _problem.text = '${o['problem'] ?? ''}';
       _odo.text = i['odometer']?.toString() ?? '';
       _fuel = (i['fuel'] as num?)?.toDouble();
       _condition.text = '${i['condition'] ?? ''}';
+      _passcode.text = '${i['passcode'] ?? ''}';
       _acc.addAll(((i['accessories'] ?? []) as List).map((e) => '$e'));
       ((i['checks'] ?? {}) as Map).forEach((k, v) {
         _checks['$k'] = '${v['s']}';
@@ -724,6 +769,7 @@ class _IntakeScreenState extends State<IntakeScreen> {
       final app = context.read<AppState>();
       setState(() {
         _m = m;
+        _kind ??= _defaultKind(m);
         _branch ??= app.register?.branch.id ?? (_list(m['branches']).firstOrNull?['id'] as int?);
       });
     } on ApiException catch (e) {
@@ -733,15 +779,18 @@ class _IntakeScreenState extends State<IntakeScreen> {
 
   @override
   void dispose() {
-    for (final c in [_name, _phone, _item, _plate, _problem, _odo, _condition, ..._notes.values]) {
+    for (final c in [_name, _phone, _item, _plate, _problem, _odo, _condition, _passcode, ..._notes.values]) {
       c.dispose();
     }
     super.dispose();
   }
 
+  bool get _device => _kind == 'device';
+
   Map<String, dynamic> get _intake => {
-    'odometer': int.tryParse(_odo.text.trim()),
-    'fuel': _fuel?.round(),
+    if (!_device) 'odometer': int.tryParse(_odo.text.trim()),
+    if (!_device) 'fuel': _fuel?.round(),
+    if (_device) 'passcode': _passcode.text.trim(),
     'accessories': _acc.toList(),
     'condition': _condition.text.trim(),
     'damage': _damage,
@@ -752,7 +801,8 @@ class _IntakeScreenState extends State<IntakeScreen> {
 
   Future<void> _save() async {
     if (_item.text.trim().isEmpty || _problem.text.trim().isEmpty || (!_editing && _name.text.trim().isEmpty)) {
-      return toast(context, _editing ? 'اكتب السيارة والمطلوب.' : 'اكتب اسم العميل والسيارة والمطلوب.');
+      final what = _device ? 'الجهاز' : 'السيارة';
+      return toast(context, _editing ? 'اكتب $what والمطلوب.' : 'اكتب اسم العميل و$what والمطلوب.');
     }
     setState(() => _saving = true);
     final api = context.read<AppState>().api;
@@ -760,7 +810,7 @@ class _IntakeScreenState extends State<IntakeScreen> {
       final body = {'item': _item.text.trim(), 'identifier': _plate.text.trim(), 'problem': _problem.text.trim(), 'intake': _intake};
       final o = _editing
           ? await api.updateWorkOrder(widget.order!['key'], body)
-          : await api.createWorkOrder({...body, 'branch_id': _branch, 'kind': 'vehicle', 'customer_name': _name.text.trim(), 'customer_phone': _phone.text.trim()});
+          : await api.createWorkOrder({...body, 'branch_id': _branch, 'kind': _kind, 'customer_name': _name.text.trim(), 'customer_phone': _phone.text.trim()});
       if (mounted) Navigator.pop(context, o);
     } on ApiException catch (e) {
       if (mounted) toast(context, e.message);
@@ -779,7 +829,7 @@ class _IntakeScreenState extends State<IntakeScreen> {
           controller: c,
           autofocus: true,
           maxLength: 120,
-          decoration: const InputDecoration(hintText: 'خدش، صدمة، كسر…'),
+          decoration: InputDecoration(hintText: _device ? 'شرخ، كسر، انبعاج، أثر سوائل…' : 'خدش، صدمة، كسر…'),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, '\u0000'), child: const Text('حذف النقطة')),
@@ -800,12 +850,14 @@ class _IntakeScreenState extends State<IntakeScreen> {
         body: _error != null ? ListView(padding: const EdgeInsets.all(16), children: [ErrorBox(_error!)]) : const Center(child: CircularProgressIndicator()),
       );
     }
+    final km = kindMeta(m, _kind);
+    final device = _device;
     final fuel = (m['fuel'] as List).cast<String>();
     final branches = _list(m['branches']);
     final states = _list(m['check_states']);
-    final views = {for (final v in _list(m['views'])) v['key']: v['label']};
+    final views = {for (final v in _list(km['views'])) v['key']: v['label']};
     return Scaffold(
-      appBar: AppBar(title: Text(_editing ? 'تعديل الاستلام' : 'استلام سيارة')),
+      appBar: AppBar(title: Text(_editing ? 'تعديل الاستلام' : (device ? 'استلام جهاز' : 'استلام سيارة'))),
       bottomNavigationBar: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
@@ -820,6 +872,25 @@ class _IntakeScreenState extends State<IntakeScreen> {
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: [
           if (!_editing) ...[
+            // نوع ما يُستلم: يغيّر الحقول وقائمة الفحص والرسمة (المركز الذي يستقبل النوعين يختار هنا)
+            Padding(
+              padding: const EdgeInsets.only(top: 4, bottom: 4),
+              child: SegmentedButton<String>(
+                segments: [
+                  ButtonSegment(value: 'vehicle', icon: Icon(kindIcon('vehicle')), label: const Text('سيارة')),
+                  ButtonSegment(value: 'device', icon: Icon(kindIcon('device')), label: const Text('جهاز')),
+                ],
+                selected: {_kind ?? 'vehicle'},
+                showSelectedIcon: false,
+                onSelectionChanged: (sel) => setState(() {
+                  _kind = sel.first;
+                  // ما يخص النوع الآخر لا يُرسل
+                  _checks.clear();
+                  _damage = [];
+                  _acc.clear();
+                }),
+              ),
+            ),
             const _Heading('العميل'),
             if (branches.length > 1)
               Padding(
@@ -844,46 +915,64 @@ class _IntakeScreenState extends State<IntakeScreen> {
               decoration: const InputDecoration(labelText: 'الجوال', hintText: '05xxxxxxxx'),
             ),
           ],
-          const _Heading('السيارة'),
+          _Heading(device ? 'الجهاز' : 'السيارة'),
           TextField(
             controller: _item,
-            decoration: const InputDecoration(labelText: 'الشركة والطراز والسنة', hintText: 'تويوتا كامري 2020'),
+            decoration: InputDecoration(labelText: device ? 'النوع والطراز' : 'الشركة والطراز والسنة', hintText: device ? 'آيفون 13 برو، لابتوب ديل، غسالة سامسونج' : 'تويوتا كامري 2020'),
           ),
           const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _plate,
-                  decoration: const InputDecoration(labelText: 'رقم اللوحة'),
+          if (device) ...[
+            TextField(
+              controller: _plate,
+              textDirection: ui.TextDirection.ltr,
+              maxLength: 60,
+              decoration: InputDecoration(labelText: '${km['identifier_label']}', hintText: '35xxxxxxxxxxxxx', counterText: ''),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _passcode,
+              textDirection: ui.TextDirection.ltr,
+              maxLength: 40,
+              autocorrect: false,
+              enableSuggestions: false,
+              decoration: const InputDecoration(labelText: 'رمز القفل (اختياري)', helperText: 'يُستخدم للفحص فقط، ولا يُطبع في الإيصال.', counterText: ''),
+            ),
+          ] else ...[
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _plate,
+                    decoration: InputDecoration(labelText: '${km['identifier_label']}'),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: TextField(
-                  controller: _odo,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  decoration: const InputDecoration(labelText: 'العداد (كم)'),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: TextField(
+                    controller: _odo,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    decoration: const InputDecoration(labelText: 'العداد (كم)'),
+                  ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Text('مستوى الوقود: ${_fuel == null ? '—' : fuel[_fuel!.round()]}'),
-          Slider(value: _fuel ?? 4, min: 0, max: 8, divisions: 8, label: fuel[(_fuel ?? 4).round()], onChanged: (v) => setState(() => _fuel = v)),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Text('مستوى الوقود: ${_fuel == null ? '—' : fuel[_fuel!.round()]}'),
+            Slider(value: _fuel ?? 4, min: 0, max: 8, divisions: 8, label: fuel[(_fuel ?? 4).round()], onChanged: (v) => setState(() => _fuel = v)),
+          ],
           const SizedBox(height: 4),
           TextField(
             controller: _problem,
             maxLines: 2,
-            decoration: const InputDecoration(labelText: 'المطلوب', hintText: 'صوت في الفرامل، صيانة دورية…'),
+            decoration: InputDecoration(labelText: 'المطلوب', hintText: device ? 'الشاشة مكسورة، لا يشحن، لا يعمل…' : 'صوت في الفرامل، صيانة دورية…'),
           ),
           const _Heading('الملحقات المستلمة'),
           Wrap(
             spacing: 8,
             runSpacing: 8,
             children: [
-              for (final a in ((m['accessories']?['vehicle'] ?? []) as List).cast<String>())
+              for (final a in ((km['accessories'] ?? []) as List).cast<String>())
                 FilterChip(
                   label: Text(a),
                   selected: _acc.contains(a),
@@ -895,7 +984,7 @@ class _IntakeScreenState extends State<IntakeScreen> {
             ],
           ),
           const _Heading('قائمة الفحص'),
-          for (final c in _list(m['checks'])) ...[
+          for (final c in _list(km['checks'])) ...[
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Text('${c['label']}', style: const TextStyle(fontWeight: FontWeight.w600)),
@@ -935,7 +1024,7 @@ class _IntakeScreenState extends State<IntakeScreen> {
           const Text('اضغط على مكان الخدش أو الضرر في الرسمة لتضيف نقطة مرقّمة، ثم اكتب وصفها.', style: TextStyle(fontSize: 13)),
           const SizedBox(height: 8),
           CarDiagram(
-            meta: m,
+            meta: km,
             damage: _damage,
             onTap: (v, x, y) async {
               if (_damage.length >= 40) return;

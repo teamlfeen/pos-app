@@ -36,6 +36,7 @@ class _HomeShellState extends State<HomeShell> {
   void initState() {
     super.initState();
     _current = this;
+    if (_app.user?.intakeOnly ?? false) _tab = 5;
     _app.addListener(_onApp);
   }
 
@@ -74,13 +75,15 @@ class _HomeShellState extends State<HomeShell> {
     final count = context.select<AppState, int>((a) => a.cartCount);
     final unread = context.select<AppState, int>((a) => a.unread);
     final restaurant = context.select<AppState, bool>((a) => a.register?.restaurant ?? false);
-    final workshop = context.select<AppState, bool>((a) => (a.user?.workshop ?? false) && (a.user!.can('sell') || a.user!.can('request-invoice')));
+    final workshop = context.select<AppState, bool>((a) => a.user?.workOrders ?? false);
+    final intakeOnly = context.select<AppState, bool>((a) => a.user?.intakeOnly ?? false);
     final wide = isWide(context);
     final c = Theme.of(context).colorScheme;
-    // ترتيب العرض ← رقم التبويب (الأرقام ثابتة لـ goTo). على الشاشة العريضة السلة بجانب البيع، و«استلام السيارات» في الشريط
-    final order = [if (restaurant) 4, 0, if (!wide) 1, 2, if (wide && workshop) 5, 3];
+    // ترتيب العرض ← رقم التبويب (الأرقام ثابتة لـ goTo). على الشاشة العريضة السلة بجانب البيع، و«الاستلام» في الشريط.
+    // موظف الاستقبال وحده (TAS-3286): الاستلام وحسابي فقط، ويبدأ بالاستلام
+    final order = intakeOnly ? [5, 3] : [if (restaurant) 4, 0, if (!wide) 1, 2, if (wide && workshop) 5, 3];
     final shown = _tab == 1 && wide ? 0 : _tab;
-    if (!order.contains(shown)) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? setState(() => _tab = 0) : null);
+    if (!order.contains(shown)) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? setState(() => _tab = order.first) : null);
     Widget badge(int n, IconData icon, {bool selected = false}) => Badge(
           isLabelVisible: n > 0,
           // فوق مؤشر الحبر: الشارة بلون معكوس حتى تبان
@@ -94,18 +97,22 @@ class _HomeShellState extends State<HomeShell> {
       0: (const Icon(Icons.storefront_outlined), const Icon(Icons.storefront_rounded), 'البيع'),
       1: (badge(count, Icons.shopping_bag_outlined), badge(count, Icons.shopping_bag_rounded, selected: true), 'السلة'),
       2: (const Icon(Icons.receipt_long_outlined), const Icon(Icons.receipt_long_rounded), 'طلباتي'),
-      5: (const Icon(Icons.directions_car_filled_outlined), const Icon(Icons.directions_car_filled_rounded), 'الاستلام'),
+      5: (const Icon(Icons.assignment_outlined), const Icon(Icons.assignment_rounded), 'الاستلام'),
       3: (badge(unread, Icons.person_outline_rounded), badge(unread, Icons.person_rounded, selected: true), 'حسابي'),
     };
     final tabs = [
       // السلة برسائلها الخاصة، وإلا ظهر التنبيه في الجهتين
-      wide ? const Row(children: [Expanded(child: CatalogScreen()), VerticalDivider(width: 1), SizedBox(width: 400, child: ScaffoldMessenger(child: CartScreen()))]) : const CatalogScreen(),
-      wide ? const SizedBox() : const CartScreen(),
-      MasterDetail(master: RequestsScreen(key: _requestsKey), icon: Icons.receipt_long_outlined, hint: 'اختر طلبًا لعرض أصنافه وحالته.'),
+      intakeOnly
+          ? const SizedBox()
+          : wide
+              ? const Row(children: [Expanded(child: CatalogScreen()), VerticalDivider(width: 1), SizedBox(width: 400, child: ScaffoldMessenger(child: CartScreen()))])
+              : const CatalogScreen(),
+      wide || intakeOnly ? const SizedBox() : const CartScreen(),
+      intakeOnly ? const SizedBox() : MasterDetail(master: RequestsScreen(key: _requestsKey), icon: Icons.receipt_long_outlined, hint: 'اختر طلبًا لعرض أصنافه وحالته.'),
       const AccountScreen(),
       restaurant ? const TablesScreen() : const SizedBox(),
-      wide && workshop
-          ? const MasterDetail(master: WorkOrdersScreen(), icon: Icons.directions_car_filled_outlined, hint: 'اختر أمر شغل لعرض الفحص والصور والتوقيع.')
+      (wide || intakeOnly) && workshop
+          ? const MasterDetail(master: WorkOrdersScreen(), icon: Icons.assignment_outlined, hint: 'اختر أمر شغل لعرض الفحص والصور والتوقيع.')
           : const SizedBox(),
     ];
     // لكل تبويب رسائله الخاصة: التنبيه يطلع فوق زر السلة العائم بدل ما يغطيه

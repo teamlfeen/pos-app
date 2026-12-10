@@ -107,6 +107,7 @@ class AppState extends ChangeNotifier {
         user = await api.me();
         await loadRegisters();
         startNotes();
+        reportDevice();
       } on ApiException catch (e) {
         if (e.unauthorized) await _clearSession();
       }
@@ -136,6 +137,7 @@ class AppState extends ChangeNotifier {
     }
     await loadRegisters();
     startNotes();
+    reportDevice();
     notifyListeners();
   }
 
@@ -158,6 +160,18 @@ class AppState extends ChangeNotifier {
     await _prefs.remove('token');
     await _prefs.remove('refresh');
     if (notify) notifyListeners();
+  }
+
+  /// بيانات الجهاز وخدمات الطباعة فيه للخادم (مرة لكل إصدار، أو بطلب من «طابعة الجهاز»): ليعرف الدعم سبب تعذّر الطباعة دون الوصول للجهاز
+  Future<void> reportDevice({bool force = false}) async {
+    if (kIsWeb || user == null) return;
+    await printer.detect();
+    const version = String.fromEnvironment('APP_VERSION', defaultValue: '1.2.0');
+    if (!force && _prefs.getString('deviceReported') == version) return;
+    try {
+      await api.post('/device-info', {...printer.info, 'app_version': version});
+      await _prefs.setString('deviceReported', version);
+    } catch (_) {}
   }
 
   String _deviceName() => 'lfeen-staff-${kIsWeb ? 'web' : defaultTargetPlatform.name}';

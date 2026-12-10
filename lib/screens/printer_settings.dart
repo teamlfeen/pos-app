@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../state.dart';
 import '../theme.dart';
+import '../widgets.dart';
 import 'checkout.dart';
 
 /// إعداد طابعة الجهاز (TAS-3284): الحالة (جاهزة، نفد الورق…)، والتفعيل، والطباعة التلقائية بعد البيع، وطباعة تجريبية
@@ -24,7 +25,9 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
   }
 
   Future<void> _check() async {
-    final p = await context.read<AppState>().printer.problem();
+    final printer = context.read<AppState>().printer;
+    await printer.detect(again: _checked);
+    final p = await printer.problem();
     if (mounted) {
       setState(() {
         _problem = p;
@@ -39,18 +42,22 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
     final printer = app.printer;
     final c = Theme.of(context).colorScheme;
     final sunmi = printer.sunmi == true;
+    final avail = printer.available;
+    final info = printer.info;
     return Scaffold(
       appBar: AppBar(title: const Text('طابعة الجهاز')),
       body: ListView(padding: const EdgeInsets.all(16), children: [
         Card(
           child: ListTile(
             leading: Icon(!_checked ? Icons.hourglass_empty_rounded : _problem == null ? Icons.print_rounded : Icons.print_disabled_rounded, size: 32),
-            title: Text(!_checked ? 'جارٍ فحص الطابعة…' : sunmi ? (_problem == null ? 'الطابعة المدمجة جاهزة' : 'الطابعة تحتاج انتباهك') : 'لا طابعة مدمجة'),
-            subtitle: Text(sunmi ? (_problem ?? 'Sunmi ${printer.model} · ورق 58 ملم') : 'الطباعة المباشرة متاحة على أجهزة Sunmi بطابعة مدمجة (مثل V2s).'),
+            title: Text(!_checked ? 'جارٍ فحص الطابعة…' : avail ? (_problem == null ? (sunmi ? 'الطابعة المدمجة جاهزة' : 'الطباعة عبر خدمة الطباعة في الجهاز') : 'الطابعة تحتاج انتباهك') : 'لم يُعثر على طابعة'),
+            subtitle: Text(avail
+                ? (_problem ?? (sunmi ? '${printer.model} · ورق 58 ملم' : '${printer.model} · تظهر نافذة الطباعة، فاختر الطابعة المدمجة مرة واحدة'))
+                : 'لم يُعثر في ${printer.model.isEmpty ? 'الجهاز' : printer.model} على خدمة طابعة Sunmi ولا على خدمة طباعة في أندرويد. أرسل بيانات الجهاز أدناه للدعم.'),
             trailing: IconButton(tooltip: 'إعادة الفحص', onPressed: _check, icon: const Icon(Icons.refresh_rounded)),
           ),
         ),
-        if (sunmi) ...[
+        if (avail) ...[
           const SizedBox(height: 8),
           SwitchListTile(
             value: printer.enabled,
@@ -80,7 +87,37 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
           Text('الإيصال يُطبع كما في الموقع: القالب والشعار ورمز QR للزكاة. لتغيير شكله افتح إعدادات الطباعة في لوحة التحكم.',
               style: TextStyle(color: c.onSurfaceVariant, height: 1.6)),
         ],
+        if (info.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                const Text('بيانات الجهاز', style: TextStyle(fontWeight: FontWeight.w700)),
+                const SizedBox(height: 8),
+                InfoRow('الشركة والطراز', '${info['manufacturer'] ?? ''} · ${info['brand'] ?? ''} · ${info['model'] ?? ''}'),
+                InfoRow('أندرويد', '${info['android'] ?? '—'}'),
+                InfoRow('خدمة Sunmi', info['sunmi_service'] == true ? 'موجودة' : 'غير موجودة'),
+                InfoRow('خدمات الطابعات', ((info['printer_packages'] ?? []) as List).join('، ').orDash),
+                InfoRow('خدمات الطباعة', ((info['print_services'] ?? []) as List).join('، ').orDash),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    await app.reportDevice(force: true);
+                    if (context.mounted) toast(context, 'أُرسلت بيانات الجهاز للدعم.');
+                  },
+                  icon: const Icon(Icons.send_outlined),
+                  label: const Text('إرسال بيانات الجهاز للدعم'),
+                ),
+              ]),
+            ),
+          ),
+        ],
       ]),
     );
   }
+}
+
+extension on String {
+  String get orDash => isEmpty ? '—' : this;
 }

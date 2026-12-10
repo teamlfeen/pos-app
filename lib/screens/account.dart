@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -190,12 +191,12 @@ class AccountScreen extends StatelessWidget {
                 onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PosInvoicesScreen())),
               ),
             ],
-            if (app.printer.sunmi == true) ...[
+            if (app.printer.sunmi != null && !kIsWeb) ...[
               const Divider(),
               ListTile(
                 leading: const Icon(Icons.print_rounded),
                 title: const Text('طابعة الجهاز'),
-                subtitle: Text(app.printer.enabled ? (app.printer.autoPrint ? 'مفعّلة · تطبع بعد كل بيع' : 'مفعّلة · الطباعة يدويًا') : 'موقوفة'),
+                subtitle: Text(!app.printer.available ? 'لم يُعثر على طابعة · افتح للفحص' : app.printer.enabled ? (app.printer.autoPrint ? 'مفعّلة · تطبع بعد كل بيع' : 'مفعّلة · الطباعة يدويًا') : 'موقوفة'),
                 trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PrinterSettingsScreen())),
               ),

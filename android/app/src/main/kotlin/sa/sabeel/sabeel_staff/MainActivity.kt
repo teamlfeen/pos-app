@@ -24,6 +24,15 @@ class MainActivity : FlutterActivity() {
                     call.argument<Double>("mm") ?: 48.0,
                     result,
                 ).start()
+            } else if (call.method == "printerInfo") {
+                result.success(DevicePrinters.info(this))
+            } else if (call.method == "systemPrint") {
+                DevicePrinters.systemPrint(
+                    this,
+                    call.argument<String>("url") ?: return@setMethodCallHandler result.error("args", "url", null),
+                    call.argument<String>("name") ?: "lfeen",
+                    result,
+                )
             } else {
                 result.notImplemented()
             }

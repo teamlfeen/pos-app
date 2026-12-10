@@ -35,16 +35,25 @@ class DevicePrinter extends ChangeNotifier {
 
   final SharedPreferences _prefs;
 
-  /// null = لم يُفحص الجهاز بعد
+  /// null = لم يُفحص الجهاز بعد. true = خدمة طابعة Sunmi موجودة (جهاز Sunmi أو متوافق معه مهما كان اسمه)
   bool? sunmi;
+
+  /// خدمة طباعة أندرويد مثبتة (إضافة الطابعة المدمجة أو غيرها): الطباعة عبر نافذة الطباعة في النظام
+  bool system = false;
   String model = '';
+
+  /// بيانات الجهاز وخدمات الطباعة فيه (تظهر في «طابعة الجهاز» وتُرسل للخادم للدعم)
+  Map<String, dynamic> info = {};
   bool busy = false;
 
   bool get enabled => _prefs.getBool('devicePrinter') ?? true;
   bool get autoPrint => _prefs.getBool('autoPrint') ?? true;
 
-  /// الطباعة متاحة: جهاز Sunmi وطابعته مفعّلة في الإعدادات
-  bool get ready => sunmi == true && enabled;
+  /// طابعة متاحة: مباشرة (Sunmi) أو عبر خدمة الطباعة في أندرويد
+  bool get available => sunmi == true || system;
+
+  /// الطباعة متاحة ومفعّلة في الإعدادات
+  bool get ready => available && enabled;
 
   set enabled(bool v) {
     _prefs.setBool('devicePrinter', v);
@@ -56,18 +65,26 @@ class DevicePrinter extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> detect() async {
-    if (sunmi != null) return;
+  Future<void> detect({bool again = false}) async {
+    if (sunmi != null && !again) return;
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
       sunmi = false;
       return;
     }
     try {
-      final info = await DeviceInfoPlugin().androidInfo;
-      model = info.model;
-      sunmi = '${info.manufacturer} ${info.brand}'.toUpperCase().contains('SUNMI');
+      info = Map<String, dynamic>.from(await ReceiptRenderer._channel.invokeMethod<Map>('printerInfo') ?? {});
+      model = '${info['manufacturer'] ?? ''} ${info['model'] ?? ''}'.trim();
+      sunmi = info['sunmi_service'] == true || '${info['manufacturer']} ${info['brand']}'.toUpperCase().contains('SUNMI');
+      system = ((info['print_services'] ?? []) as List).isNotEmpty;
     } catch (_) {
-      sunmi = false;
+      try {
+        final a = await DeviceInfoPlugin().androidInfo;
+        model = '${a.manufacturer} ${a.model}';
+        info = {'manufacturer': a.manufacturer, 'brand': a.brand, 'model': a.model};
+        sunmi = '${a.manufacturer} ${a.brand}'.toUpperCase().contains('SUNMI');
+      } catch (_) {
+        sunmi = false;
+      }
     }
     notifyListeners();
   }
@@ -75,7 +92,7 @@ class DevicePrinter extends ChangeNotifier {
   /// سبب يمنع الطباعة الآن (نفاد الورق، الغطاء، الحرارة)، أو null إن كانت الطابعة جاهزة
   Future<String?> problem() async {
     await detect();
-    if (sunmi != true) return 'هذا الجهاز ليس فيه طابعة Sunmi مدمجة.';
+    if (sunmi != true) return system ? null : 'لم يُعثر على طابعة مدمجة في هذا الجهاز ولا على خدمة طباعة في أندرويد.';
     String status;
     try {
       status = (await SunmiConfig.getStatus() ?? '').toUpperCase();
@@ -107,6 +124,11 @@ class DevicePrinter extends ChangeNotifier {
     try {
       final issue = await problem();
       if (issue != null) throw PrinterException(issue);
+      if (sunmi != true) {
+        // بلا خدمة Sunmi: صفحة الإيصال نفسها إلى خدمة الطباعة في أندرويد (يختار الموظف الطابعة المدمجة مرة)
+        await ReceiptRenderer._channel.invokeMethod('systemPrint', {'url': job.url, 'name': 'lfeen-receipt'});
+        return;
+      }
       final strips = await ReceiptRenderer.render(job);
       for (final png in strips) {
         await SunmiPrinter.printImage(png, align: SunmiPrintAlign.CENTER);

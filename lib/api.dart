@@ -266,6 +266,31 @@ class Api {
           ..files.add(http.MultipartFile.fromBytes('file', bytes, filename: name));
         return http.Response.fromStream(await _http.send(req));
       }))['data'];
+  // موظف المعاينة: أوامر الشغل واستلام السيارة (TAS-3285)
+  /// هيدر الدخول لعرض صور الأمر (Image.network)
+  Map<String, String> get authHeaders => {if (token != null) 'Authorization': 'Bearer $token'};
+  Future<Map<String, dynamic>> workOrderMeta() async => (await get('/work-orders/meta'))['data'];
+  Future<Map<String, dynamic>> workOrders({String status = 'open', String? q, int page = 1}) => get('/work-orders', {'status': status, 'q': ?q, 'page': page});
+  Future<Map<String, dynamic>> workOrder(String key) async => (await get('/work-orders/$key'))['data'];
+  Future<Map<String, dynamic>> createWorkOrder(Map<String, dynamic> data) async => (await post('/work-orders', data))['data'];
+  Future<Map<String, dynamic>> updateWorkOrder(String key, Map<String, dynamic> data) async =>
+      (await _send(() => _http.patch(_uri('/work-orders/$key'), headers: _headers, body: jsonEncode(data))))['data'];
+  Future<Map<String, dynamic>> workOrderStatus(String key, String status) async => (await post('/work-orders/$key/status', {'status': status}))['data'];
+  Future<Map<String, dynamic>> uploadWorkOrderPhoto(String key, List<int> bytes, String name, {String? caption, String stage = 'intake'}) async => (await _send(() async {
+        final req = http.MultipartRequest('POST', _uri('/work-orders/$key/photos'))
+          ..headers.addAll({'Accept': 'application/json', ...authHeaders})
+          ..fields['stage'] = stage
+          ..files.add(http.MultipartFile.fromBytes('photo', bytes, filename: name));
+        if (caption != null && caption.isNotEmpty) req.fields['caption'] = caption;
+        return http.Response.fromStream(await _http.send(req).timeout(const Duration(seconds: 60)));
+      }))['data'];
+  Future<Map<String, dynamic>> deleteWorkOrderPhoto(String key, String photoKey) async =>
+      (await _send(() => _http.delete(_uri('/work-orders/$key/photos/$photoKey'), headers: _headers)))['data'];
+  Future<Map<String, dynamic>> signWorkOrder(String key, String name, String pngDataUrl) async => (await post('/work-orders/$key/sign', {'name': name, 'signature': pngDataUrl}))['data'];
+  Future<Map<String, dynamic>> unsignWorkOrder(String key) async => (await post('/work-orders/$key/sign', {'undo': true}))['data'];
+  Future<Map<String, dynamic>> shareWorkOrder(String key) async => (await post('/work-orders/$key/share'))['data'];
+  Future<Map<String, dynamic>> workOrderInvoice(String key, int registerId) async => (await post('/work-orders/$key/invoice', {'cash_register_id': registerId}))['data'];
+
   Future<Map<String, dynamic>> collectPayment(String customerKey, Map<String, dynamic> data) async => (await post('/customers/$customerKey/payments', data))['data'];
   Future<Map<String, dynamic>> deliveries() => get('/deliveries');
 

@@ -31,6 +31,7 @@ class User {
     required this.establishment,
     required this.pricesIncludeVat,
     required this.vatNumber,
+    this.workshop = false,
     required this.branches,
   });
 
@@ -45,6 +46,7 @@ class User {
       establishment: '${est['name'] ?? ''}',
       pricesIncludeVat: est['prices_include_vat'] == true,
       vatNumber: est['vat_number']?.toString(),
+      workshop: est['workshop'] == true,
       branches: ((j['branches'] ?? []) as List).map((e) => Branch.fromJson(e)).toList(),
     );
   }
@@ -57,6 +59,8 @@ class User {
   final String establishment;
   final bool pricesIncludeVat;
   final String? vatNumber;
+  /// إضافة الورشة مفعّلة: يظهر «استلام السيارات» لموظف المعاينة
+  final bool workshop;
   final List<Branch> branches;
 
   bool can(String p) => permissions.contains(p);

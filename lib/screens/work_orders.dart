@@ -1,0 +1,1084 @@
+import 'dart:convert';
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_svg/flutter_svg.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../api.dart';
+import '../state.dart';
+import '../theme.dart';
+import '../widgets.dart';
+
+/// موظف المعاينة (TAS-3285): يستقبل السيارة في الورشة ويفتح أمر الشغل من الجوال،
+/// ويعبّئ الفحص (العداد والوقود وقائمة الفحص والأضرار على الرسمة)، ويصوّر كل جهة، ويأخذ توقيع العميل، ويرسل له تقرير الفحص.
+
+/// بيانات النموذج من الخادم (بنود الفحص والمناظر والوقود…) تُحمَّل مرة واحدة
+Map<String, dynamic>? _metaCache;
+
+Future<Map<String, dynamic>> _meta(BuildContext context) async => _metaCache ??= await context.read<AppState>().api.workOrderMeta();
+
+List<Map<String, dynamic>> _list(dynamic v) => ((v ?? []) as List).cast<Map<String, dynamic>>();
+
+/// قائمة أوامر الشغل: المفتوحة والجاهزة والمسلّمة، والبحث باللوحة أو الاسم أو الجوال
+class WorkOrdersScreen extends StatefulWidget {
+  const WorkOrdersScreen({super.key});
+
+  @override
+  State<WorkOrdersScreen> createState() => _WorkOrdersScreenState();
+}
+
+class _WorkOrdersScreenState extends State<WorkOrdersScreen> {
+  String _status = 'open';
+  final _q = TextEditingController();
+  List<Map<String, dynamic>> _items = [];
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _q.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    setState(() => _loading = _items.isEmpty);
+    try {
+      final r = await context.read<AppState>().api.workOrders(status: _status, q: _q.text.trim());
+      setState(() {
+        _items = _list(r['data']);
+        _error = null;
+      });
+    } on ApiException catch (e) {
+      setState(() => _error = e.message);
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _new() async {
+    final created = await Navigator.push<Map<String, dynamic>>(context, MaterialPageRoute(builder: (_) => const IntakeScreen()));
+    if (created == null || !mounted) return;
+    toast(context, 'فُتح أمر الشغل ${created['number']}');
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => WorkOrderScreen(created['key'])));
+    _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('استلام السيارات')),
+      floatingActionButton: FloatingActionButton.extended(onPressed: _new, icon: const Icon(Icons.add_rounded), label: const Text('استلام سيارة')),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+            child: TextField(
+              controller: _q,
+              textInputAction: TextInputAction.search,
+              onSubmitted: (_) => _load(),
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                prefixIcon: const Icon(Icons.search_rounded),
+                hintText: 'رقم الأمر أو اللوحة أو اسم العميل أو جواله',
+                suffixIcon: _q.text.isEmpty
+                    ? null
+                    : IconButton(
+                        icon: const Icon(Icons.close_rounded),
+                        onPressed: () {
+                          setState(_q.clear);
+                          _load();
+                        },
+                      ),
+              ),
+            ),
+          ),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            child: SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(value: 'open', label: Text('المفتوحة')),
+                ButtonSegment(value: 'ready', label: Text('جاهزة للتسليم')),
+                ButtonSegment(value: 'delivered', label: Text('المسلّمة')),
+              ],
+              selected: {_status},
+              showSelectedIcon: false,
+              onSelectionChanged: (s) {
+                setState(() => _status = s.first);
+                _load();
+              },
+            ),
+          ),
+          Expanded(
+            child: _loading
+                ? const Center(child: CircularProgressIndicator())
+                : RefreshIndicator(
+                    onRefresh: _load,
+                    child: _error != null
+                        ? ListView(padding: const EdgeInsets.all(16), children: [ErrorBox(_error!)])
+                        : _items.isEmpty
+                        ? ListView(
+                            children: [
+                              EmptyState(
+                                icon: Icons.directions_car_outlined,
+                                title: 'لا توجد أوامر هنا',
+                                subtitle: 'استلم السيارة: بياناتها وقائمة الفحص والأضرار والصور، ثم توقيع العميل.',
+                                action: FilledButton.icon(onPressed: _new, icon: const Icon(Icons.add_rounded), label: const Text('استلام سيارة')),
+                              ),
+                            ],
+                          )
+                        : ListView.separated(
+                            padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+                            itemCount: _items.length,
+                            separatorBuilder: (_, _) => const SizedBox(height: 10),
+                            itemBuilder: (_, i) {
+                              final o = _items[i];
+                              return Card(
+                                clipBehavior: Clip.antiAlias,
+                                child: ListTile(
+                                  leading: const Icon(Icons.directions_car_filled_outlined),
+                                  title: Text('${o['item']}', maxLines: 1, overflow: TextOverflow.ellipsis),
+                                  subtitle: Text(
+                                    [o['number'], if ((o['identifier'] ?? '').toString().isNotEmpty) o['identifier'], o['customer']?['name']].whereType<Object>().join(' · '),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  trailing: _StatusChip(o['status_label'] ?? ''),
+                                  onTap: () async {
+                                    await Navigator.push(context, MaterialPageRoute(builder: (_) => WorkOrderScreen(o['key'])));
+                                    _load();
+                                  },
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StatusChip extends StatelessWidget {
+  const _StatusChip(this.label);
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+    decoration: BoxDecoration(
+      border: Border.all(color: Theme.of(context).colorScheme.outline),
+      borderRadius: BorderRadius.circular(99),
+    ),
+    child: Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+  );
+}
+
+/// صفحة الأمر: الحالة، وملخص الاستلام، والصور لكل جهة، والتوقيع، والإرسال للعميل، وطلب الفاتورة
+class WorkOrderScreen extends StatefulWidget {
+  const WorkOrderScreen(this.orderKey, {super.key});
+  final String orderKey;
+
+  @override
+  State<WorkOrderScreen> createState() => _WorkOrderScreenState();
+}
+
+class _WorkOrderScreenState extends State<WorkOrderScreen> {
+  Map<String, dynamic>? _o;
+  Map<String, dynamic>? _m;
+  String? _error;
+  bool _busy = false;
+
+  static const _sides = ['الأمام', 'الخلف', 'الجهة اليمنى', 'الجهة اليسرى', 'المقصورة', 'لوحة العدادات', 'المحرك', 'أخرى'];
+
+  Api get _api => context.read<AppState>().api;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final m = await _meta(context);
+      final o = await _api.workOrder(widget.orderKey);
+      setState(() {
+        _m = m;
+        _o = o;
+        _error = null;
+      });
+    } on ApiException catch (e) {
+      setState(() => _error = e.message);
+    }
+  }
+
+  Future<void> _run(Future<Map<String, dynamic>> Function() f, [String? done]) async {
+    setState(() => _busy = true);
+    try {
+      final o = await f();
+      if (!mounted) return;
+      if (o.containsKey('key')) setState(() => _o = {...?_o, ...o});
+      if (done != null) toast(context, done);
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _photo() async {
+    final side = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (c) => SafeArea(
+        child: Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            const ListTile(
+              title: Text('صوّر أي جهة؟', style: TextStyle(fontWeight: FontWeight.w700)),
+            ),
+            for (final s in _sides)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(start: 16),
+                child: ActionChip(label: Text(s), onPressed: () => Navigator.pop(c, s)),
+              ),
+            const SizedBox(height: 72, width: double.infinity),
+          ],
+        ),
+      ),
+    );
+    if (side == null || !mounted) return;
+    final shot = await ImagePicker().pickImage(source: ImageSource.camera, maxWidth: 1600, imageQuality: 85);
+    if (shot == null || !mounted) return;
+    final bytes = await shot.readAsBytes();
+    await _run(() async {
+      await _api.uploadWorkOrderPhoto(widget.orderKey, bytes, shot.name, caption: side);
+      return _api.workOrder(widget.orderKey);
+    }, 'أُضيفت صورة $side');
+  }
+
+  Future<void> _sign() async {
+    final res = await Navigator.push<(String, String)>(context, MaterialPageRoute(builder: (_) => SignatureScreen(name: '${_o?['customer']?['name'] ?? ''}')));
+    if (res == null) return;
+    await _run(() => _api.signWorkOrder(widget.orderKey, res.$1, res.$2), 'سُجّل توقيع العميل');
+  }
+
+  Future<void> _share() async {
+    setState(() => _busy = true);
+    try {
+      final s = await _api.shareWorkOrder(widget.orderKey);
+      if (!mounted) return;
+      await showModalBottomSheet(
+        context: context,
+        showDragHandle: true,
+        builder: (c) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.chat_outlined),
+                title: const Text('إرسال عبر واتساب'),
+                subtitle: Text('${_o?['customer']?['phone'] ?? 'اختر الرقم في واتساب'}'),
+                onTap: () => launchUrl(Uri.parse('${s['whatsapp_url']}'), mode: LaunchMode.externalApplication),
+              ),
+              ListTile(
+                leading: const Icon(Icons.picture_as_pdf_outlined),
+                title: const Text('فتح التقرير PDF'),
+                onTap: () => launchUrl(Uri.parse('${s['pdf_url']}'), mode: LaunchMode.externalApplication),
+              ),
+              ListTile(
+                leading: const Icon(Icons.link_rounded),
+                title: const Text('نسخ الرابط'),
+                onTap: () {
+                  Clipboard.setData(ClipboardData(text: '${s['url']}'));
+                  Navigator.pop(c);
+                  toast(context, 'نُسخ رابط التقرير');
+                },
+              ),
+            ],
+          ),
+        ),
+      );
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _invoice() async {
+    final regs = _list(_o?['registers']);
+    if (regs.isEmpty) return toast(context, 'لا يوجد صندوق فعّال في فرع الأمر.');
+    final reg = regs.length == 1
+        ? regs.first
+        : await showModalBottomSheet<Map<String, dynamic>>(
+            context: context,
+            showDragHandle: true,
+            builder: (c) => SafeArea(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const ListTile(
+                    title: Text('أرسل الفاتورة إلى أي صندوق؟', style: TextStyle(fontWeight: FontWeight.w700)),
+                  ),
+                  for (final r in regs) ListTile(leading: const Icon(Icons.point_of_sale_rounded), title: Text('${r['name']}'), onTap: () => Navigator.pop(c, r)),
+                ],
+              ),
+            ),
+          );
+    if (reg == null) return;
+    await _run(() => _api.workOrderInvoice(widget.orderKey, reg['id']), 'أُرسل طلب الفاتورة إلى ${reg['name']}');
+  }
+
+  Future<void> _edit() async {
+    final o = await Navigator.push<Map<String, dynamic>>(context, MaterialPageRoute(builder: (_) => IntakeScreen(order: _o)));
+    if (o != null && mounted) setState(() => _o = o);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final o = _o;
+    final m = _m;
+    if (o == null || m == null) {
+      return Scaffold(
+        appBar: AppBar(),
+        body: _error != null ? ListView(padding: const EdgeInsets.all(16), children: [ErrorBox(_error!)]) : const Center(child: CircularProgressIndicator()),
+      );
+    }
+    final intake = (o['intake'] ?? {}) as Map<String, dynamic>;
+    final photos = _list(o['photos']);
+    final statuses = {for (final s in _list(m['statuses'])) s['key']: s['label']};
+    final next = ((o['next'] ?? []) as List).cast<String>().where((s) => s != 'cancelled').toList();
+    final open = !['delivered', 'cancelled'].contains(o['status']);
+    final req = o['invoice_request'];
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('${o['number']}'),
+        actions: [if (open) IconButton(tooltip: 'تعديل بيانات الاستلام', onPressed: _busy ? null : _edit, icon: const Icon(Icons.edit_outlined))],
+        bottom: _busy ? const PreferredSize(preferredSize: Size.fromHeight(2), child: LinearProgressIndicator(minHeight: 2)) : null,
+      ),
+      body: RefreshIndicator(
+        onRefresh: _load,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+          children: [
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text('${o['item']}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                        ),
+                        _StatusChip('${o['status_label']}'),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    if ((o['identifier'] ?? '').toString().isNotEmpty) InfoRow('رقم اللوحة', '${o['identifier']}'),
+                    InfoRow('العميل', [o['customer']?['name'], o['customer']?['phone']].whereType<Object>().join(' · ')),
+                    if (intake['odometer'] != null) InfoRow('العداد', '${NumberFormat.decimalPattern().format(intake['odometer'])} كم'),
+                    if (intake['fuel'] != null) InfoRow('الوقود', '${(m['fuel'] as List)[intake['fuel']]}'),
+                    InfoRow('المطلوب', '${o['problem']}'),
+                    if (open && next.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final s in next)
+                            OutlinedButton(onPressed: _busy ? null : () => _run(() => _api.workOrderStatus(widget.orderKey, s), 'صار الأمر «${statuses[s]}»'), child: Text('${statuses[s]}')),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            _Section(
+              title: 'قائمة الفحص',
+              action: open ? TextButton(onPressed: _edit, child: const Text('تعديل')) : null,
+              child: _ChecksSummary(meta: m, checks: (intake['checks'] ?? {}) as Map<String, dynamic>),
+            ),
+            if (((intake['damage'] ?? []) as List).isNotEmpty) ...[
+              const SizedBox(height: 12),
+              _Section(
+                title: 'الخدوش والأضرار',
+                child: CarDiagram(meta: m, damage: _list(intake['damage'])),
+              ),
+            ],
+            const SizedBox(height: 12),
+            _Section(
+              title: 'صور الاستلام (${photos.length}/${m['max_photos']})',
+              action: open ? FilledButton.tonalIcon(onPressed: _busy ? null : _photo, icon: const Icon(Icons.photo_camera_outlined), label: const Text('تصوير')) : null,
+              child: photos.isEmpty
+                  ? const Text('صوّر السيارة من كل جهة: الأمام والخلف والجانبين والمقصورة والعداد.')
+                  : GridView.count(
+                      crossAxisCount: 3,
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      mainAxisSpacing: 6,
+                      crossAxisSpacing: 6,
+                      children: [
+                        for (final p in photos)
+                          GestureDetector(
+                            onLongPress: !open
+                                ? null
+                                : () async {
+                                    final ok = await showDialog<bool>(
+                                      context: context,
+                                      builder: (c) => AlertDialog(
+                                        content: Text('حذف صورة «${p['caption'] ?? ''}»؟'),
+                                        actions: [
+                                          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('إلغاء')),
+                                          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('حذف')),
+                                        ],
+                                      ),
+                                    );
+                                    if (ok == true) await _run(() => _api.deleteWorkOrderPhoto(widget.orderKey, p['key']), 'حُذفت الصورة');
+                                  },
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(10),
+                              child: Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  Image.network(
+                                    '${p['url']}',
+                                    headers: _api.authHeaders,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, _, _) => const ColoredBox(color: Colors.black12),
+                                  ),
+                                  if ((p['caption'] ?? '').toString().isNotEmpty)
+                                    Align(
+                                      alignment: Alignment.bottomCenter,
+                                      child: Container(
+                                        width: double.infinity,
+                                        color: Colors.black54,
+                                        padding: const EdgeInsets.symmetric(vertical: 2),
+                                        child: Text(
+                                          '${p['caption']}',
+                                          textAlign: TextAlign.center,
+                                          style: const TextStyle(color: Colors.white, fontSize: 11),
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+            ),
+            const SizedBox(height: 12),
+            _Section(
+              title: 'توقيع العميل',
+              action: o['approved'] == true && open
+                  ? TextButton(onPressed: _busy ? null : () => _run(() => _api.unsignWorkOrder(widget.orderKey), 'أُلغي التوقيع'), child: const Text('إلغاء التوقيع'))
+                  : null,
+              child: o['approved'] == true
+                  ? Row(
+                      children: [
+                        const Icon(Icons.verified_outlined),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'وقّع ${o['approved_name']} على حالة الاستلام${o['approved_at'] != null ? ' في ${DateFormat('yyyy-MM-dd HH:mm').format(DateTime.parse(o['approved_at']).toLocal())}' : ''}',
+                          ),
+                        ),
+                      ],
+                    )
+                  : FilledButton.icon(onPressed: _busy ? null : _sign, icon: const Icon(Icons.draw_outlined), label: const Text('توقيع العميل على حالة الاستلام')),
+            ),
+            const SizedBox(height: 12),
+            FilledButton.icon(onPressed: _busy ? null : _share, icon: const Icon(Icons.send_outlined), label: const Text('إرسال تقرير الفحص للعميل')),
+            const SizedBox(height: 12),
+            if (req != null)
+              Card(
+                child: ListTile(
+                  leading: const Icon(Icons.receipt_long_outlined),
+                  title: Text('طلب الفاتورة ${req['number']}'),
+                  subtitle: Text(req['status'] == 'accepted' ? 'صدرت الفاتورة' : 'بانتظار التحصيل في الصندوق'),
+                ),
+              )
+            else if (open && ((o['total'] ?? 0) as num) > 0)
+              OutlinedButton.icon(
+                onPressed: _busy ? null : _invoice,
+                icon: const Icon(Icons.point_of_sale_rounded),
+                label: Text('إرسال الفاتورة للصندوق (${NumberFormat('#,##0.00').format(o['total'])} ر.س)'),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Section extends StatelessWidget {
+  const _Section({required this.title, required this.child, this.action});
+  final String title;
+  final Widget child;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) => Card(
+    child: Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
+              ),
+              ?action,
+            ],
+          ),
+          const SizedBox(height: 8),
+          child,
+        ],
+      ),
+    ),
+  );
+}
+
+class _ChecksSummary extends StatelessWidget {
+  const _ChecksSummary({required this.meta, required this.checks});
+  final Map<String, dynamic> meta;
+  final Map<String, dynamic> checks;
+
+  @override
+  Widget build(BuildContext context) {
+    if (checks.isEmpty) return const Text('لم تُعبّأ قائمة الفحص بعد.');
+    final states = {for (final s in _list(meta['check_states'])) s['key']: s['label']};
+    return Column(
+      children: [
+        for (final c in _list(meta['checks']))
+          if (checks[c['key']] case final Map v)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: Row(
+                children: [
+                  Icon(switch (v['s']) {
+                    'ok' => Icons.check_circle_outline,
+                    'attention' => Icons.error_outline,
+                    _ => Icons.cancel_outlined,
+                  }, size: 18),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text('${c['label']}${(v['note'] ?? '').toString().isNotEmpty ? ' — ${v['note']}' : ''}')),
+                  Text('${states[v['s']]}', style: TextStyle(fontWeight: v['s'] == 'ok' ? FontWeight.w400 : FontWeight.w700)),
+                ],
+              ),
+            ),
+      ],
+    );
+  }
+}
+
+/// رسمة السيارة بأربعة مناظر من الخادم (مسارات SVG)، ونقاط الضرر مرقّمة عليها. onTap يضيف نقطة (x وy نسبة مئوية من المنظر)
+class CarDiagram extends StatelessWidget {
+  const CarDiagram({super.key, required this.meta, required this.damage, this.onTap});
+  final Map<String, dynamic> meta;
+  final List<Map<String, dynamic>> damage;
+  final void Function(String view, double x, double y)? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = Theme.of(context).colorScheme.onSurface;
+    final hex = '#${(ink.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}';
+    return GridView.count(
+      crossAxisCount: 2,
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      childAspectRatio: 2,
+      mainAxisSpacing: 8,
+      crossAxisSpacing: 8,
+      children: [
+        for (final v in _list(meta['views']))
+          Container(
+            decoration: BoxDecoration(
+              border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            padding: const EdgeInsets.fromLTRB(6, 16, 6, 6),
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: LayoutBuilder(
+                    builder: (context, box) {
+                      final svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="${v['view_box']}"><g fill="none" stroke="$hex" stroke-width="1.6" stroke-linejoin="round">${v['svg']}</g></svg>';
+                      return GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTapUp: onTap == null ? null : (d) => onTap!(v['key'], (d.localPosition.dx / box.maxWidth * 100).clamp(0, 100), (d.localPosition.dy / box.maxHeight * 100).clamp(0, 100)),
+                        child: Stack(
+                          children: [
+                            Positioned.fill(child: SvgPicture.string(svg, fit: BoxFit.fill)),
+                            for (final (i, d) in damage.indexed)
+                              if (d['v'] == v['key'])
+                                Positioned(
+                                  left: (d['x'] as num) / 100 * box.maxWidth - 10,
+                                  top: (d['y'] as num) / 100 * box.maxHeight - 10,
+                                  child: CircleAvatar(
+                                    radius: 10,
+                                    backgroundColor: ink,
+                                    child: Text(
+                                      '${i + 1}',
+                                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Theme.of(context).colorScheme.surface),
+                                    ),
+                                  ),
+                                ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                PositionedDirectional(top: -14, start: 2, child: Text('${v['label']}', style: const TextStyle(fontSize: 11))),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// نموذج الاستلام والفحص: جديد (order = null) أو تعديل
+class IntakeScreen extends StatefulWidget {
+  const IntakeScreen({super.key, this.order});
+  final Map<String, dynamic>? order;
+
+  @override
+  State<IntakeScreen> createState() => _IntakeScreenState();
+}
+
+class _IntakeScreenState extends State<IntakeScreen> {
+  Map<String, dynamic>? _m;
+  String? _error;
+  bool _saving = false;
+  final _name = TextEditingController();
+  final _phone = TextEditingController();
+  final _item = TextEditingController();
+  final _plate = TextEditingController();
+  final _problem = TextEditingController();
+  final _odo = TextEditingController();
+  final _condition = TextEditingController();
+  double? _fuel;
+  int? _branch;
+  final Set<String> _acc = {};
+  final Map<String, String> _checks = {};
+  final Map<String, TextEditingController> _notes = {};
+  List<Map<String, dynamic>> _damage = [];
+
+  bool get _editing => widget.order != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final o = widget.order;
+    if (o != null) {
+      final i = (o['intake'] ?? {}) as Map<String, dynamic>;
+      _item.text = '${o['item'] ?? ''}';
+      _plate.text = '${o['identifier'] ?? ''}';
+      _problem.text = '${o['problem'] ?? ''}';
+      _odo.text = i['odometer']?.toString() ?? '';
+      _fuel = (i['fuel'] as num?)?.toDouble();
+      _condition.text = '${i['condition'] ?? ''}';
+      _acc.addAll(((i['accessories'] ?? []) as List).map((e) => '$e'));
+      ((i['checks'] ?? {}) as Map).forEach((k, v) {
+        _checks['$k'] = '${v['s']}';
+        _notes['$k'] = TextEditingController(text: '${v['note'] ?? ''}');
+      });
+      _damage = _list(i['damage']).map((d) => {...d}).toList();
+    }
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final m = await _meta(context);
+      if (!mounted) return;
+      final app = context.read<AppState>();
+      setState(() {
+        _m = m;
+        _branch ??= app.register?.branch.id ?? (_list(m['branches']).firstOrNull?['id'] as int?);
+      });
+    } on ApiException catch (e) {
+      setState(() => _error = e.message);
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final c in [_name, _phone, _item, _plate, _problem, _odo, _condition, ..._notes.values]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Map<String, dynamic> get _intake => {
+    'odometer': int.tryParse(_odo.text.trim()),
+    'fuel': _fuel?.round(),
+    'accessories': _acc.toList(),
+    'condition': _condition.text.trim(),
+    'damage': _damage,
+    'checks': {
+      for (final e in _checks.entries) e.key: {'s': e.value, 'note': _notes[e.key]?.text.trim() ?? ''},
+    },
+  };
+
+  Future<void> _save() async {
+    if (_item.text.trim().isEmpty || _problem.text.trim().isEmpty || (!_editing && _name.text.trim().isEmpty)) {
+      return toast(context, _editing ? 'اكتب السيارة والمطلوب.' : 'اكتب اسم العميل والسيارة والمطلوب.');
+    }
+    setState(() => _saving = true);
+    final api = context.read<AppState>().api;
+    try {
+      final body = {'item': _item.text.trim(), 'identifier': _plate.text.trim(), 'problem': _problem.text.trim(), 'intake': _intake};
+      final o = _editing
+          ? await api.updateWorkOrder(widget.order!['key'], body)
+          : await api.createWorkOrder({...body, 'branch_id': _branch, 'kind': 'vehicle', 'customer_name': _name.text.trim(), 'customer_phone': _phone.text.trim()});
+      if (mounted) Navigator.pop(context, o);
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.message);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _damageNote(int i) async {
+    final c = TextEditingController(text: '${_damage[i]['note'] ?? ''}');
+    final note = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('النقطة ${i + 1}'),
+        content: TextField(
+          controller: c,
+          autofocus: true,
+          maxLength: 120,
+          decoration: const InputDecoration(hintText: 'خدش، صدمة، كسر…'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, '\u0000'), child: const Text('حذف النقطة')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, c.text.trim()), child: const Text('حفظ')),
+        ],
+      ),
+    );
+    if (note == null) return;
+    setState(() => note == '\u0000' ? _damage.removeAt(i) : _damage[i]['note'] = note);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final m = _m;
+    if (m == null) {
+      return Scaffold(
+        appBar: AppBar(),
+        body: _error != null ? ListView(padding: const EdgeInsets.all(16), children: [ErrorBox(_error!)]) : const Center(child: CircularProgressIndicator()),
+      );
+    }
+    final fuel = (m['fuel'] as List).cast<String>();
+    final branches = _list(m['branches']);
+    final states = _list(m['check_states']);
+    final views = {for (final v in _list(m['views'])) v['key']: v['label']};
+    return Scaffold(
+      appBar: AppBar(title: Text(_editing ? 'تعديل الاستلام' : 'استلام سيارة')),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+          child: FilledButton.icon(
+            onPressed: _saving ? null : _save,
+            icon: _saving ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.check_rounded),
+            label: Text(_editing ? 'حفظ' : 'فتح أمر الشغل'),
+          ),
+        ),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+        children: [
+          if (!_editing) ...[
+            const _Heading('العميل'),
+            if (branches.length > 1)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: DropdownButtonFormField<int>(
+                  initialValue: _branch,
+                  decoration: const InputDecoration(labelText: 'الفرع'),
+                  items: [for (final b in branches) DropdownMenuItem(value: b['id'] as int, child: Text('${b['name']}'))],
+                  onChanged: (v) => setState(() => _branch = v),
+                ),
+              ),
+            TextField(
+              controller: _name,
+              textInputAction: TextInputAction.next,
+              decoration: const InputDecoration(labelText: 'اسم العميل'),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _phone,
+              keyboardType: TextInputType.phone,
+              textDirection: ui.TextDirection.ltr,
+              decoration: const InputDecoration(labelText: 'الجوال', hintText: '05xxxxxxxx'),
+            ),
+          ],
+          const _Heading('السيارة'),
+          TextField(
+            controller: _item,
+            decoration: const InputDecoration(labelText: 'الشركة والطراز والسنة', hintText: 'تويوتا كامري 2020'),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _plate,
+                  decoration: const InputDecoration(labelText: 'رقم اللوحة'),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: TextField(
+                  controller: _odo,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  decoration: const InputDecoration(labelText: 'العداد (كم)'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text('مستوى الوقود: ${_fuel == null ? '—' : fuel[_fuel!.round()]}'),
+          Slider(value: _fuel ?? 4, min: 0, max: 8, divisions: 8, label: fuel[(_fuel ?? 4).round()], onChanged: (v) => setState(() => _fuel = v)),
+          const SizedBox(height: 4),
+          TextField(
+            controller: _problem,
+            maxLines: 2,
+            decoration: const InputDecoration(labelText: 'المطلوب', hintText: 'صوت في الفرامل، صيانة دورية…'),
+          ),
+          const _Heading('الملحقات المستلمة'),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final a in ((m['accessories']?['vehicle'] ?? []) as List).cast<String>())
+                FilterChip(label: Text(a), selected: _acc.contains(a), onSelected: (on) => setState(() => on ? _acc.add(a) : _acc.remove(a))),
+            ],
+          ),
+          const _Heading('قائمة الفحص'),
+          for (final c in _list(m['checks'])) ...[
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text('${c['label']}', style: const TextStyle(fontWeight: FontWeight.w600)),
+            ),
+            const SizedBox(height: 4),
+            SegmentedButton<String>(
+              segments: [
+                for (final s in states)
+                  ButtonSegment(
+                    value: s['key'] as String,
+                    label: Text('${s['label']}', style: const TextStyle(fontSize: 12)),
+                  ),
+              ],
+              selected: {?_checks[c['key']]},
+              emptySelectionAllowed: true,
+              showSelectedIcon: false,
+              onSelectionChanged: (sel) => setState(() {
+                if (sel.isEmpty) {
+                  _checks.remove(c['key']);
+                } else {
+                  _checks[c['key']] = sel.first;
+                  _notes.putIfAbsent(c['key'], TextEditingController.new);
+                }
+              }),
+            ),
+            if (_checks[c['key']] != null && _checks[c['key']] != 'ok')
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: TextField(
+                  controller: _notes[c['key']],
+                  maxLength: 120,
+                  decoration: const InputDecoration(isDense: true, hintText: 'ما الملاحظة؟', counterText: ''),
+                ),
+              ),
+          ],
+          const _Heading('الخدوش والأضرار'),
+          const Text('اضغط على مكان الخدش أو الضرر في الرسمة لتضيف نقطة مرقّمة، ثم اكتب وصفها.', style: TextStyle(fontSize: 13)),
+          const SizedBox(height: 8),
+          CarDiagram(
+            meta: m,
+            damage: _damage,
+            onTap: (v, x, y) async {
+              if (_damage.length >= 40) return;
+              setState(() => _damage.add({'v': v, 'x': double.parse(x.toStringAsFixed(1)), 'y': double.parse(y.toStringAsFixed(1)), 'note': ''}));
+              await _damageNote(_damage.length - 1);
+            },
+          ),
+          for (final (i, d) in _damage.indexed)
+            ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: CircleAvatar(radius: 12, child: Text('${i + 1}', style: const TextStyle(fontSize: 12))),
+              title: Text((d['note'] ?? '').toString().isEmpty ? 'بلا وصف' : '${d['note']}'),
+              subtitle: Text('${views[d['v']]}'),
+              trailing: const Icon(Icons.edit_outlined, size: 18),
+              onTap: () => _damageNote(i),
+            ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _condition,
+            maxLines: 3,
+            maxLength: 1000,
+            decoration: const InputDecoration(labelText: 'ملاحظات الحالة عند الاستلام'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Heading extends StatelessWidget {
+  const _Heading(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 20, bottom: 10),
+    child: Text(text, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+  );
+}
+
+/// توقيع العميل على حالة الاستلام: يكتب اسمه ويوقّع بإصبعه، ويُرسل التوقيع PNG بخلفية بيضاء
+class SignatureScreen extends StatefulWidget {
+  const SignatureScreen({super.key, this.name = ''});
+  final String name;
+
+  @override
+  State<SignatureScreen> createState() => _SignatureScreenState();
+}
+
+class _SignatureScreenState extends State<SignatureScreen> {
+  final List<List<Offset>> _strokes = [];
+  late final _name = TextEditingController(text: widget.name);
+  Size _size = Size.zero;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  Future<void> _done() async {
+    if (_name.text.trim().isEmpty) return toast(context, 'اكتب اسم من وقّع.');
+    if (_strokes.every((s) => s.length < 2)) return toast(context, 'اطلب من العميل التوقيع.');
+    final rec = ui.PictureRecorder();
+    final canvas = Canvas(rec);
+    canvas.drawRect(Offset.zero & _size, Paint()..color = Colors.white);
+    _SignaturePainter(_strokes, Colors.black).paint(canvas, _size);
+    final img = await rec.endRecording().toImage(_size.width.round(), _size.height.round());
+    final png = await img.toByteData(format: ui.ImageByteFormat.png);
+    if (png == null || !mounted) return;
+    Navigator.pop(context, (_name.text.trim(), 'data:image/png;base64,${base64Encode(png.buffer.asUint8List())}'));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('توقيع العميل'),
+        actions: [TextButton(onPressed: () => setState(_strokes.clear), child: const Text('مسح'))],
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+          child: FilledButton.icon(onPressed: _done, icon: const Icon(Icons.check_rounded), label: const Text('اعتماد التوقيع')),
+        ),
+      ),
+      body: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text('أقرّ بحالة السيارة الموضحة في قائمة الفحص والرسمة والصور عند تسليمها للمركز.'),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _name,
+              decoration: const InputDecoration(labelText: 'اسم من وقّع'),
+            ),
+            const SizedBox(height: 12),
+            Expanded(
+              child: Container(
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  border: Border.all(color: Theme.of(context).colorScheme.outline),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: LayoutBuilder(
+                    builder: (context, box) {
+                      _size = Size(box.maxWidth, box.maxHeight);
+                      return GestureDetector(
+                        onPanStart: (d) => setState(() => _strokes.add([d.localPosition])),
+                        onPanUpdate: (d) => setState(() => _strokes.last.add(d.localPosition)),
+                        child: CustomPaint(painter: _SignaturePainter(_strokes, Colors.black), size: Size.infinite),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            const Text('وقّع داخل المربع', textAlign: TextAlign.center, style: TextStyle(fontSize: 12)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SignaturePainter extends CustomPainter {
+  _SignaturePainter(this.strokes, this.color);
+  final List<List<Offset>> strokes;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = Paint()
+      ..color = color
+      ..strokeWidth = 3
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..style = PaintingStyle.stroke;
+    for (final s in strokes) {
+      if (s.length == 1) {
+        canvas.drawCircle(s.first, 1.5, p..style = PaintingStyle.fill);
+        p.style = PaintingStyle.stroke;
+        continue;
+      }
+      final path = Path()..moveTo(s.first.dx, s.first.dy);
+      for (final o in s.skip(1)) {
+        path.lineTo(o.dx, o.dy);
+      }
+      canvas.drawPath(path, p);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => true;
+}

@@ -11,6 +11,7 @@ import 'gift_card.dart';
 import 'notifications.dart';
 import 'purchase_requests.dart';
 import 'transfer_requests.dart';
+import 'work_orders.dart';
 import 'registers.dart';
 import 'sessions.dart';
 import 'pos_invoices.dart';
@@ -130,6 +131,19 @@ class AccountScreen extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 12),
+        if (u.workshop && (u.can('sell') || u.can('request-invoice'))) ...[
+          Card(
+            clipBehavior: Clip.antiAlias,
+            child: ListTile(
+              leading: const Icon(Icons.directions_car_filled_outlined),
+              title: const Text('استلام السيارات'),
+              subtitle: const Text('فحص السيارة وصورها وتوقيع العميل، وتقرير الفحص له'),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WorkOrdersScreen())),
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
         if (u.can('request-purchase') || u.can('stock')) ...[
           Card(
             clipBehavior: Clip.antiAlias,

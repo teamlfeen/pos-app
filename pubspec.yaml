@@ -1,7 +1,7 @@
 name: sabeel_staff
 description: "تطبيق موظف لفين — طلب إصدار فاتورة للصندوق"
 publish_to: 'none'
-version: 1.1.0+2
+version: 1.2.0+3
 
 environment:
   sdk: ^3.9.0
@@ -13,7 +13,9 @@ dependencies:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
+  flutter_svg: ^2.5.1
   http: ^1.5.0
+  image_picker: ^1.2.4
   intl: ^0.20.2
   mobile_scanner: ^7.4.2
   provider: ^6.1.5

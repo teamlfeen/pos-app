@@ -365,6 +365,12 @@ class Api {
   /// الفاتورة الصادرة: id وkey وnumber وtotal وchange_due، وprint لطابعة الجهاز
   Future<Map<String, dynamic>> sell(Map<String, dynamic> data) => post('/pos/sales', data);
 
+  /// رابط الدفع (TAS-3306): حالته حتى يُدفع (وinvoice بعد الصدور ومعها print)، وإعادة إرساله، وإلغاؤه، وتغيير صلاحيته
+  Future<Map<String, dynamic>> payLink(int id) => get('/pos/pay-links/$id');
+  Future<Map<String, dynamic>> sendPayLink(int id, String via) => post('/pos/pay-links/$id/send', {'via': via});
+  Future<Map<String, dynamic>> cancelPayLink(int id) => post('/pos/pay-links/$id/cancel');
+  Future<Map<String, dynamic>> payLinkExpiry(int id, int minutes) => post('/pos/pay-links/$id/expiry', {'minutes': minutes});
+
   Future<Map<String, dynamic>> posInvoices(int registerId, {String scope = 'shift', String? q, int page = 1}) =>
       get('/pos/invoices', {'register': registerId, 'scope': scope, 'q': q, 'page': page});
 

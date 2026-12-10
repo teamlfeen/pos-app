@@ -7,8 +7,9 @@ import '../printing.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'pay_link.dart';
 
-/// الدفع وإصدار الفاتورة من الجهاز (TAS-3284): الإجمالي من الخادم، ثم نقد أو شبكة أو آجل، ثم الطباعة على طابعة الجهاز
+/// الدفع وإصدار الفاتورة من الجهاز (TAS-3284): الإجمالي من الخادم، ثم نقد أو شبكة أو آجل أو رابط دفع (TAS-3306)، ثم الطباعة على طابعة الجهاز
 class CheckoutScreen extends StatefulWidget {
   const CheckoutScreen({super.key});
 
@@ -26,6 +27,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   final _received = TextEditingController();
   final _reference = TextEditingController();
 
+  /// إعداد رابط الدفع من الخادم (الطرق والصلاحية ووسائل الإرسال)، أو null بلا دفع إلكتروني مفعّل
+  Map<String, dynamic>? _link;
+  final Set<String> _linkMethods = {};
+  final _phone = TextEditingController();
+  int? _minutes;
+  String? _via;
+
   /// معرّف المحاولة: إعادة الإرسال بعد انقطاع لا تُصدر فاتورة ثانية
   final _uuid = AppState.newUuid();
 
@@ -39,6 +47,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   void dispose() {
     _received.dispose();
     _reference.dispose();
+    _phone.dispose();
     super.dispose();
   }
 
@@ -51,12 +60,44 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           _total = (t['total'] as num).toDouble();
           _terminals = ((t['terminals'] ?? []) as List).cast<Map<String, dynamic>>();
           _terminal = _terminals.length == 1 ? _terminals.first['id'] as int : null;
+          _link = (t['pay_link'] as Map?)?.cast<String, dynamic>();
+          if (_link != null) {
+            // الافتراضي: كل الطرق الفورية، والصلاحية من إعداد المتجر، والإرسال بالباركود على شاشة الجهاز إن كان مسموحًا
+            _linkMethods
+              ..clear()
+              ..addAll(_list('methods').map((m) => '${m['key']}'));
+            _minutes = (_link!['minutes'] as num?)?.toInt();
+            final sends = _list('send').map((v) => '${v['key']}').toList();
+            _via = sends.contains('qr') ? 'qr' : (sends.isEmpty ? null : sends.first);
+          }
+          if (_phone.text.isEmpty) _phone.text = context.read<AppState>().customer?.phone ?? '';
         });
       }
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
     }
   }
+
+  List<Map<String, dynamic>> _list(String key) => ((_link?[key] ?? []) as List).cast<Map<String, dynamic>>();
+
+  /// «اشترِ الآن وادفع لاحقًا» (تابي، تمارا) يُختار وحده: المزود يرسل رسالته للعميل بنفسه
+  bool _isLater(String key) => _list('later').any((m) => m['key'] == key);
+
+  bool get _direct => _linkMethods.length == 1 && _isLater(_linkMethods.first);
+
+  void _toggleLink(String key, bool on) => setState(() {
+        if (!on) {
+          _linkMethods.remove(key);
+        } else if (_isLater(key)) {
+          _linkMethods
+            ..clear()
+            ..add(key);
+        } else {
+          _linkMethods
+            ..removeWhere(_isLater)
+            ..add(key);
+        }
+      });
 
   double get _paid => double.tryParse(_received.text.trim().replaceAll(',', '.')) ?? _total ?? 0;
   double get _change => _method == 'cash' ? (_paid - (_total ?? 0)).clamp(0, double.infinity).toDouble() : 0;
@@ -72,6 +113,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       toast(context, 'اختر جهاز الشبكة.');
       return;
     }
+    if (_method == 'link') return _sendLink(app, total);
     setState(() => _sending = true);
     try {
       final r = await app.sell([
@@ -84,6 +126,31 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       ], _uuid);
       if (!mounted) return;
       Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => SaleDoneScreen(sale: r)));
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.message);
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  /// يحفظ الطلب على رابط دفع (لا فاتورة قبل الدفع) ثم ينتقل إلى شاشة الانتظار
+  Future<void> _sendLink(AppState app, double total) async {
+    if (_linkMethods.isEmpty) {
+      toast(context, 'اختر طريقة دفع واحدة على الأقل.');
+      return;
+    }
+    final phone = _phone.text.trim();
+    if (phone.isEmpty) {
+      toast(context, 'اكتب جوال العميل الذي يصله الرابط.');
+      return;
+    }
+    setState(() => _sending = true);
+    try {
+      final r = await app.sell([
+        {'method': 'link', 'amount': total},
+      ], _uuid, payLink: {'methods': _linkMethods.toList(), 'phone': phone, if (!_direct) 'via': ?_via, 'minutes': ?_minutes});
+      if (!mounted) return;
+      Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => PayLinkScreen(data: r, minutesOptions: _list('minutesOptions'), quoted: total)));
     } on ApiException catch (e) {
       if (mounted) toast(context, e.message);
     } finally {
@@ -126,6 +193,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                       const ButtonSegment(value: 'cash', icon: Icon(Icons.payments_outlined), label: Text('نقد')),
                       if (_terminals.isNotEmpty) const ButtonSegment(value: 'card', icon: Icon(Icons.credit_card_rounded), label: Text('شبكة')),
                       if (credit) const ButtonSegment(value: 'credit', icon: Icon(Icons.schedule_rounded), label: Text('آجل')),
+                      if (_link != null) const ButtonSegment(value: 'link', icon: Icon(Icons.link_rounded), label: Text('رابط')),
                     ],
                     selected: {_method},
                     onSelectionChanged: (v) => setState(() => _method = v.first),
@@ -147,6 +215,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                     ]),
                     const SizedBox(height: 12),
                     InfoRow('الباقي للعميل', money(_change), bold: true),
+                  ] else if (_method == 'link') ...[
+                    ..._linkForm(c),
                   ] else ...[
                     if (_method == 'card' && _terminals.length > 1) ...[
                       Text('جهاز الشبكة', style: TextStyle(color: c.onSurfaceVariant)),
@@ -171,12 +241,68 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
           child: FilledButton.icon(
             onPressed: _sending || total == null ? null : _pay,
-            icon: _sending ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2.2)) : const Icon(Icons.check_rounded),
-            label: Text(total == null ? 'إصدار الفاتورة' : 'إصدار الفاتورة · ${money(total)}'),
+            icon: _sending ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2.2)) : Icon(_method == 'link' ? Icons.send_rounded : Icons.check_rounded),
+            label: Text('${_method == 'link' ? 'إرسال رابط الدفع' : 'إصدار الفاتورة'}${total == null ? '' : ' · ${money(total)}'}'),
           ),
         ),
       ),
     );
+  }
+
+  /// نموذج رابط الدفع كما في نقطة البيع على الموقع: الطرق، وجوال العميل، والصلاحية، ووسيلة الإرسال
+  List<Widget> _linkForm(ColorScheme c) {
+    Widget label(String t) => Padding(padding: const EdgeInsets.only(bottom: 6), child: Text(t, style: TextStyle(color: c.onSurfaceVariant)));
+    Widget chips(String key) => Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final m in _list(key))
+            FilterChip(
+              label: Text('${m['label']}'),
+              selected: _linkMethods.contains(m['key']),
+              // المختار بخلفية داكنة: النص بلون معاكس حتى يظهر
+              labelStyle: TextStyle(color: _linkMethods.contains(m['key']) ? c.onPrimary : null),
+              checkmarkColor: c.onPrimary,
+              onSelected: (v) => _toggleLink('${m['key']}', v),
+            ),
+        ]);
+    return [
+      label('طرق الدفع في الرابط'),
+      chips('methods'),
+      if (_list('later').isNotEmpty) ...[
+        const SizedBox(height: 12),
+        label('اشترِ الآن وادفع لاحقًا'),
+        chips('later'),
+      ],
+      const SizedBox(height: 16),
+      TextField(
+        controller: _phone,
+        keyboardType: TextInputType.phone,
+        textDirection: TextDirection.ltr,
+        decoration: const InputDecoration(labelText: 'جوال العميل', hintText: '05xxxxxxxx', prefixIcon: Icon(Icons.phone_iphone_rounded)),
+      ),
+      const SizedBox(height: 12),
+      if (_direct)
+        Text('يرسل المزود رسالة الدفع إلى جوال العميل مباشرة، ولا رابط من المتجر.', style: TextStyle(color: c.onSurfaceVariant, fontSize: 13))
+      else ...[
+        DropdownButtonFormField<int>(
+          initialValue: _minutes,
+          decoration: const InputDecoration(labelText: 'صلاحية الرابط', prefixIcon: Icon(Icons.timer_outlined)),
+          items: [for (final o in _list('minutesOptions')) DropdownMenuItem(value: (o['m'] as num).toInt(), child: Text('${o['label']}'))],
+          onChanged: (v) => setState(() => _minutes = v),
+        ),
+        const SizedBox(height: 12),
+        label('الإرسال'),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final v in _list('send'))
+            ChoiceChip(
+              avatar: Icon(sendIcon('${v['key']}'), size: 18),
+              label: Text('${v['label']}'),
+              selected: _via == v['key'],
+              onSelected: (_) => setState(() => _via = '${v['key']}'),
+            ),
+        ]),
+      ],
+      const SizedBox(height: 12),
+      Text('لا تصدر الفاتورة إلا بعد أن يدفع العميل.', style: TextStyle(color: c.onSurfaceVariant, fontSize: 12.5)),
+    ];
   }
 
   /// المبلغ نفسه، ثم أقرب أوراق نقدية أعلى منه
@@ -277,3 +403,11 @@ void _printError(BuildContext context, String msg) => showDialog<void>(
         actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('حسنًا'))],
       ),
     );
+
+/// أيقونة وسيلة إرسال رابط الدفع
+IconData sendIcon(String via) => switch (via) {
+      'whatsapp' => Icons.chat_rounded,
+      'sms' => Icons.sms_outlined,
+      'qr' => Icons.qr_code_2_rounded,
+      _ => Icons.copy_rounded,
+    };

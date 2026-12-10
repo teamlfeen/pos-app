@@ -308,8 +308,9 @@ class AppState extends ChangeNotifier {
   /// إجمالي السلة كما ستصدر الفاتورة (أسعار العميل والعروض)، وأجهزة الشبكة في الفرع: {total, vat, terminals:[{id,name}]}
   Future<Map<String, dynamic>> saleTotal() => api.saleTotal({'cash_register_id': register!.id, 'party_id': customer?.id, 'items': _cartItems});
 
-  /// يصدر الفاتورة. [uuid] ثابت للمحاولة نفسها: لو ضاع الرد وأُعيد الإرسال يرجع الخادم الفاتورة نفسها لا فاتورة ثانية
-  Future<Map<String, dynamic>> sell(List<Map<String, dynamic>> payments, String uuid) async {
+  /// يصدر الفاتورة. [uuid] ثابت للمحاولة نفسها: لو ضاع الرد وأُعيد الإرسال يرجع الخادم الفاتورة نفسها لا فاتورة ثانية.
+  /// مع [payLink] لا تصدر فاتورة: يُحفظ الطلب على رابط دفع ({methods, phone, via, minutes}) وتبقى السلة حتى يُدفع أو يبدأ الموظف بيعًا جديدًا
+  Future<Map<String, dynamic>> sell(List<Map<String, dynamic>> payments, String uuid, {Map<String, dynamic>? payLink}) async {
     final r = await api.sell({
       'cash_register_id': register!.id,
       'client_uuid': uuid,
@@ -317,8 +318,9 @@ class AppState extends ChangeNotifier {
       'notes': cartNotes.trim().isEmpty ? null : cartNotes.trim(),
       'items': _cartItems,
       'payments': payments,
+      'pay_link': ?payLink,
     });
-    clearCart();
+    if (payLink == null) clearCart();
     return r;
   }
 

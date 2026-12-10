@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
-/// هوية لفين: أبيض وأسود فقط (فاتح/داكن)، الحبر ينقلب مع الوضع
-ThemeData buildTheme(Brightness b) {
+/// هوية لفين: أبيض وأسود فقط (فاتح/داكن)، الحبر ينقلب مع الوضع.
+/// counter = جهاز كاشير بطابعة مدمجة (Sunmi وما يشبهه): أزرار وتنقّل أكبر لليد على الشاشة الصغيرة (TAS-3286)
+ThemeData buildTheme(Brightness b, {bool counter = false}) {
+  final btn = counter ? 58.0 : 50.0;
+  final btnFont = counter ? 18.0 : 16.0;
   final dark = b == Brightness.dark;
   final ink = dark ? const Color(0xFFF5F5F5) : const Color(0xFF0A0A0A);
   final onInk = dark ? const Color(0xFF0A0A0A) : Colors.white;
@@ -55,10 +58,10 @@ ThemeData buildTheme(Brightness b) {
     ),
     dividerTheme: DividerThemeData(color: line, space: 1),
     filledButtonTheme: FilledButtonThemeData(
-      style: FilledButton.styleFrom(minimumSize: const Size(48, 50), shape: shape, textStyle: const TextStyle(fontFamily: 'Riyaz', fontSize: 16, fontWeight: FontWeight.w700)),
+      style: FilledButton.styleFrom(minimumSize: Size(48, btn), shape: shape, textStyle: TextStyle(fontFamily: 'Riyaz', fontSize: btnFont, fontWeight: FontWeight.w700)),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
-      style: OutlinedButton.styleFrom(foregroundColor: ink, minimumSize: const Size(48, 50), shape: shape, side: BorderSide(color: line)),
+      style: OutlinedButton.styleFrom(foregroundColor: ink, minimumSize: Size(48, btn), shape: shape, side: BorderSide(color: line), textStyle: TextStyle(fontFamily: 'Riyaz', fontSize: btnFont, fontWeight: FontWeight.w600)),
     ),
     textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: ink)),
     inputDecorationTheme: InputDecorationTheme(
@@ -81,10 +84,10 @@ ThemeData buildTheme(Brightness b) {
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: surface,
       indicatorColor: ink,
-      height: 66,
-      iconTheme: WidgetStateProperty.resolveWith((s) => IconThemeData(color: s.contains(WidgetState.selected) ? onInk : muted)),
+      height: counter ? 76 : 66,
+      iconTheme: WidgetStateProperty.resolveWith((s) => IconThemeData(size: counter ? 28 : 24, color: s.contains(WidgetState.selected) ? onInk : muted)),
       labelTextStyle: WidgetStateProperty.resolveWith(
-          (s) => TextStyle(fontFamily: 'Riyaz', fontSize: 12, fontWeight: s.contains(WidgetState.selected) ? FontWeight.w700 : FontWeight.w400, color: s.contains(WidgetState.selected) ? ink : muted)),
+          (s) => TextStyle(fontFamily: 'Riyaz', fontSize: counter ? 14 : 12, fontWeight: s.contains(WidgetState.selected) ? FontWeight.w700 : FontWeight.w400, color: s.contains(WidgetState.selected) ? ink : muted)),
     ),
     bottomSheetTheme: BottomSheetThemeData(backgroundColor: surface, showDragHandle: true),
     dialogTheme: DialogThemeData(backgroundColor: surface),

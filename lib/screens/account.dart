@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../adaptive.dart';
 import '../state.dart';
 import '../widgets.dart';
 import 'attendance_card.dart';
@@ -140,7 +141,7 @@ class AccountScreen extends StatelessWidget {
               title: const Text('استلام السيارات'),
               subtitle: const Text('فحص السيارة وصورها وتوقيع العميل، وتقرير الفحص له'),
               trailing: const Icon(Icons.chevron_right_rounded),
-              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WorkOrdersScreen())),
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MasterDetail(master: WorkOrdersScreen(), icon: Icons.directions_car_filled_outlined, hint: 'اختر أمر شغل لعرض الفحص والصور والتوقيع.'))),
             ),
           ),
           const SizedBox(height: 12),
@@ -275,7 +276,7 @@ class AccountScreen extends StatelessWidget {
         const SizedBox(height: 18),
         const Center(child: BrandMark(size: 28)),
         const SizedBox(height: 6),
-        Center(child: Text('لفين — تطبيق الموظف 1.0', style: TextStyle(color: c.onSurfaceVariant, fontSize: 12))),
+        Center(child: Text('لفين plus | LFEEN Plus $kAppVersion', style: TextStyle(color: c.onSurfaceVariant, fontSize: 12))),
       ]),
     );
   }

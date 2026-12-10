@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../adaptive.dart';
 import '../api.dart';
 import '../models.dart';
 import '../state.dart';
@@ -58,9 +59,9 @@ class _CartScreenState extends State<CartScreen> {
         appBar: AppBar(title: const Text('السلة')),
         body: EmptyState(
           icon: Icons.shopping_bag_outlined,
-          title: 'السلة فاضية',
-          subtitle: 'أضف أصناف من شاشة البيع أو امسح الباركود.',
-          action: FilledButton.icon(onPressed: () => HomeShell.goTo(context, 0), icon: const Icon(Icons.storefront_rounded), label: const Text('ابدأ البيع')),
+          title: 'السلة فارغة',
+          subtitle: 'أضف أصنافًا من شاشة البيع أو امسح الباركود.',
+          action: isWide(context) ? null : FilledButton.icon(onPressed: () => HomeShell.goTo(context, 0), icon: const Icon(Icons.storefront_rounded), label: const Text('ابدأ البيع')),
         ),
       );
     }

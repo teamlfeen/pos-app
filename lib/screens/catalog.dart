@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../adaptive.dart';
 import '../api.dart';
 import '../models.dart';
 import '../state.dart';
@@ -211,7 +212,8 @@ class _CatalogScreenState extends State<CatalogScreen> {
         if (_loading && _items.isEmpty) const LinearProgressIndicator(minHeight: 2),
         Expanded(child: _body(c)),
       ]),
-      floatingActionButton: app.cartCount == 0
+      // على الشاشة العريضة السلة ظاهرة بجانب الأصناف
+      floatingActionButton: app.cartCount == 0 || isWide(context)
           ? null
           : FloatingActionButton.extended(
               onPressed: () => HomeShell.goTo(context, 1),
@@ -237,18 +239,32 @@ class _CatalogScreenState extends State<CatalogScreen> {
         subtitle: _search.text.isEmpty ? null : 'جرّب كلمة أخرى أو امسح الباركود.',
       );
     }
-    return RefreshIndicator(
-      onRefresh: _load,
-      child: ListView.separated(
-        controller: _scroll,
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
-        itemCount: _items.length + (_hasMore ? 1 : 0),
-        separatorBuilder: (_, _) => const SizedBox(height: 10),
-        itemBuilder: (context, i) => i == _items.length
-            ? const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator(strokeWidth: 2.4)))
-            : ProductTile(_items[i]),
-      ),
-    );
+    // الشاشة العريضة: عمود لكل 300 نقطة تقريبًا، وكل صف بارتفاع أطول بطاقة فيه
+    return LayoutBuilder(builder: (context, box) {
+      final cols = ((box.maxWidth - 32) / 300).floor().clamp(1, 4);
+      final rows = (_items.length / cols).ceil();
+      return RefreshIndicator(
+        onRefresh: _load,
+        child: ListView.separated(
+          controller: _scroll,
+          padding: EdgeInsets.fromLTRB(16, 4, 16, isWide(context) ? 24 : 96),
+          itemCount: rows + (_hasMore ? 1 : 0),
+          separatorBuilder: (_, _) => const SizedBox(height: 10),
+          itemBuilder: (context, r) {
+            if (r == rows) return const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator(strokeWidth: 2.4)));
+            if (cols == 1) return ProductTile(_items[r]);
+            return IntrinsicHeight(
+              child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                for (var k = 0; k < cols; k++) ...[
+                  if (k > 0) const SizedBox(width: 10),
+                  Expanded(child: r * cols + k < _items.length ? ProductTile(_items[r * cols + k]) : const SizedBox()),
+                ],
+              ]),
+            );
+          },
+        ),
+      );
+    });
   }
 }
 

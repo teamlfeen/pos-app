@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../adaptive.dart';
 import '../api.dart';
 import '../models.dart';
 import '../state.dart';
@@ -130,9 +131,10 @@ class _RequestTile extends StatelessWidget {
     final c = Theme.of(context).colorScheme;
     return Card(
       clipBehavior: Clip.antiAlias,
+      color: MasterDetail.selectedOf(context) == r.key ? c.secondaryContainer : null,
       child: InkWell(
         onTap: () async {
-          await Navigator.push(context, MaterialPageRoute(builder: (_) => RequestDetailScreen(requestKey: r.key, initial: r)));
+          await MasterDetail.open(context, RequestDetailScreen(requestKey: r.key, initial: r), id: r.key);
           onChanged();
         },
         child: Padding(

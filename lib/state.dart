@@ -12,6 +12,9 @@ import 'printing.dart';
 /// خادم التطبيق: pos.lfeen.com، ويُغيَّر عند البناء فقط (--dart-define=LFEEN_SERVER=<الرابط>). لا يختاره المستخدم (طلب حسن 10/12)
 const kDefaultServer = String.fromEnvironment('LFEEN_SERVER', defaultValue: 'https://pos.lfeen.com');
 
+/// إصدار التطبيق الظاهر للمستخدم ويُرسل مع بيانات الجهاز (يطابق version في pubspec.yaml)
+const kAppVersion = String.fromEnvironment('APP_VERSION', defaultValue: '1.3.0');
+
 /// سطر في السلة: الصنف + الوحدة (null = الأساسية) + الكمية + الخصم
 class CartLine {
   CartLine(this.product, this.unitId, this.quantity);
@@ -166,7 +169,7 @@ class AppState extends ChangeNotifier {
   Future<void> reportDevice({bool force = false}) async {
     if (kIsWeb || user == null) return;
     await printer.detect();
-    const version = String.fromEnvironment('APP_VERSION', defaultValue: '1.2.0');
+    const version = kAppVersion;
     if (!force && _prefs.getString('deviceReported') == version) return;
     try {
       await api.post('/device-info', {...printer.info, 'app_version': version});

@@ -71,6 +71,13 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
             title: const Text('الطباعة تلقائيًا بعد البيع'),
             subtitle: const Text('وإلا يطبع الموظف من زر «طباعة الإيصال».'),
           ),
+          if (sunmi)
+            SwitchListTile(
+              value: printer.counterMode,
+              onChanged: (v) => printer.counterMode = v,
+              title: const Text('وضع جهاز الكاشير'),
+              subtitle: const Text('أزرار وتنقّل أكبر للبيع السريع على شاشة الجهاز.'),
+            ),
           const SizedBox(height: 12),
           FilledButton.icon(
             onPressed: !printer.ready || printer.busy || app.register == null

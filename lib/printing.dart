@@ -65,6 +65,14 @@ class DevicePrinter extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// وضع جهاز الكاشير: جهاز بطابعة Sunmi مدمجة يعمل بأزرار وتنقّل أكبر، ويمكن إيقافه من «طابعة الجهاز» (TAS-3286)
+  bool get counterMode => sunmi == true && (_prefs.getBool('counterMode') ?? true);
+
+  set counterMode(bool v) {
+    _prefs.setBool('counterMode', v);
+    notifyListeners();
+  }
+
   Future<void> detect({bool again = false}) async {
     if (sunmi != null && !again) return;
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {

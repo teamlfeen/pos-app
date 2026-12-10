@@ -9,6 +9,7 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../adaptive.dart';
 import '../api.dart';
 import '../state.dart';
 import '../theme.dart';
@@ -70,7 +71,8 @@ class _WorkOrdersScreenState extends State<WorkOrdersScreen> {
     final created = await Navigator.push<Map<String, dynamic>>(context, MaterialPageRoute(builder: (_) => const IntakeScreen()));
     if (created == null || !mounted) return;
     toast(context, 'فُتح أمر الشغل ${created['number']}');
-    await Navigator.push(context, MaterialPageRoute(builder: (_) => WorkOrderScreen(created['key'])));
+    _load();
+    await MasterDetail.open(context, WorkOrderScreen(created['key']), id: created['key']);
     _load();
   }
 
@@ -147,6 +149,8 @@ class _WorkOrdersScreenState extends State<WorkOrdersScreen> {
                               return Card(
                                 clipBehavior: Clip.antiAlias,
                                 child: ListTile(
+                                  selected: MasterDetail.selectedOf(context) == o['key'],
+                                  selectedTileColor: Theme.of(context).colorScheme.secondaryContainer,
                                   leading: const Icon(Icons.directions_car_filled_outlined),
                                   title: Text('${o['item']}', maxLines: 1, overflow: TextOverflow.ellipsis),
                                   subtitle: Text(
@@ -156,8 +160,8 @@ class _WorkOrdersScreenState extends State<WorkOrdersScreen> {
                                   ),
                                   trailing: _StatusChip(o['status_label'] ?? ''),
                                   onTap: () async {
-                                    await Navigator.push(context, MaterialPageRoute(builder: (_) => WorkOrderScreen(o['key'])));
-                                    _load();
+                                    await MasterDetail.open(context, WorkOrderScreen(o['key']), id: o['key']);
+                                    if (mounted) _load();
                                   },
                                 ),
                               );

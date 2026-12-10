@@ -169,13 +169,18 @@ class _LoginScreenState extends State<LoginScreen> {
                     const Center(child: BrandMark(size: 64)),
                     const SizedBox(height: 18),
                     Text(
-                      'تطبيق الموظف',
+                      'لفين plus',
                       textAlign: TextAlign.center,
                       style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
                     ),
-                    const SizedBox(height: 6),
                     Text(
-                      'جهّز سلة العميل وأرسلها للصندوق، والكاشير يحصّل ويصدر الفاتورة.',
+                      'LFEEN Plus',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: c.onSurfaceVariant, fontWeight: FontWeight.w600, letterSpacing: .5),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      'البيع والطلبات واستلام السيارات والأجهزة من جهاز واحد.',
                       textAlign: TextAlign.center,
                       style: TextStyle(color: c.onSurfaceVariant, height: 1.6),
                     ),

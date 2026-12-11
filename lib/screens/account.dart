@@ -8,6 +8,7 @@ import '../widgets.dart';
 import 'attendance_card.dart';
 import 'collections.dart';
 import 'customers.dart';
+import 'courier.dart';
 import 'deliveries.dart';
 import 'gift_card.dart';
 import 'notifications.dart';
@@ -90,6 +91,19 @@ class AccountScreen extends StatelessWidget {
               subtitle: const Text('تحصيلات اليوم والنقد اللي في عهدتك وحالة كل سند'),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MyCollectionsScreen())),
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
+        if (u.courier && (u.can('deliver') || u.can('stock'))) ...[
+          Card(
+            clipBehavior: Clip.antiAlias,
+            child: ListTile(
+              leading: const Icon(Icons.local_shipping_outlined),
+              title: const Text('الشحنات'),
+              subtitle: const Text('جولتي، والمسح في المحطة، وكشوف التحميل'),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CourierScreen())),
             ),
           ),
           const SizedBox(height: 12),

@@ -292,6 +292,19 @@ class Api {
   Future<Map<String, dynamic>> workOrderInvoice(String key, int registerId) async => (await post('/work-orders/$key/invoice', {'cash_register_id': registerId}))['data'];
 
   Future<Map<String, dynamic>> collectPayment(String customerKey, Map<String, dynamic> data) async => (await post('/customers/$customerKey/payments', data))['data'];
+  // شركة الشحن (TAS-3370): الجولة والمحطات والكشوف، والمسح والتسليم
+  Future<Map<String, dynamic>> courier() async => (await get('/courier'))['data'];
+  Future<Map<String, dynamic>> courierScan(String code, String point) async => (await post('/courier/scan', {'code': code, 'point': point}))['data'];
+  Future<Map<String, dynamic>> courierStartRun(String key) async => (await post('/courier/runs/$key/start'))['data'];
+  Future<Map<String, dynamic>> courierFail(String key, String note) async => (await post('/courier/shipments/$key/fail', {'note': note}))['data'];
+  Future<Map<String, dynamic>> courierManifestScan(String key, String action, String code) async => (await post('/courier/manifests/$key/$action', {'code': code}))['data'];
+  Future<Map<String, dynamic>> courierDeliver(String key, Map<String, String> fields, {List<int>? photo}) async => (await _send(() async {
+        final req = http.MultipartRequest('POST', _uri('/courier/shipments/$key/deliver'))
+          ..headers.addAll({'Accept': 'application/json', ...authHeaders})
+          ..fields.addAll(fields);
+        if (photo != null) req.files.add(http.MultipartFile.fromBytes('photo', photo, filename: 'pod.jpg'));
+        return http.Response.fromStream(await _http.send(req).timeout(const Duration(seconds: 60)));
+      }))['data'];
   Future<Map<String, dynamic>> deliveries() => get('/deliveries');
 
   Future<Map<String, dynamic>> pickupDelivery(String key) async => (await post('/deliveries/$key/pickup'))['data'];

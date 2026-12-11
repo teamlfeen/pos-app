@@ -32,6 +32,7 @@ class User {
     required this.pricesIncludeVat,
     required this.vatNumber,
     this.workshop = false,
+    this.courier = false,
     required this.branches,
   });
 
@@ -47,6 +48,7 @@ class User {
       pricesIncludeVat: est['prices_include_vat'] == true,
       vatNumber: est['vat_number']?.toString(),
       workshop: est['workshop'] == true,
+      courier: est['courier'] == true,
       branches: ((j['branches'] ?? []) as List).map((e) => Branch.fromJson(e)).toList(),
     );
   }
@@ -61,6 +63,8 @@ class User {
   final String? vatNumber;
   /// إضافة الورشة مفعّلة: يظهر «استلام السيارات» لموظف المعاينة
   final bool workshop;
+  /// إضافة شركة الشحن مفعّلة: تظهر «الشحنات» للمندوب وموظف المحطة (TAS-3370)
+  final bool courier;
   final List<Branch> branches;
 
   bool can(String p) => permissions.contains(p);

@@ -295,6 +295,7 @@ class Api {
   // شركة الشحن (TAS-3370): الجولة والمحطات والكشوف، والمسح والتسليم
   Future<Map<String, dynamic>> courier() async => (await get('/courier'))['data'];
   Future<Map<String, dynamic>> courierScan(String code, String point) async => (await post('/courier/scan', {'code': code, 'point': point}))['data'];
+  Future<bool> courierPing(double lat, double lng) async => (await post('/courier/ping', {'lat': lat, 'lng': lng}))['data']['tracking'] == true;
   Future<Map<String, dynamic>> courierLookup(String code) async => (await post('/courier/lookup', {'code': code}))['data'];
   Future<Map<String, dynamic>> courierStartRun(String key) async => (await post('/courier/runs/$key/start'))['data'];
   Future<Map<String, dynamic>> courierFail(String key, String note) async => (await post('/courier/shipments/$key/fail', {'note': note}))['data'];

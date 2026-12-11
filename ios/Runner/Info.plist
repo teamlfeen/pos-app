@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>ليرى المستلم موقع المندوب أثناء جولة التوصيل، ولتسجيل موقع التسليم</string>
 	<key>NSCameraUsageDescription</key>
 	<string>لمسح باركود الأصناف وإضافتها للسلة</string>
 	<key>NSPhotoLibraryUsageDescription</key>

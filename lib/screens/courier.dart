@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:provider/provider.dart';
@@ -12,6 +15,19 @@ import 'work_orders.dart' show SignatureScreen;
 
 double _d(dynamic v) => v == null ? 0 : (v is num ? v.toDouble() : double.tryParse('$v') ?? 0);
 String _ltr(Object? v) => '\u2066$v\u2069';
+
+/// الموقع الحالي إن سمح به المستخدم وكانت خدمة الموقع مفعّلة (وإلا null، فلا يتوقف العمل بسببه)
+Future<Position?> _position() async {
+  try {
+    if (!await Geolocator.isLocationServiceEnabled()) return null;
+    var p = await Geolocator.checkPermission();
+    if (p == LocationPermission.denied) p = await Geolocator.requestPermission();
+    if (p == LocationPermission.denied || p == LocationPermission.deniedForever) return null;
+    return await Geolocator.getCurrentPosition(locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 15)));
+  } catch (_) {
+    return null;
+  }
+}
 
 /// شركة الشحن والتوصيل (TAS-3370، المرحلة 4): جولة المندوب (الاتصال والخريطة والتسليم بالإثبات وتعذّر التسليم)،
 /// والمسح في المحطة، وكشوف التحميل بين المحطات. التبويبات حسب الصلاحية: التوصيل للجولة، والمخزون أو التوصيل للمسح والكشوف
@@ -27,6 +43,7 @@ class _CourierScreenState extends State<CourierScreen> {
   bool _loading = true;
   String? _error;
   String? _point;
+  Timer? _ping;
 
   Api get _api => context.read<AppState>().api;
 
@@ -34,6 +51,36 @@ class _CourierScreenState extends State<CourierScreen> {
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void dispose() {
+    _ping?.cancel();
+    super.dispose();
+  }
+
+  /// التتبع الحي: ما دامت جولتي خارجة والشاشة مفتوحة يُرسل موقعي كل دقيقة، فيراه المستلم في صفحة التتبع
+  void _track() {
+    final out = (_data?['run'] as Map?)?['status'] == 'out';
+    if (!out) {
+      _ping?.cancel();
+      _ping = null;
+      return;
+    }
+    if (_ping != null) return;
+    _sendPing();
+    _ping = Timer.periodic(const Duration(minutes: 1), (_) => _sendPing());
+  }
+
+  Future<void> _sendPing() async {
+    final pos = await _position();
+    if (pos == null || !mounted) return;
+    try {
+      if (!await _api.courierPing(pos.latitude, pos.longitude)) {
+        _ping?.cancel();
+        _ping = null;
+      }
+    } on ApiException catch (_) {}
   }
 
   Future<void> _load() async {
@@ -45,6 +92,7 @@ class _CourierScreenState extends State<CourierScreen> {
         if (_point == null || !points.any((p) => p['key'] == _point)) _point = points.firstOrNull?['key'];
         _error = null;
       });
+      _track();
     } on ApiException catch (e) {
       setState(() => _error = e.message);
     } finally {
@@ -349,14 +397,20 @@ class _DeliverSheetState extends State<_DeliverSheet> {
       _busy = true;
       _errors = {};
     });
+    final api = context.read<AppState>().api;
+    // موقع التسليم ضمن الإثبات
+    final pos = await _position();
+    if (!mounted) return;
     try {
-      await context.read<AppState>().api.courierDeliver('${widget.s['key']}', {
+      await api.courierDeliver('${widget.s['key']}', {
         'recipient_name': _name.text.trim(),
         'relation': _relation,
         if (_code.text.trim().isNotEmpty) 'code': _code.text.trim(),
         if (_id.text.trim().isNotEmpty) 'id_number': _id.text.trim(),
         'cod_method': ?_cod,
         'signature': ?_signature,
+        if (pos != null) 'lat': '${pos.latitude}',
+        if (pos != null) 'lng': '${pos.longitude}',
       }, photo: _photo);
       if (mounted) Navigator.pop(context, true);
     } on ApiException catch (e) {

@@ -508,6 +508,7 @@ class _ScanTab extends StatelessWidget {
         EmptyState(icon: Icons.warehouse_outlined, title: 'لا توجد محطات فعّالة', subtitle: 'أضف الفروع ومراكز الفرز ونقاط الاستلام من «الشبكة» في لوحة التحكم.'),
       ]);
     }
+    final locker = points.firstWhere((p) => p['key'] == point, orElse: () => const {})['type'] == 'locker';
     return ListView(padding: const EdgeInsets.all(16), children: [
       DropdownButtonFormField<String>(
         initialValue: point,
@@ -520,18 +521,21 @@ class _ScanTab extends StatelessWidget {
         onPressed: point == null
             ? null
             : () => Navigator.push(context, MaterialPageRoute(builder: (_) => CodeScanScreen(
-                  title: 'الاستلام في المحطة',
+                  title: locker ? 'الإيداع في الخزانة' : 'الاستلام في المحطة',
                   onCode: (code) async => _line(await context.read<AppState>().api.courierScan(code, point!)),
                 ))),
         icon: const Icon(Icons.qr_code_scanner_rounded),
-        label: const Text('امسح القطع الواصلة'),
+        label: Text(locker ? 'امسح الشحنة لإيداعها' : 'امسح القطع الواصلة'),
       ),
       if (context.read<AppState>().user!.can('deliver')) ...[
         const SizedBox(height: 10),
         OutlinedButton.icon(onPressed: () => _handover(context), icon: const Icon(Icons.how_to_reg_outlined), label: const Text('تسليم شحنة لمستلمها')),
       ],
       const SizedBox(height: 12),
-      Text('امسح باركود كل قطعة أو رقم البوليصة. أول قطعة تنقل الشحنة إلى مركز الفرز، أو تجعلها جاهزة للاستلام إن كانت هذه وجهتها.',
+      Text(
+          locker
+              ? 'امسح رقم البوليصة أو باركود قطعة، فتُفتح أصغر خانة فارغة تتسع للشحنة ويظهر رقمها. ضع القطع فيها وأغلقها، فيصل المستلمَ رمز الفتح.'
+              : 'امسح باركود كل قطعة أو رقم البوليصة. أول قطعة تنقل الشحنة إلى مركز الفرز، أو تجعلها جاهزة للاستلام إن كانت هذه وجهتها.',
           style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, height: 1.6)),
     ]);
   }
@@ -560,6 +564,8 @@ Future<void> _handover(BuildContext context) async {
 String _line(Map<String, dynamic> r) {
   final pieces = r['total'] != null ? ' · ${r['scanned']}/${r['total']} قطعة' : '';
   final count = r['count'] != null ? ' · ${r['received'] != null ? '${r['received']}/' : ''}${r['count']} في الكشف' : '';
+  // الإيداع في خزانة: رقم الخانة التي فُتحت
+  if (r['compartment'] != null) return '${_ltr(r['number'])} · الخانة ${_ltr(r['compartment'])}';
   return '${_ltr(r['number'])} · ${r['status']}$pieces$count';
 }
 

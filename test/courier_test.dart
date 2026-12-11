@@ -35,6 +35,7 @@ void main() {
       await api.courierScan('123456789012-01', 'hub1');
       await api.courierManifestScan('m1', 'load', '123456789012');
       await api.courierManifestScan('m1', 'receive', '123456789012-02');
+      await api.courierLookup('123456789012');
       await api.courierStartRun('r1');
       await api.courierDeliver('s1', {'recipient_name': 'سارة', 'cod_method': 'cash', 'signature': 'data:image/png;base64,AA=='}, photo: [1, 2, 3]);
       await api.courierFail('s2', 'المستلم لا يرد');
@@ -43,6 +44,7 @@ void main() {
         'POST /api/v1/courier/scan',
         'POST /api/v1/courier/manifests/m1/load',
         'POST /api/v1/courier/manifests/m1/receive',
+        'POST /api/v1/courier/lookup',
         'POST /api/v1/courier/runs/r1/start',
         'POST /api/v1/courier/shipments/s1/deliver',
         'POST /api/v1/courier/shipments/s2/fail',

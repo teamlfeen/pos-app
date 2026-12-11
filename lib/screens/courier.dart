@@ -472,11 +472,34 @@ class _ScanTab extends StatelessWidget {
         icon: const Icon(Icons.qr_code_scanner_rounded),
         label: const Text('امسح القطع الواصلة'),
       ),
+      if (context.read<AppState>().user!.can('deliver')) ...[
+        const SizedBox(height: 10),
+        OutlinedButton.icon(onPressed: () => _handover(context), icon: const Icon(Icons.how_to_reg_outlined), label: const Text('تسليم شحنة لمستلمها')),
+      ],
       const SizedBox(height: 12),
       Text('امسح باركود كل قطعة أو رقم البوليصة. أول قطعة تنقل الشحنة إلى مركز الفرز، أو تجعلها جاهزة للاستلام إن كانت هذه وجهتها.',
           style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, height: 1.6)),
     ]);
   }
+}
+
+/// نقطة الاستلام: مسح بوليصة المستلم، ثم نافذة التسليم برمز التسليم إن كانت الشحنة جاهزة للاستلام
+Future<void> _handover(BuildContext context) async {
+  final api = context.read<AppState>().api;
+  Map<String, dynamic>? found;
+  await Navigator.push(context, MaterialPageRoute(builder: (scan) => CodeScanScreen(
+        title: 'التسليم للمستلم',
+        onCode: (code) async {
+          final s = await api.courierLookup(code);
+          if (s['deliverable'] != true) return '${_ltr(s['number'])} · ${s['status_label']} (ليست جاهزة للاستلام)';
+          found = s;
+          if (scan.mounted) Navigator.pop(scan);
+          return _ltr(s['number']);
+        },
+      )));
+  if (found == null || !context.mounted) return;
+  final ok = await showModalBottomSheet<bool>(context: context, isScrollControlled: true, showDragHandle: true, builder: (_) => _DeliverSheet(found!));
+  if (ok == true && context.mounted) toast(context, 'سُلِّمت الشحنة ${found!['number']}.');
 }
 
 /// سطر نتيجة المسح: الرقم والحالة وعدد القطع الممسوحة
@@ -521,9 +544,9 @@ class _CodeScanScreenState extends State<CodeScanScreen> {
     _busy = true;
     try {
       final line = await widget.onCode(code);
-      setState(() => _log.insert(0, (true, line)));
+      if (mounted) setState(() => _log.insert(0, (true, line)));
     } on ApiException catch (e) {
-      setState(() => _log.insert(0, (false, e.message)));
+      if (mounted) setState(() => _log.insert(0, (false, e.message)));
     } finally {
       _busy = false;
     }

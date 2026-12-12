@@ -11,6 +11,7 @@ import 'notifications.dart';
 import 'requests.dart';
 import 'tables.dart';
 import 'work_orders.dart';
+import '../l10n.dart';
 
 /// التنقل الرئيسي: البيع ← السلة ← طلباتي ← حسابي، و«الطاولات» أولًا إذا كان الصندوق بوضع المطعم (رقم التبويب 4).
 /// على الشاشة العريضة: شريط جانبي، والسلة بجانب البيع، و«الاستلام» (أوامر الشغل، رقم 5) إذا كانت الورشة مفعّلة
@@ -61,7 +62,7 @@ class _HomeShellState extends State<HomeShell> {
           Text(n.body, maxLines: 2, overflow: TextOverflow.ellipsis),
         ]),
         duration: const Duration(seconds: 6),
-        action: SnackBarAction(label: 'عرض', onPressed: () => openNoteTarget(context, n)),
+        action: SnackBarAction(label: tr('عرض'), onPressed: () => openNoteTarget(context, n)),
       ));
   }
 
@@ -93,12 +94,12 @@ class _HomeShellState extends State<HomeShell> {
           child: Icon(icon),
         );
     final items = <int, (Widget, Widget, String)>{
-      4: (const Icon(Icons.table_restaurant_outlined), const Icon(Icons.table_restaurant_rounded), 'الطاولات'),
-      0: (const Icon(Icons.storefront_outlined), const Icon(Icons.storefront_rounded), 'البيع'),
-      1: (badge(count, Icons.shopping_bag_outlined), badge(count, Icons.shopping_bag_rounded, selected: true), 'السلة'),
-      2: (const Icon(Icons.receipt_long_outlined), const Icon(Icons.receipt_long_rounded), 'طلباتي'),
-      5: (const Icon(Icons.assignment_outlined), const Icon(Icons.assignment_rounded), 'الاستلام'),
-      3: (badge(unread, Icons.person_outline_rounded), badge(unread, Icons.person_rounded, selected: true), 'حسابي'),
+      4: (const Icon(Icons.table_restaurant_outlined), const Icon(Icons.table_restaurant_rounded), tr('الطاولات')),
+      0: (const Icon(Icons.storefront_outlined), const Icon(Icons.storefront_rounded), tr('البيع')),
+      1: (badge(count, Icons.shopping_bag_outlined), badge(count, Icons.shopping_bag_rounded, selected: true), tr('السلة')),
+      2: (const Icon(Icons.receipt_long_outlined), const Icon(Icons.receipt_long_rounded), tr('طلباتي')),
+      5: (const Icon(Icons.assignment_outlined), const Icon(Icons.assignment_rounded), tr('الاستلام')),
+      3: (badge(unread, Icons.person_outline_rounded), badge(unread, Icons.person_rounded, selected: true), tr('حسابي')),
     };
     final tabs = [
       // السلة برسائلها الخاصة، وإلا ظهر التنبيه في الجهتين

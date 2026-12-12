@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sunmi_printer_plus/sunmi_printer_plus.dart';
+import 'l10n.dart';
 
 /// رابط طباعة من الخادم (DevicePrint): صفحة الإيصال نفسها في الموقع برابط موقّع لعشر دقائق، تُرسم بعرض [dots] نقطة
 class PrintJob {
@@ -100,7 +101,7 @@ class DevicePrinter extends ChangeNotifier {
   /// سبب يمنع الطباعة الآن (نفاد الورق، الغطاء، الحرارة)، أو null إن كانت الطابعة جاهزة
   Future<String?> problem() async {
     await detect();
-    if (sunmi != true) return system ? null : 'لم يُعثر على طابعة مدمجة في هذا الجهاز ولا على خدمة طباعة في أندرويد.';
+    if (sunmi != true) return system ? null : tr('لم يُعثر على طابعة مدمجة في هذا الجهاز ولا على خدمة طباعة في أندرويد.');
     String status;
     try {
       status = (await SunmiConfig.getStatus() ?? '').toUpperCase();
@@ -109,24 +110,24 @@ class DevicePrinter extends ChangeNotifier {
         await SunmiPrinterPlus().rebindPrinter(); // خدمة الطابعة تأخرت عند تشغيل الجهاز
         status = (await SunmiConfig.getStatus() ?? '').toUpperCase();
       } catch (_) {
-        return 'تعذّر الاتصال بطابعة الجهاز. أعد تشغيل التطبيق وحاول مرة أخرى.';
+        return tr('تعذّر الاتصال بطابعة الجهاز. أعد تشغيل التطبيق وحاول مرة أخرى.');
       }
     }
     return statusMessage(status);
   }
 
   static String? statusMessage(String status) {
-    if (status.contains('PAPER_OUT')) return 'نفد الورق من الطابعة. ضع لفة جديدة ثم أعد الطباعة.';
-    if (status.contains('PAPER_JAM')) return 'الورق عالق في الطابعة. افتح الغطاء وأخرجه.';
-    if (status.contains('COVER')) return 'غطاء الطابعة مفتوح. أغلقه ثم أعد الطباعة.';
-    if (status.contains('HOT')) return 'الطابعة ساخنة. انتظر دقيقة ثم أعد الطباعة.';
-    if (status.contains('OFFLINE') || status.contains('COMM') || status.contains('ERR')) return 'طابعة الجهاز لا تستجيب. أعد تشغيل الجهاز ثم حاول مرة أخرى.';
+    if (status.contains('PAPER_OUT')) return tr('نفد الورق من الطابعة. ضع لفة جديدة ثم أعد الطباعة.');
+    if (status.contains('PAPER_JAM')) return tr('الورق عالق في الطابعة. افتح الغطاء وأخرجه.');
+    if (status.contains('COVER')) return tr('غطاء الطابعة مفتوح. أغلقه ثم أعد الطباعة.');
+    if (status.contains('HOT')) return tr('الطابعة ساخنة. انتظر دقيقة ثم أعد الطباعة.');
+    if (status.contains('OFFLINE') || status.contains('COMM') || status.contains('ERR')) return tr('طابعة الجهاز لا تستجيب. أعد تشغيل الجهاز ثم حاول مرة أخرى.');
     return null;
   }
 
   /// يرسم الإيصال ويطبعه. يرمي [PrinterException] برسالة للموظف
   Future<void> printJob(PrintJob job) async {
-    if (busy) throw PrinterException('الطابعة مشغولة بإيصال آخر.');
+    if (busy) throw PrinterException(tr('الطابعة مشغولة بإيصال آخر.'));
     busy = true;
     notifyListeners();
     try {
@@ -147,7 +148,7 @@ class DevicePrinter extends ChangeNotifier {
     } on PrinterException {
       rethrow;
     } catch (e) {
-      throw PrinterException('تعذّرت الطباعة: $e');
+      throw PrinterException(trf('تعذّرت الطباعة: :error', {'error': e}));
     } finally {
       busy = false;
       notifyListeners();
@@ -166,16 +167,16 @@ class ReceiptRenderer {
     try {
       png = await _channel
           .invokeMethod<Uint8List>('render', {'url': job.url, 'dots': job.dots, 'mm': job.mm})
-          .timeout(const Duration(seconds: 30), onTimeout: () => throw PrinterException('تأخر تحميل الإيصال. تحقق من الاتصال.'));
+          .timeout(const Duration(seconds: 30), onTimeout: () => throw PrinterException(tr('تأخر تحميل الإيصال. تحقق من الاتصال.')));
     } on PlatformException catch (e) {
       throw PrinterException(switch (e.code) {
-        'http' when e.message == '403' => 'انتهت صلاحية رابط الطباعة. أعد المحاولة.',
-        'http' => 'تعذّر تحميل الإيصال (${e.message}).',
-        'network' => 'تعذّر تحميل الإيصال. تحقق من الاتصال.',
-        _ => 'تعذّر رسم الإيصال.',
+        'http' when e.message == '403' => tr('انتهت صلاحية رابط الطباعة. أعد المحاولة.'),
+        'http' => trf('تعذّر تحميل الإيصال (:error).', {'error': '${e.message}'}),
+        'network' => tr('تعذّر تحميل الإيصال. تحقق من الاتصال.'),
+        _ => tr('تعذّر رسم الإيصال.'),
       });
     }
-    if (png == null) throw PrinterException('تعذّر رسم الإيصال.');
+    if (png == null) throw PrinterException(tr('تعذّر رسم الإيصال.'));
     return strips(png, job.dots);
   }
 

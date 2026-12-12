@@ -10,6 +10,7 @@ import '../api.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import '../l10n.dart';
 import 'checkout.dart';
 
 /// انتظار الدفع برابط (TAS-3306) كنافذة الانتظار في نقطة البيع على الموقع: الباركود والرابط وإعادة الإرسال والإلغاء،
@@ -94,21 +95,21 @@ class _PayLinkScreenState extends State<PayLinkScreen> {
     if (sent == null || !mounted) return;
     final via = '${sent['via']}';
     if (sent['ok'] == false) {
-      toast(context, 'تعذّر إرسال الرسالة النصية، فأرسل الرابط بطريقة أخرى.');
+      toast(context, tr('تعذّر إرسال الرسالة النصية، فأرسل الرابط بطريقة أخرى.'));
     } else if (via == 'whatsapp') {
       await _launch('${_link['whatsapp']}');
     } else if (via == 'sms' && sent['auto'] != true) {
       await _launch('${_link['sms']}');
     } else if (via == 'sms') {
-      toast(context, 'أُرسل الرابط برسالة نصية إلى العميل.');
+      toast(context, tr('أُرسل الرابط برسالة نصية إلى العميل.'));
     } else if (via == 'copy') {
       await Clipboard.setData(ClipboardData(text: '${_link['text']}'));
-      if (mounted) toast(context, 'نُسخ الرابط مع رسالته.');
+      if (mounted) toast(context, tr('نُسخ الرابط مع رسالته.'));
     }
   }
 
   Future<void> _launch(String url) async {
-    if (!await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication) && mounted) toast(context, 'تعذّر فتح الرابط');
+    if (!await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication) && mounted) toast(context, tr('تعذّر فتح الرابط'));
   }
 
   Future<void> _run(Future<Map<String, dynamic>> Function(Api api) job, {bool sent = false}) async {
@@ -130,11 +131,11 @@ class _PayLinkScreenState extends State<PayLinkScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('إلغاء رابط الدفع؟'),
-        content: const Text('لن يستطيع العميل الدفع منه، وتبقى السلة كما هي لتدفعها بطريقة أخرى.'),
+        title: Text(tr('إلغاء رابط الدفع؟')),
+        content: Text(tr('لن يستطيع العميل الدفع منه، وتبقى السلة كما هي لتدفعها بطريقة أخرى.')),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('تراجع')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('إلغاء الرابط')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('تراجع'))),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('إلغاء الرابط'))),
         ],
       ),
     );
@@ -164,9 +165,9 @@ class _PayLinkScreenState extends State<PayLinkScreen> {
     final total = (_d['total'] as num).toDouble();
     return PopScope(
       canPop: !_open, // الرابط المفتوح يُلغى أو يُترك ببيع جديد، حتى لا تُدفع السلة نفسها مرتين
-      onPopInvokedWithResult: (didPop, _) => didPop ? null : toast(context, 'ألغِ الرابط أولًا، أو ابدأ بيعًا جديدًا ويبقى الرابط بانتظار الدفع.'),
+      onPopInvokedWithResult: (didPop, _) => didPop ? null : toast(context, tr('ألغِ الرابط أولًا، أو ابدأ بيعًا جديدًا ويبقى الرابط بانتظار الدفع.')),
       child: Scaffold(
-        appBar: AppBar(title: const Text('بانتظار الدفع'), automaticallyImplyLeading: !_open),
+        appBar: AppBar(title: Text(tr('بانتظار الدفع')), automaticallyImplyLeading: !_open),
         body: ListView(
           padding: const EdgeInsets.all(16),
           children: [
@@ -178,7 +179,9 @@ class _PayLinkScreenState extends State<PayLinkScreen> {
                     Text(money(total), style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800)),
                     if (widget.quoted != null && (widget.quoted! - total).abs() > 0.009)
                       Text(
-                        'بأسعار العميل المسجّل بهذا الجوال${_d['customer'] != null ? ' (${_d['customer']})' : ''} بدل ${money(widget.quoted!)}',
+                        _d['customer'] != null
+                            ? trf('بأسعار العميل المسجّل بهذا الجوال (:name) بدل :v', {'name': '${_d['customer']}', 'v': money(widget.quoted!)})
+                            : trf('بأسعار العميل المسجّل بهذا الجوال بدل :v', {'v': money(widget.quoted!)}),
                         textAlign: TextAlign.center,
                         style: TextStyle(color: c.onSurfaceVariant, fontSize: 12.5),
                       ),
@@ -198,22 +201,22 @@ class _PayLinkScreenState extends State<PayLinkScreen> {
                             : Icons.block_rounded,
                         size: 18,
                       ),
-                      label: Text(_paying ? 'العميل يدفع الآن، وننتظر تأكيد البوابة' : '${_link['state_label'] ?? ''}'),
+                      label: Text(_paying ? tr('العميل يدفع الآن، وننتظر تأكيد البوابة') : '${_link['state_label'] ?? ''}'),
                     ),
                     if (_open && !_direct) ...[
                       const SizedBox(height: 4),
-                      Text('ينتهي بعد \u2066${_remaining()}\u2069', style: TextStyle(color: c.onSurfaceVariant)),
+                      Text(trf('ينتهي بعد :t', {'t': '\u2066${_remaining()}\u2069'}), style: TextStyle(color: c.onSurfaceVariant)),
                     ],
                   ],
                 ),
               ),
             ),
             const SizedBox(height: 12),
-            InfoRow('جوال العميل', '\u2066${_link['phone'] ?? ''}\u2069'),
+            InfoRow(tr('جوال العميل'), '\u2066${_link['phone'] ?? ''}\u2069'),
             if (_direct)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 12),
-                child: Text('أرسل المزود رسالة الدفع إلى جوال العميل. تصدر الفاتورة هنا فور إتمام الدفع.', style: TextStyle(color: c.onSurfaceVariant)),
+                child: Text(tr('أرسل المزود رسالة الدفع إلى جوال العميل. تصدر الفاتورة هنا فور إتمام الدفع.'), style: TextStyle(color: c.onSurfaceVariant)),
               )
             else if (_open) ...[
               const SizedBox(height: 12),
@@ -230,7 +233,7 @@ class _PayLinkScreenState extends State<PayLinkScreen> {
               ),
               const SizedBox(height: 8),
               Text(
-                'العميل يمسح الباركود بجواله ويدفع، وتصدر الفاتورة هنا تلقائيًا',
+                tr('العميل يمسح الباركود بجواله ويدفع، وتصدر الفاتورة هنا تلقائيًا'),
                 textAlign: TextAlign.center,
                 style: TextStyle(color: c.onSurfaceVariant, fontSize: 12.5),
               ),
@@ -245,18 +248,18 @@ class _PayLinkScreenState extends State<PayLinkScreen> {
                       onPressed: _busy ? null : () => _run((api) => api.sendPayLink(_id, via), sent: true),
                       icon: Icon(sendIcon(via), size: 18),
                       label: Text(switch (via) {
-                        'whatsapp' => 'واتساب',
-                        'sms' => 'رسالة نصية',
-                        _ => 'نسخ الرابط',
+                        'whatsapp' => tr('واتساب'),
+                        'sms' => tr('رسالة نصية'),
+                        _ => tr('نسخ الرابط'),
                       }),
                     ),
                   if (widget.minutesOptions.isNotEmpty && !_paying)
                     PopupMenuButton<int>(
                       enabled: !_busy,
-                      tooltip: 'تغيير الصلاحية',
+                      tooltip: tr('تغيير الصلاحية'),
                       onSelected: (m) => _run((api) => api.payLinkExpiry(_id, m)),
                       itemBuilder: (_) => [for (final o in widget.minutesOptions) PopupMenuItem(value: (o['m'] as num).toInt(), child: Text('${o['label']}'))],
-                      child: const Chip(avatar: Icon(Icons.timer_outlined, size: 18), label: Text('تغيير الصلاحية')),
+                      child: Chip(avatar: const Icon(Icons.timer_outlined, size: 18), label: Text(tr('تغيير الصلاحية'))),
                     ),
                 ],
               ),
@@ -264,7 +267,7 @@ class _PayLinkScreenState extends State<PayLinkScreen> {
             if (!_open) ...[
               const SizedBox(height: 16),
               Text(
-                'لم تصدر فاتورة. السلة كما هي، فارجع إليها وادفعها بطريقة أخرى.',
+                tr('لم تصدر فاتورة. السلة كما هي، فارجع إليها وادفعها بطريقة أخرى.'),
                 textAlign: TextAlign.center,
                 style: TextStyle(color: c.onSurfaceVariant),
               ),
@@ -281,7 +284,7 @@ class _PayLinkScreenState extends State<PayLinkScreen> {
                         child: OutlinedButton.icon(
                           onPressed: _busy || _paying ? null : _cancel,
                           icon: const Icon(Icons.link_off_rounded),
-                          label: const Text('إلغاء الرابط'),
+                          label: Text(tr('إلغاء الرابط')),
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -289,7 +292,7 @@ class _PayLinkScreenState extends State<PayLinkScreen> {
                         child: FilledButton.icon(
                           onPressed: _busy ? null : _newSale,
                           icon: const Icon(Icons.add_shopping_cart_rounded),
-                          label: const Text('بيع جديد'),
+                          label: Text(tr('بيع جديد')),
                         ),
                       ),
                     ],
@@ -297,7 +300,7 @@ class _PayLinkScreenState extends State<PayLinkScreen> {
                 : FilledButton.icon(
                     onPressed: () => Navigator.pop(context),
                     icon: const Icon(Icons.shopping_cart_outlined),
-                    label: const Text('رجوع إلى السلة'),
+                    label: Text(tr('رجوع إلى السلة')),
                   ),
           ),
         ),

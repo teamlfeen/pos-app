@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'widgets.dart';
+import 'l10n.dart';
 
 /// شاشة عريضة (جهاز لوحي أو شاشة كاشير كبيرة أو الويب): تنقل جانبي، والقائمة بجانب التفاصيل (TAS-3286)
 bool isWide(BuildContext context) => MediaQuery.sizeOf(context).width >= 840;
@@ -65,7 +66,7 @@ class _MasterDetailState extends State<MasterDetail> {
         const VerticalDivider(width: 1),
         Expanded(
           child: _detail == null
-              ? Scaffold(body: EmptyState(icon: widget.icon, title: 'لا يوجد عنصر مختار', subtitle: widget.hint))
+              ? Scaffold(body: EmptyState(icon: widget.icon, title: tr('لا يوجد عنصر مختار'), subtitle: tr(widget.hint)))
               : Navigator(
                   key: ValueKey(_n),
                   onGenerateRoute: (_) => MaterialPageRoute(builder: (_) => _detail!),

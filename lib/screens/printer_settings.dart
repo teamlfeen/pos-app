@@ -5,6 +5,7 @@ import '../state.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'checkout.dart';
+import '../l10n.dart';
 
 /// إعداد طابعة الجهاز (TAS-3284): الحالة (جاهزة، نفد الورق…)، والتفعيل، والطباعة التلقائية بعد البيع، وطباعة تجريبية
 class PrinterSettingsScreen extends StatefulWidget {
@@ -45,16 +46,16 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
     final avail = printer.available;
     final info = printer.info;
     return Scaffold(
-      appBar: AppBar(title: const Text('طابعة الجهاز')),
+      appBar: AppBar(title: Text(tr('طابعة الجهاز'))),
       body: ListView(padding: const EdgeInsets.all(16), children: [
         Card(
           child: ListTile(
             leading: Icon(!_checked ? Icons.hourglass_empty_rounded : _problem == null ? Icons.print_rounded : Icons.print_disabled_rounded, size: 32),
-            title: Text(!_checked ? 'جارٍ فحص الطابعة…' : avail ? (_problem == null ? (sunmi ? 'الطابعة المدمجة جاهزة' : 'الطباعة عبر خدمة الطباعة في الجهاز') : 'الطابعة تحتاج انتباهك') : 'لم يُعثر على طابعة'),
+            title: Text(!_checked ? tr('جارٍ فحص الطابعة…') : avail ? (_problem == null ? (sunmi ? tr('الطابعة المدمجة جاهزة') : tr('الطباعة عبر خدمة الطباعة في الجهاز')) : tr('الطابعة تحتاج انتباهك')) : tr('لم يُعثر على طابعة')),
             subtitle: Text(avail
-                ? (_problem ?? (sunmi ? '${printer.model} · ورق 58 ملم' : '${printer.model} · تظهر نافذة الطباعة، فاختر الطابعة المدمجة مرة واحدة'))
-                : 'لم يُعثر في ${printer.model.isEmpty ? 'الجهاز' : printer.model} على خدمة طابعة Sunmi ولا على خدمة طباعة في أندرويد. أرسل بيانات الجهاز أدناه للدعم.'),
-            trailing: IconButton(tooltip: 'إعادة الفحص', onPressed: _check, icon: const Icon(Icons.refresh_rounded)),
+                ? (_problem ?? (sunmi ? '${printer.model} · ${tr('ورق 58 ملم')}' : '${printer.model} · ${tr('تظهر نافذة الطباعة، فاختر الطابعة المدمجة مرة واحدة')}'))
+                : trf('لم يُعثر في :device على خدمة طابعة Sunmi ولا على خدمة طباعة في أندرويد. أرسل بيانات الجهاز أدناه للدعم.', {'device': printer.model.isEmpty ? tr('الجهاز') : printer.model})),
+            trailing: IconButton(tooltip: tr('إعادة الفحص'), onPressed: _check, icon: const Icon(Icons.refresh_rounded)),
           ),
         ),
         if (avail) ...[
@@ -62,21 +63,21 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
           SwitchListTile(
             value: printer.enabled,
             onChanged: (v) => printer.enabled = v,
-            title: const Text('الطباعة على طابعة الجهاز'),
-            subtitle: const Text('الفاتورة والمرتجع وتقرير إغلاق الوردية وبطاقة الهدية.'),
+            title: Text(tr('الطباعة على طابعة الجهاز')),
+            subtitle: Text(tr('الفاتورة والمرتجع وتقرير إغلاق الوردية وبطاقة الهدية.')),
           ),
           SwitchListTile(
             value: printer.autoPrint,
             onChanged: printer.enabled ? (v) => printer.autoPrint = v : null,
-            title: const Text('الطباعة تلقائيًا بعد البيع'),
-            subtitle: const Text('وإلا يطبع الموظف من زر «طباعة الإيصال».'),
+            title: Text(tr('الطباعة تلقائيًا بعد البيع')),
+            subtitle: Text(tr('وإلا يطبع الموظف من زر «طباعة الإيصال».')),
           ),
           if (sunmi)
             SwitchListTile(
               value: printer.counterMode,
               onChanged: (v) => printer.counterMode = v,
-              title: const Text('وضع جهاز الكاشير'),
-              subtitle: const Text('أزرار وتنقّل أكبر للبيع السريع على شاشة الجهاز.'),
+              title: Text(tr('وضع جهاز الكاشير')),
+              subtitle: Text(tr('أزرار وتنقّل أكبر للبيع السريع على شاشة الجهاز.')),
             ),
           const SizedBox(height: 12),
           FilledButton.icon(
@@ -84,14 +85,14 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
                 ? null
                 : () async {
                     final ok = await printWithFeedback(context, () => app.printOnDevice('test', app.register!.key));
-                    if (ok && context.mounted) toast(context, 'طُبعت الورقة التجريبية.');
+                    if (ok && context.mounted) toast(context, tr('طُبعت الورقة التجريبية.'));
                     _check();
                   },
             icon: printer.busy ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.receipt_long_rounded),
-            label: const Text('طباعة تجريبية'),
+            label: Text(tr('طباعة تجريبية')),
           ),
           const SizedBox(height: 12),
-          Text('الإيصال يُطبع كما في الموقع: القالب والشعار ورمز QR للزكاة. لتغيير شكله افتح إعدادات الطباعة في لوحة التحكم.',
+          Text(tr('الإيصال يُطبع كما في الموقع: القالب والشعار ورمز QR للزكاة. لتغيير شكله افتح إعدادات الطباعة في لوحة التحكم.'),
               style: TextStyle(color: c.onSurfaceVariant, height: 1.6)),
         ],
         if (info.isNotEmpty) ...[
@@ -100,21 +101,21 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                const Text('بيانات الجهاز', style: TextStyle(fontWeight: FontWeight.w700)),
+                Text(tr('بيانات الجهاز'), style: TextStyle(fontWeight: FontWeight.w700)),
                 const SizedBox(height: 8),
-                InfoRow('الشركة والطراز', '${info['manufacturer'] ?? ''} · ${info['brand'] ?? ''} · ${info['model'] ?? ''}'),
-                InfoRow('أندرويد', '${info['android'] ?? '—'}'),
-                InfoRow('خدمة Sunmi', info['sunmi_service'] == true ? 'موجودة' : 'غير موجودة'),
-                InfoRow('خدمات الطابعات', ((info['printer_packages'] ?? []) as List).join('، ').orDash),
-                InfoRow('خدمات الطباعة', ((info['print_services'] ?? []) as List).join('، ').orDash),
+                InfoRow(tr('الشركة والطراز'), '${info['manufacturer'] ?? ''} · ${info['brand'] ?? ''} · ${info['model'] ?? ''}'),
+                InfoRow(tr('أندرويد'), '${info['android'] ?? '—'}'),
+                InfoRow(tr('خدمة Sunmi'), info['sunmi_service'] == true ? tr('موجودة') : tr('غير موجودة')),
+                InfoRow(tr('خدمات الطابعات'), ((info['printer_packages'] ?? []) as List).join(tr('، ')).orDash),
+                InfoRow(tr('خدمات الطباعة'), ((info['print_services'] ?? []) as List).join(tr('، ')).orDash),
                 const SizedBox(height: 8),
                 OutlinedButton.icon(
                   onPressed: () async {
                     await app.reportDevice(force: true);
-                    if (context.mounted) toast(context, 'أُرسلت بيانات الجهاز للدعم.');
+                    if (context.mounted) toast(context, tr('أُرسلت بيانات الجهاز للدعم.'));
                   },
                   icon: const Icon(Icons.send_outlined),
-                  label: const Text('إرسال بيانات الجهاز للدعم'),
+                  label: Text(tr('إرسال بيانات الجهاز للدعم')),
                 ),
               ]),
             ),

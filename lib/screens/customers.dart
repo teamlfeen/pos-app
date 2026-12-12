@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../api.dart';
+import '../l10n.dart';
 import '../models.dart';
 import '../state.dart';
 import '../theme.dart';
@@ -18,7 +19,7 @@ double _d(dynamic v) => v == null ? 0 : (v is num ? v.toDouble() : double.tryPar
 String _date(String? iso) => iso == null ? '' : '\u2066${DateFormat('yyyy-MM-dd', 'en').format(DateTime.parse(iso).toLocal())}\u2069';
 
 Future<void> _open(BuildContext context, String url) async {
-  if (!await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication) && context.mounted) toast(context, 'تعذّر فتح الرابط');
+  if (!await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication) && context.mounted) toast(context, tr('تعذّر فتح الرابط'));
 }
 
 /// حسابات العملاء (أو الموردين مع suppliers): بحث بالاسم/الجوال، والرصيد ظاهر في القائمة
@@ -66,7 +67,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
   Widget build(BuildContext context) {
     final c = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(title: Text(widget.suppliers ? 'حسابات الموردين' : 'حسابات العملاء')),
+      appBar: AppBar(title: Text(widget.suppliers ? tr('حسابات الموردين') : tr('حسابات العملاء'))),
       body: Column(children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
@@ -75,7 +76,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
               _debounce?.cancel();
               _debounce = Timer(const Duration(milliseconds: 300), () => _load(v.trim()));
             },
-            decoration: const InputDecoration(hintText: 'الاسم أو الجوال أو الرقم الضريبي', prefixIcon: Icon(Icons.search_rounded)),
+            decoration: InputDecoration(hintText: tr('الاسم أو الجوال أو الرقم الضريبي'), prefixIcon: const Icon(Icons.search_rounded)),
           ),
         ),
         if (!widget.suppliers && context.read<AppState>().user!.can('collect')) CollectionsSummaryCard(key: _summary),
@@ -84,7 +85,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
           child: _error != null
               ? ListView(padding: const EdgeInsets.all(16), children: [ErrorBox(_error!)])
               : _list.isEmpty && !_loading
-                  ? EmptyState(icon: Icons.person_search_outlined, title: widget.suppliers ? 'لا يوجد مورد بهذا البحث' : 'لا يوجد عميل بهذا البحث')
+                  ? EmptyState(icon: Icons.person_search_outlined, title: widget.suppliers ? tr('لا يوجد مورد بهذا البحث') : tr('لا يوجد عميل بهذا البحث'))
                   : ListView.separated(
                       itemCount: _list.length,
                       separatorBuilder: (_, _) => const Divider(indent: 16, endIndent: 16),
@@ -92,12 +93,12 @@ class _CustomersScreenState extends State<CustomersScreen> {
                         final cu = _list[i];
                         return ListTile(
                           title: Text(cu.name),
-                          subtitle: Text([cu.phone, if (cu.vatNumber != null) 'ض: ${cu.vatNumber}'].whereType<String>().join(' · ')),
+                          subtitle: Text([cu.phone, if (cu.vatNumber != null) trf('ض: :v', {'v': cu.vatNumber!})].whereType<String>().join(' · ')),
                           trailing: cu.balance == 0
                               ? null
                               : Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
                                   Text(money(cu.balance.abs()), style: const TextStyle(fontWeight: FontWeight.w700)),
-                                  Text(widget.suppliers ? (cu.balance < 0 ? 'مستحق له' : 'لنا عنده') : (cu.balance > 0 ? 'عليه' : 'له'), style: TextStyle(fontSize: 12, color: c.onSurfaceVariant)),
+                                  Text(widget.suppliers ? (cu.balance < 0 ? tr('مستحق له') : tr('لنا عنده')) : (cu.balance > 0 ? tr('عليه') : tr('له')), style: TextStyle(fontSize: 12, color: c.onSurfaceVariant)),
                                 ]),
                           onTap: () async {
                             await Navigator.push(context, MaterialPageRoute(builder: (_) => CustomerAccountScreen(cu.key, cu.name, supplier: widget.suppliers)));
@@ -155,7 +156,7 @@ class _CustomerAccountScreenState extends State<CustomerAccountScreen> {
         await _open(context, r['whatsapp_url']);
       } else {
         await Clipboard.setData(ClipboardData(text: r['statement_url']));
-        if (mounted) toast(context, 'تم نسخ رابط الكشف');
+        if (mounted) toast(context, tr('تم نسخ رابط الكشف'));
       }
     } on ApiException catch (e) {
       if (mounted) toast(context, e.message);
@@ -179,17 +180,17 @@ class _CustomerAccountScreenState extends State<CustomerAccountScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         icon: const Icon(Icons.check_circle_rounded, size: 40),
-        title: Text('استلمت ${money(_d(done['amount']))}'),
+        title: Text(trf('استلمت :v', {'v': money(_d(done['amount']))})),
         content: Text(
           [
-            if (done['voucher_number'] != null) 'سند قبض \u2066${done['voucher_number']}\u2069',
-            done['in_custody'] == true ? 'المبلغ في عهدتك — سلّمه للكاشير.' : 'سُجّل ${done['method_label']} على حسابه.',
-            _d(done['balance']) > 0 ? 'المتبقي على العميل ${money(_d(done['balance']))}' : 'الحساب مسدد بالكامل.',
+            if (done['voucher_number'] != null) trf('سند قبض \u2066:n\u2069', {'n': '${done['voucher_number']}'}),
+            done['in_custody'] == true ? tr('المبلغ في عهدتك — سلّمه للكاشير.') : trf('سُجّل :m على حسابه.', {'m': '${done['method_label']}'}),
+            _d(done['balance']) > 0 ? trf('المتبقي على العميل :v', {'v': money(_d(done['balance']))}) : tr('الحساب مسدد بالكامل.'),
           ].join('\n'),
           textAlign: TextAlign.center,
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('تم')),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('تم'))),
           if (voucher != null)
             OutlinedButton.icon(
               onPressed: () {
@@ -197,7 +198,7 @@ class _CustomerAccountScreenState extends State<CustomerAccountScreen> {
                 _open(context, voucher);
               },
               icon: const Icon(Icons.receipt_long_rounded, size: 18),
-              label: const Text('السند'),
+              label: Text(tr('السند')),
             ),
           if (receipt != null)
             FilledButton.icon(
@@ -206,7 +207,7 @@ class _CustomerAccountScreenState extends State<CustomerAccountScreen> {
                 _open(context, receipt);
               },
               icon: const Icon(Icons.send_rounded, size: 18),
-              label: const Text('إيصال واتساب'),
+              label: Text(tr('إيصال واتساب')),
             ),
         ],
       ),
@@ -239,24 +240,25 @@ class _CustomerAccountScreenState extends State<CustomerAccountScreen> {
     final docs = (a['open_documents'] as List).cast<Map<String, dynamic>>();
     final moves = (a['movements'] as List).cast<Map<String, dynamic>>();
     final muted = TextStyle(color: c.onSurfaceVariant, fontSize: 12);
+    final overdueText = overdue > 0 ? trf('متأخر :v', {'v': money(overdue)}) : null;
     return ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: [
       Card(
         color: balance > 0 ? c.primary : null,
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(supplier ? (balance > 0 ? 'مستحق للمورد' : balance < 0 ? 'رصيد لنا عند المورد' : 'الحساب مسدد') : (balance > 0 ? 'مستحق على العميل' : balance < 0 ? 'رصيد للعميل' : 'الحساب مسدد'),
+            Text(supplier ? (balance > 0 ? tr('مستحق للمورد') : balance < 0 ? tr('رصيد لنا عند المورد') : tr('الحساب مسدد')) : (balance > 0 ? tr('مستحق على العميل') : balance < 0 ? tr('رصيد للعميل') : tr('الحساب مسدد')),
                 style: TextStyle(color: balance > 0 ? c.onPrimary.withValues(alpha: .8) : c.onSurfaceVariant)),
             const SizedBox(height: 4),
             Text(money(balance.abs()), style: TextStyle(color: balance > 0 ? c.onPrimary : c.onSurface, fontSize: 26, fontWeight: FontWeight.w800)),
             const SizedBox(height: 8),
             Wrap(spacing: 16, runSpacing: 4, children: [
               for (final t in [
-                if (overdue > 0) 'متأخر ${money(overdue)}',
-                'السداد: ${a['payment_terms_days'] != null ? '${a['payment_terms_days']} يوم' : 'فوري'}',
-                if (a['credit_limit'] != null) 'المتاح من الائتمان ${money(_d(a['available_credit']))}',
+                ?overdueText,
+                trf('السداد: :v', {'v': a['payment_terms_days'] != null ? trf(':n يوم', {'n': '${a['payment_terms_days']}'}) : tr('فوري')}),
+                if (a['credit_limit'] != null) trf('المتاح من الائتمان :v', {'v': money(_d(a['available_credit']))}),
               ])
-                Text(t, style: TextStyle(fontSize: 13, color: balance > 0 ? c.onPrimary : c.onSurfaceVariant, fontWeight: t.startsWith('متأخر') ? FontWeight.w700 : null)),
+                Text(t, style: TextStyle(fontSize: 13, color: balance > 0 ? c.onPrimary : c.onSurfaceVariant, fontWeight: t == overdueText ? FontWeight.w700 : null)),
             ]),
           ]),
         ),
@@ -267,7 +269,7 @@ class _CustomerAccountScreenState extends State<CustomerAccountScreen> {
           onPressed: () => _collect(a),
           style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
           icon: const Icon(Icons.price_check_rounded),
-          label: const Text('تحصيل دفعة'),
+          label: Text(tr('تحصيل دفعة')),
         ),
       ],
       const SizedBox(height: 8),
@@ -276,7 +278,7 @@ class _CustomerAccountScreenState extends State<CustomerAccountScreen> {
           child: (a['collect'] != null ? OutlinedButton.icon : FilledButton.icon)(
             onPressed: _sharing ? null : () => _share(whatsapp: a['phone'] != null),
             icon: const Icon(Icons.ios_share_rounded, size: 18),
-            label: Text(a['phone'] != null ? 'إرسال الكشف' : 'نسخ رابط الكشف'),
+            label: Text(a['phone'] != null ? tr('إرسال الكشف') : tr('نسخ رابط الكشف')),
           ),
         ),
         if (a['reminder_url'] != null) ...[
@@ -285,7 +287,7 @@ class _CustomerAccountScreenState extends State<CustomerAccountScreen> {
             child: OutlinedButton.icon(
               onPressed: () => _open(context, a['reminder_url']),
               icon: const Icon(Icons.notifications_active_outlined, size: 18),
-              label: const Text('تذكير بالسداد'),
+              label: Text(tr('تذكير بالسداد')),
             ),
           ),
         ],
@@ -293,11 +295,11 @@ class _CustomerAccountScreenState extends State<CustomerAccountScreen> {
       if (a['statement_url'] != null)
         Align(
           alignment: AlignmentDirectional.centerStart,
-          child: TextButton.icon(onPressed: () => _open(context, a['statement_url']), icon: const Icon(Icons.open_in_new_rounded, size: 16), label: const Text('فتح الكشف')),
+          child: TextButton.icon(onPressed: () => _open(context, a['statement_url']), icon: const Icon(Icons.open_in_new_rounded, size: 16), label: Text(tr('فتح الكشف'))),
         ),
       if (balance > 0 && a['side'] != null) ...[
         const SizedBox(height: 12),
-        const Text('أعمار الرصيد', style: TextStyle(fontWeight: FontWeight.w700)),
+        Text(tr('أعمار الرصيد'), style: const TextStyle(fontWeight: FontWeight.w700)),
         const SizedBox(height: 8),
         GridView.count(
           crossAxisCount: 3,
@@ -325,18 +327,18 @@ class _CustomerAccountScreenState extends State<CustomerAccountScreen> {
       ],
       if (docs.isNotEmpty) ...[
         const SizedBox(height: 16),
-        Text('${supplier ? 'فواتير المشتريات المفتوحة' : 'الفواتير المفتوحة'} (${docs.length})', style: const TextStyle(fontWeight: FontWeight.w700)),
+        Text('${supplier ? tr('فواتير المشتريات المفتوحة') : tr('الفواتير المفتوحة')} (${docs.length})', style: const TextStyle(fontWeight: FontWeight.w700)),
         Card(
           child: Column(children: [
             for (final d in docs)
               ListTile(
                 dense: true,
                 title: Text('\u2066${d['number']}\u2069', style: const TextStyle(fontWeight: FontWeight.w600)),
-                subtitle: Text('تستحق \u2066${d['due']}\u2069'),
+                subtitle: Text(trf('تستحق \u2066:d\u2069', {'d': '${d['due']}'})),
                 trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
                   Text(money(_d(d['open'])), style: const TextStyle(fontWeight: FontWeight.w700)),
                   Text(
-                    d['days'] > 0 ? 'متأخر ${d['days']} يوم' : d['days'] == 0 ? 'يستحق اليوم' : 'باقي ${-d['days']} يوم',
+                    d['days'] > 0 ? trf('متأخر :n يوم', {'n': d['days']}) : d['days'] == 0 ? tr('يستحق اليوم') : trf('باقي :n يوم', {'n': -d['days']}),
                     style: TextStyle(fontSize: 12, color: d['days'] > 0 ? c.error : c.onSurfaceVariant, fontWeight: d['days'] > 0 ? FontWeight.w700 : null),
                   ),
                 ]),
@@ -345,9 +347,9 @@ class _CustomerAccountScreenState extends State<CustomerAccountScreen> {
         ),
       ],
       const SizedBox(height: 16),
-      const Text('آخر الحركات', style: TextStyle(fontWeight: FontWeight.w700)),
+      Text(tr('آخر الحركات'), style: const TextStyle(fontWeight: FontWeight.w700)),
       if (moves.isEmpty)
-        const EmptyState(icon: Icons.receipt_long_outlined, title: 'لا توجد حركات')
+        EmptyState(icon: Icons.receipt_long_outlined, title: tr('لا توجد حركات'))
       else
         Card(
           child: Column(children: [
@@ -359,11 +361,11 @@ class _CustomerAccountScreenState extends State<CustomerAccountScreen> {
                   dense: true,
                   onTap: m['url'] == null ? null : () => _open(context, m['url']),
                   // فاتورة مدفوع جزء منها: الأثر على الرصيد = الصافي، والمدفوع يظهر جنبها
-                  title: Text(inc > 0 && dec > 0 && dec < inc ? '${m['description']} · دُفع ${money(dec)}' : '${m['description']}'),
+                  title: Text(inc > 0 && dec > 0 && dec < inc ? '${m['description']} · ${trf('دُفع :v', {'v': money(dec)})}' : '${m['description']}'),
                   subtitle: Text([_date(m['date']), if (m['document'] != null) '\u2066${m['document']}\u2069'].join(' · ')),
                   trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
-                    Text(inc > 0 && inc == dec ? 'مسددة' : inc >= dec ? '+${money(inc - dec)}' : '−${money(dec - inc)}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                    Text('الرصيد ${money(supplier ? -_d(m['balance']) : _d(m['balance']))}', style: muted),
+                    Text(inc > 0 && inc == dec ? tr('مسددة') : inc >= dec ? '+${money(inc - dec)}' : '−${money(dec - inc)}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                    Text(trf('الرصيد :v', {'v': money(supplier ? -_d(m['balance']) : _d(m['balance']))}), style: muted),
                   ]),
                 );
               })(),
@@ -387,7 +389,7 @@ const _saudiBanks = ['البنك الأهلي السعودي', 'مصرف الر�
 
 String _ymd(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
-String _label(Map<String, dynamic> x) => '${x['label']}${x['required'] == true ? ' *' : ' (اختياري)'}';
+String _label(Map<String, dynamic> x) => '${x['label']}${x['required'] == true ? ' *' : ' (${tr('اختياري')})'}';
 
 class _CollectSheetState extends State<_CollectSheet> {
   String _method = 'cash';
@@ -493,13 +495,13 @@ class _CollectSheetState extends State<_CollectSheet> {
 
   Future<void> _submit() async {
     final amount = double.tryParse(_amount.text.trim().replaceAll(',', ''));
-    if (amount == null || amount <= 0) return setState(() => _error = 'اكتب المبلغ المستلم.');
-    if (_method == 'cheque' && (_chqNo.text.trim().isEmpty || _chqBank.text.trim().isEmpty)) return setState(() => _error = 'اكتب رقم الشيك والبنك.');
+    if (amount == null || amount <= 0) return setState(() => _error = tr('اكتب المبلغ المستلم.'));
+    if (_method == 'cheque' && (_chqNo.text.trim().isEmpty || _chqBank.text.trim().isEmpty)) return setState(() => _error = tr('اكتب رقم الشيك والبنك.'));
     for (final f in _list('fields')) {
-      if (f['required'] == true && _ctl(f['key'] as String).text.trim().isEmpty) return setState(() => _error = 'اكتب ${f['label']}.');
+      if (f['required'] == true && _ctl(f['key'] as String).text.trim().isEmpty) return setState(() => _error = trf('اكتب :f.', {'f': '${f['label']}'}));
     }
     for (final a in _list('attachments')) {
-      if (a['required'] == true && !_files.containsKey(a['key'])) return setState(() => _error = 'أرفق ${a['label']}.');
+      if (a['required'] == true && !_files.containsKey(a['key'])) return setState(() => _error = trf('أرفق :f.', {'f': '${a['label']}'}));
     }
     final values = {for (final f in _list('fields')) f['key'] as String: _ctl(f['key'] as String).text.trim()}..removeWhere((k, v) => v.isEmpty);
     final reference = values.remove('reference');
@@ -532,23 +534,23 @@ class _CollectSheetState extends State<_CollectSheet> {
       padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),
       child: SingleChildScrollView(
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          const Text('تحصيل دفعة', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-          Text('${a['name']} · عليه ${money(_d(a['balance']))}', style: TextStyle(color: c.onSurfaceVariant)),
+          Text(tr('تحصيل دفعة'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+          Text('${a['name']} · ${trf('عليه :v', {'v': money(_d(a['balance']))})}', style: TextStyle(color: c.onSurfaceVariant)),
           const SizedBox(height: 16),
           TextField(
             controller: _amount,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             textAlign: TextAlign.center,
             style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800),
-            decoration: const InputDecoration(labelText: 'المبلغ المستلم', suffixText: 'ر.س'),
+            decoration: InputDecoration(labelText: tr('المبلغ المستلم'), suffixText: tr('ر.س')),
           ),
           const SizedBox(height: 12),
           SegmentedButton<String>(
             segments: [
-              const ButtonSegment(value: 'cash', icon: Icon(Icons.payments_outlined), label: Text('نقد')),
-              ButtonSegment(value: 'card', icon: const Icon(Icons.credit_card_rounded), label: const Text('شبكة'), enabled: _terminals.isNotEmpty),
-              ButtonSegment(value: 'transfer', icon: const Icon(Icons.account_balance_outlined), label: const Text('تحويل'), enabled: _banks.isNotEmpty),
-              const ButtonSegment(value: 'cheque', icon: Icon(Icons.receipt_long_outlined), label: Text('شيك')),
+              ButtonSegment(value: 'cash', icon: const Icon(Icons.payments_outlined), label: Text(tr('نقد'))),
+              ButtonSegment(value: 'card', icon: const Icon(Icons.credit_card_rounded), label: Text(tr('شبكة')), enabled: _terminals.isNotEmpty),
+              ButtonSegment(value: 'transfer', icon: const Icon(Icons.account_balance_outlined), label: Text(tr('تحويل')), enabled: _banks.isNotEmpty),
+              ButtonSegment(value: 'cheque', icon: const Icon(Icons.receipt_long_outlined), label: Text(tr('شيك'))),
             ],
             showSelectedIcon: false,
             selected: {_method},
@@ -558,31 +560,31 @@ class _CollectSheetState extends State<_CollectSheet> {
           if (_method == 'cash')
             Text(
               _available == null
-                  ? 'المبلغ يُسجّل في عهدتك لين تسلّمه للكاشير.'
+                  ? tr('المبلغ يُسجّل في عهدتك لين تسلّمه للكاشير.')
                   : _available! > 0
-                      ? 'يُسجّل في عهدتك · المتاح ${money(_available!)} من حد ${money(_d(_custody!['limit']))}'
-                      : 'عهدتك وصلت الحد (${money(_d(_custody!['limit']))}) — سلّم النقد للكاشير أو حصّل بالشبكة/التحويل.',
+                      ? trf('يُسجّل في عهدتك · المتاح :v من حد :l', {'v': money(_available!), 'l': money(_d(_custody!['limit']))})
+                      : trf('عهدتك وصلت الحد (:l) — سلّم النقد للكاشير أو حصّل بالشبكة/التحويل.', {'l': money(_d(_custody!['limit']))}),
               textAlign: TextAlign.center,
               style: TextStyle(color: _available == 0 ? c.error : c.onSurfaceVariant, fontWeight: _available == 0 ? FontWeight.w600 : null),
             ),
           if (_method == 'card')
             DropdownButtonFormField<int>(
               initialValue: _terminal,
-              decoration: const InputDecoration(labelText: 'جهاز الشبكة'),
+              decoration: InputDecoration(labelText: tr('جهاز الشبكة')),
               items: [for (final t in _terminals) DropdownMenuItem(value: t['id'] as int, child: Text('${t['name']} · ${t['terminal_id']}'))],
               onChanged: (v) => setState(() => _terminal = v),
             ),
           if (_method == 'transfer') ...[
             DropdownButtonFormField<int>(
               initialValue: _bank,
-              decoration: const InputDecoration(labelText: 'الحساب المحوَّل إليه'),
+              decoration: InputDecoration(labelText: tr('الحساب المحوَّل إليه')),
               items: [for (final b in _banks) DropdownMenuItem(value: b['id'] as int, child: Text('${b['name']}'))],
               onChanged: (v) => setState(() => _bank = v),
             ),
           ],
           if (_method == 'cheque') ...[
             Row(children: [
-              Expanded(child: TextField(controller: _chqNo, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'رقم الشيك'))),
+              Expanded(child: TextField(controller: _chqNo, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: tr('رقم الشيك')))),
               const SizedBox(width: 12),
               Expanded(
                 child: InkWell(
@@ -590,7 +592,7 @@ class _CollectSheetState extends State<_CollectSheet> {
                     final d = await showDatePicker(context: context, initialDate: _due, firstDate: DateTime.now().subtract(const Duration(days: 180)), lastDate: DateTime.now().add(const Duration(days: 730)));
                     if (d != null) setState(() => _due = d);
                   },
-                  child: InputDecorator(decoration: const InputDecoration(labelText: 'الاستحقاق'), child: Text(_ymd(_due))),
+                  child: InputDecorator(decoration: InputDecoration(labelText: tr('الاستحقاق')), child: Text(_ymd(_due))),
                 ),
               ),
             ]),
@@ -599,10 +601,10 @@ class _CollectSheetState extends State<_CollectSheet> {
               optionsBuilder: (v) => _saudiBanks.where((b) => v.text.isEmpty || b.contains(v.text)),
               onSelected: (b) => _chqBank.text = b,
               fieldViewBuilder: (context, ctrl, focus, onSubmit) =>
-                  TextField(controller: ctrl, focusNode: focus, onChanged: (v) => _chqBank.text = v, decoration: const InputDecoration(labelText: 'البنك المسحوب عليه')),
+                  TextField(controller: ctrl, focusNode: focus, onChanged: (v) => _chqBank.text = v, decoration: InputDecoration(labelText: tr('البنك المسحوب عليه'))),
             ),
             const SizedBox(height: 8),
-            Text('الشيك يدخل «تحت التحصيل» ويتابعه المكتب لين يتحصّل في البنك — سلّم الورقة للكاشير.', textAlign: TextAlign.center, style: TextStyle(color: c.onSurfaceVariant, fontSize: 12)),
+            Text(tr('الشيك يدخل «تحت التحصيل» ويتابعه المكتب لين يتحصّل في البنك — سلّم الورقة للكاشير.'), textAlign: TextAlign.center, style: TextStyle(color: c.onSurfaceVariant, fontSize: 12)),
           ],
           for (final f in _list('fields'))
             Padding(
@@ -637,8 +639,8 @@ class _CollectSheetState extends State<_CollectSheet> {
               margin: EdgeInsets.zero,
               clipBehavior: Clip.antiAlias,
               child: ExpansionTile(
-                title: Text(_picked.isEmpty ? 'تسديد فواتير محددة' : 'تسديد ${_picked.length} فاتورة', style: const TextStyle(fontWeight: FontWeight.w600)),
-                subtitle: Text(_picked.isEmpty ? 'وإلا يتوزع المبلغ على الأقدم' : 'الباقي من المبلغ على الأقدم', style: TextStyle(fontSize: 12, color: c.onSurfaceVariant)),
+                title: Text(_picked.isEmpty ? tr('تسديد فواتير محددة') : trf('تسديد :n فاتورة', {'n': _picked.length}), style: const TextStyle(fontWeight: FontWeight.w600)),
+                subtitle: Text(_picked.isEmpty ? tr('وإلا يتوزع المبلغ على الأقدم') : tr('الباقي من المبلغ على الأقدم'), style: TextStyle(fontSize: 12, color: c.onSurfaceVariant)),
                 children: [
                   for (final d in _docs)
                     CheckboxListTile(
@@ -646,7 +648,7 @@ class _CollectSheetState extends State<_CollectSheet> {
                       value: _picked.contains(d['id']),
                       onChanged: (v) => _toggle(d, v ?? false),
                       title: Text('\u2066${d['number']}\u2069'),
-                      subtitle: Text(_d(d['days']) > 0 ? 'متأخرة ${d['days']} يوم' : 'تستحق \u2066${d['due']}\u2069',
+                      subtitle: Text(_d(d['days']) > 0 ? trf('متأخرة :n يوم', {'n': '${d['days']}'}) : trf('تستحق \u2066:d\u2069', {'d': '${d['due']}'}),
                           style: TextStyle(color: _d(d['days']) > 0 ? c.error : c.onSurfaceVariant, fontWeight: _d(d['days']) > 0 ? FontWeight.w600 : null)),
                       secondary: Text(money(_d(d['open'])), style: const TextStyle(fontWeight: FontWeight.w700)),
                     ),
@@ -655,13 +657,13 @@ class _CollectSheetState extends State<_CollectSheet> {
             ),
           ],
           const SizedBox(height: 12),
-          TextField(controller: _note, decoration: const InputDecoration(labelText: 'ملاحظة (اختياري)')),
+          TextField(controller: _note, decoration: InputDecoration(labelText: tr('ملاحظة (اختياري)'))),
           if (_error != null) ...[const SizedBox(height: 12), ErrorBox(_error!)],
           const SizedBox(height: 16),
           FilledButton(
             onPressed: _busy ? null : _submit,
             style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-            child: _busy ? const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2.5)) : const Text('تأكيد الاستلام'),
+            child: _busy ? const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2.5)) : Text(tr('تأكيد الاستلام')),
           ),
         ]),
       ),

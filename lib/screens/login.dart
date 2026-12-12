@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../api.dart';
 import '../state.dart';
 import '../widgets.dart';
+import '../l10n.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -111,7 +112,7 @@ class _LoginScreenState extends State<LoginScreen> {
       if (t.debugCode != null) ...[
         const SizedBox(height: 8),
         Text(
-          'بيئة التجربة — الرمز: ${t.debugCode}',
+          trf('بيئة التجربة — الرمز: :code', {'code': '${t.debugCode}'}),
           textAlign: TextAlign.center,
           style: const TextStyle(fontWeight: FontWeight.w600),
         ),
@@ -126,17 +127,17 @@ class _LoginScreenState extends State<LoginScreen> {
         autofillHints: const [AutofillHints.oneTimeCode],
         style: const TextStyle(fontSize: 22, letterSpacing: 6),
         onFieldSubmitted: (_) => _submit(),
-        decoration: const InputDecoration(labelText: 'رمز التحقق', helperText: 'أو اكتب أحد رموز الاسترداد.'),
-        validator: (v) => (v ?? '').trim().length < 6 ? 'اكتب الرمز' : null,
+        decoration: InputDecoration(labelText: tr('رمز التحقق'), helperText: tr('أو اكتب أحد رموز الاسترداد.')),
+        validator: (v) => (v ?? '').trim().length < 6 ? tr('اكتب الرمز') : null,
       ),
       if (_error != null) ...[const SizedBox(height: 14), ErrorBox(_error!)],
       const SizedBox(height: 20),
       FilledButton(
         onPressed: _busy ? null : _submit,
-        child: _busy ? const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2.4)) : const Text('تحقق ودخول'),
+        child: _busy ? const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2.4)) : Text(tr('تحقق ودخول')),
       ),
       if (t.method != 'totp' && t.canResend)
-        TextButton(onPressed: _busy || _wait > 0 ? null : () => _resend(), child: Text(_wait > 0 ? 'إعادة الإرسال ($_wait)' : 'إعادة الإرسال')),
+        TextButton(onPressed: _busy || _wait > 0 ? null : () => _resend(), child: Text(_wait > 0 ? trf('إعادة الإرسال (:n)', {'n': _wait}) : tr('إعادة الإرسال'))),
       if (t.methods.length > 1)
         Wrap(
           alignment: WrapAlignment.center,
@@ -144,10 +145,10 @@ class _LoginScreenState extends State<LoginScreen> {
           runSpacing: 8,
           children: [
             for (final m in t.methods)
-              if (m != t.method) ActionChip(label: Text(_methodLabels[m] ?? m), onPressed: _busy ? null : () => _resend(m)),
+              if (m != t.method) ActionChip(label: Text(tr(_methodLabels[m] ?? m)), onPressed: _busy ? null : () => _resend(m)),
           ],
         ),
-      TextButton(onPressed: _busy ? null : () => setState(_back), child: const Text('العودة إلى الدخول')),
+      TextButton(onPressed: _busy ? null : () => setState(_back), child: Text(tr('العودة إلى الدخول'))),
     ];
   }
 
@@ -180,7 +181,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     const SizedBox(height: 10),
                     Text(
-                      'البيع والطلبات واستلام السيارات والأجهزة من جهاز واحد.',
+                      tr('البيع والطلبات واستلام السيارات والأجهزة من جهاز واحد.'),
                       textAlign: TextAlign.center,
                       style: TextStyle(color: c.onSurfaceVariant, height: 1.6),
                     ),
@@ -194,14 +195,14 @@ class _LoginScreenState extends State<LoginScreen> {
                         textDirection: TextDirection.ltr,
                         autofillHints: const [AutofillHints.username],
                         onFieldSubmitted: (_) => _byEmail ? null : _submit(),
-                        decoration: const InputDecoration(
-                          labelText: 'رقم الجوال أو البريد الإلكتروني',
-                          helperText: 'بالجوال يصلك رمز دخول، وبالبريد تكتب كلمة المرور.',
+                        decoration: InputDecoration(
+                          labelText: tr('رقم الجوال أو البريد الإلكتروني'),
+                          helperText: tr('بالجوال يصلك رمز دخول، وبالبريد تكتب كلمة المرور.'),
                           prefixIcon: Icon(Icons.person_outline_rounded),
                         ),
                         validator: (v) {
                           final t = (v ?? '').trim();
-                          return t.contains('@') || RegExp(r'^\+?[0-9٠-٩ ]{9,15}$').hasMatch(t) ? null : 'اكتب بريدًا صحيحًا أو رقم جوال';
+                          return t.contains('@') || RegExp(r'^\+?[0-9٠-٩ ]{9,15}$').hasMatch(t) ? null : tr('اكتب بريدًا صحيحًا أو رقم جوال');
                         },
                       ),
                       if (_byEmail) ...[
@@ -213,22 +214,22 @@ class _LoginScreenState extends State<LoginScreen> {
                           autofillHints: const [AutofillHints.password],
                           onFieldSubmitted: (_) => _submit(),
                           decoration: InputDecoration(
-                            labelText: 'كلمة المرور',
+                            labelText: tr('كلمة المرور'),
                             prefixIcon: const Icon(Icons.lock_outline_rounded),
                             suffixIcon: IconButton(
-                              tooltip: _hide ? 'إظهار' : 'إخفاء',
+                              tooltip: _hide ? tr('إظهار') : tr('إخفاء'),
                               icon: Icon(_hide ? Icons.visibility_outlined : Icons.visibility_off_outlined),
                               onPressed: () => setState(() => _hide = !_hide),
                             ),
                           ),
-                          validator: (v) => (v ?? '').isEmpty ? 'اكتب كلمة المرور' : null,
+                          validator: (v) => (v ?? '').isEmpty ? tr('اكتب كلمة المرور') : null,
                         ),
                       ],
                       if (_error != null) ...[const SizedBox(height: 14), ErrorBox(_error!)],
                       const SizedBox(height: 20),
                       FilledButton(
                         onPressed: _busy ? null : _submit,
-                        child: _busy ? const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2.4)) : Text(_byEmail ? 'دخول' : 'إرسال رمز الدخول'),
+                        child: _busy ? const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2.4)) : Text(_byEmail ? tr('دخول') : tr('إرسال رمز الدخول')),
                       ),
                     ],
                   ],

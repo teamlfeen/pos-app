@@ -6,6 +6,7 @@ import '../models.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import '../l10n.dart';
 
 /// أول شاشة بعد الدخول: الطلب يروح لصندوق محدد (فرعه = الأسعار، ومعرضه = الرصيد)
 class RegistersScreen extends StatelessWidget {
@@ -16,10 +17,10 @@ class RegistersScreen extends StatelessWidget {
     final app = context.watch<AppState>();
     return Scaffold(
       appBar: AppBar(
-        title: const Text('اختر الصندوق'),
+        title: Text(tr('اختر الصندوق')),
         // المالك والمدير جاءا من لوحة التاجر: رجوع إليها (TAS-3384)
         leading: app.hasDashboard ? BackButton(onPressed: () => app.setSellMode(false)) : null,
-        actions: [IconButton(tooltip: 'تسجيل الخروج', onPressed: app.logout, icon: const Icon(Icons.logout_rounded))],
+        actions: [IconButton(tooltip: tr('تسجيل الخروج'), onPressed: app.logout, icon: const Icon(Icons.logout_rounded))],
       ),
       body: RegisterList(onPick: app.selectRegister),
     );
@@ -40,7 +41,7 @@ Future<void> pickRegister(BuildContext context) async {
         scroll: scroll,
         header: true,
         onPick: (r) {
-          if (app.cart.isNotEmpty && app.register?.id != r.id) toast(context, 'تغيّر الصندوق، فتم تفريغ السلة.');
+          if (app.cart.isNotEmpty && app.register?.id != r.id) toast(context, tr('تغيّر الصندوق، فتم تفريغ السلة.'));
           app.selectRegister(r);
           Navigator.pop(ctx);
         },
@@ -89,9 +90,9 @@ class _RegisterListState extends State<RegisterList> {
     if (app.registers.isEmpty) {
       return EmptyState(
         icon: Icons.point_of_sale_rounded,
-        title: _error ?? 'لا يوجد صندوق متاح لك',
-        subtitle: 'اطلب من المدير ربطك بفرع فيه صندوق نشط.',
-        action: OutlinedButton.icon(onPressed: _loading ? null : _reload, icon: const Icon(Icons.refresh_rounded), label: const Text('تحديث')),
+        title: _error ?? tr('لا يوجد صندوق متاح لك'),
+        subtitle: tr('اطلب من المدير ربطك بفرع فيه صندوق نشط.'),
+        action: OutlinedButton.icon(onPressed: _loading ? null : _reload, icon: const Icon(Icons.refresh_rounded), label: Text(tr('تحديث'))),
       );
     }
 
@@ -102,8 +103,8 @@ class _RegisterListState extends State<RegisterList> {
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
         children: [
           if (widget.header)
-            const Padding(padding: EdgeInsets.only(bottom: 8), child: Text('تغيير الصندوق', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700))),
-          Text('${app.user?.establishment ?? ''} — الأسعار والرصيد حسب فرع الصندوق ومعرضه.', style: TextStyle(color: c.onSurfaceVariant, height: 1.6)),
+            Padding(padding: EdgeInsets.only(bottom: 8), child: Text(tr('تغيير الصندوق'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700))),
+          Text('${app.user?.establishment ?? ''} — ${tr('الأسعار والرصيد حسب فرع الصندوق ومعرضه.')}', style: TextStyle(color: c.onSurfaceVariant, height: 1.6)),
           for (final entry in byBranch.entries) ...[
             Padding(
               padding: const EdgeInsets.only(top: 18, bottom: 8),
@@ -176,7 +177,7 @@ class _OpenBadge extends StatelessWidget {
         borderRadius: BorderRadius.circular(999),
         border: Border.all(color: open ? c.primary : c.outline),
       ),
-      child: Text(open ? 'مفتوح' : 'مغلق', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: open ? c.onPrimary : c.onSurfaceVariant)),
+      child: Text(open ? tr('مفتوح') : tr('مغلق'), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: open ? c.onPrimary : c.onSurfaceVariant)),
     );
   }
 }

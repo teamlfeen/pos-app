@@ -7,6 +7,7 @@ import '../printing.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import '../l10n.dart';
 import 'pay_link.dart';
 
 /// الدفع وإصدار الفاتورة من الجهاز (TAS-3284): الإجمالي من الخادم، ثم نقد أو شبكة أو آجل أو رابط دفع (TAS-3306)، ثم الطباعة على طابعة الجهاز
@@ -106,11 +107,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     final app = context.read<AppState>();
     final total = _total!;
     if (_method == 'cash' && _paid + 0.009 < total) {
-      toast(context, 'المبلغ المستلم أقل من الإجمالي.');
+      toast(context, tr('المبلغ المستلم أقل من الإجمالي.'));
       return;
     }
     if (_method == 'card' && _terminal == null) {
-      toast(context, 'اختر جهاز الشبكة.');
+      toast(context, tr('اختر جهاز الشبكة.'));
       return;
     }
     if (_method == 'link') return _sendLink(app, total);
@@ -136,12 +137,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   /// يحفظ الطلب على رابط دفع (لا فاتورة قبل الدفع) ثم ينتقل إلى شاشة الانتظار
   Future<void> _sendLink(AppState app, double total) async {
     if (_linkMethods.isEmpty) {
-      toast(context, 'اختر طريقة دفع واحدة على الأقل.');
+      toast(context, tr('اختر طريقة دفع واحدة على الأقل.'));
       return;
     }
     final phone = _phone.text.trim();
     if (phone.isEmpty) {
-      toast(context, 'اكتب جوال العميل الذي يصله الرابط.');
+      toast(context, tr('اكتب جوال العميل الذي يصله الرابط.'));
       return;
     }
     setState(() => _sending = true);
@@ -165,12 +166,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     final total = _total;
     final credit = app.customer != null; // الآجل لعميل فقط، وحد الائتمان يتحقق منه الخادم
     return Scaffold(
-      appBar: AppBar(title: const Text('الدفع')),
+      appBar: AppBar(title: Text(tr('الدفع'))),
       body: _error != null
           ? ListView(padding: const EdgeInsets.all(16), children: [
               ErrorBox(_error!),
               const SizedBox(height: 12),
-              OutlinedButton.icon(onPressed: _load, icon: const Icon(Icons.refresh_rounded), label: const Text('إعادة المحاولة')),
+              OutlinedButton.icon(onPressed: _load, icon: const Icon(Icons.refresh_rounded), label: Text(tr('إعادة المحاولة'))),
             ])
           : total == null
               ? const Center(child: CircularProgressIndicator())
@@ -179,21 +180,21 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                     child: Padding(
                       padding: const EdgeInsets.all(16),
                       child: Column(children: [
-                        Text('الإجمالي', style: TextStyle(color: c.onSurfaceVariant)),
+                        Text(tr('الإجمالي'), style: TextStyle(color: c.onSurfaceVariant)),
                         const SizedBox(height: 4),
                         Text(money(total), style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800)),
                         const SizedBox(height: 4),
-                        Text('${app.cartCount} صنف${app.customer != null ? ' · ${app.customer!.name}' : ''}', style: TextStyle(color: c.onSurfaceVariant)),
+                        Text(trf(':n صنف', {'n': app.cartCount}) + (app.customer != null ? ' · ${app.customer!.name}' : ''), style: TextStyle(color: c.onSurfaceVariant)),
                       ]),
                     ),
                   ),
                   const SizedBox(height: 16),
                   SegmentedButton<String>(
                     segments: [
-                      const ButtonSegment(value: 'cash', icon: Icon(Icons.payments_outlined), label: Text('نقد')),
-                      if (_terminals.isNotEmpty) const ButtonSegment(value: 'card', icon: Icon(Icons.credit_card_rounded), label: Text('شبكة')),
-                      if (credit) const ButtonSegment(value: 'credit', icon: Icon(Icons.schedule_rounded), label: Text('آجل')),
-                      if (_link != null) const ButtonSegment(value: 'link', icon: Icon(Icons.link_rounded), label: Text('رابط')),
+                      ButtonSegment(value: 'cash', icon: const Icon(Icons.payments_outlined), label: Text(tr('نقد'))),
+                      if (_terminals.isNotEmpty) ButtonSegment(value: 'card', icon: const Icon(Icons.credit_card_rounded), label: Text(tr('شبكة'))),
+                      if (credit) ButtonSegment(value: 'credit', icon: const Icon(Icons.schedule_rounded), label: Text(tr('آجل'))),
+                      if (_link != null) ButtonSegment(value: 'link', icon: const Icon(Icons.link_rounded), label: Text(tr('رابط'))),
                     ],
                     selected: {_method},
                     onSelectionChanged: (v) => setState(() => _method = v.first),
@@ -206,20 +207,20 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
                       inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))],
                       onChanged: (_) => setState(() {}),
-                      decoration: InputDecoration(labelText: 'المبلغ المستلم', hintText: total.toStringAsFixed(2), prefixIcon: const Icon(Icons.payments_outlined)),
+                      decoration: InputDecoration(labelText: tr('المبلغ المستلم'), hintText: total.toStringAsFixed(2), prefixIcon: const Icon(Icons.payments_outlined)),
                     ),
                     const SizedBox(height: 10),
                     Wrap(spacing: 8, runSpacing: 8, children: [
                       for (final v in _quick(total))
-                        ActionChip(label: Text(v == total ? 'المبلغ نفسه' : money(v)), onPressed: () => setState(() => _received.text = v.toStringAsFixed(2))),
+                        ActionChip(label: Text(v == total ? tr('المبلغ نفسه') : money(v)), onPressed: () => setState(() => _received.text = v.toStringAsFixed(2))),
                     ]),
                     const SizedBox(height: 12),
-                    InfoRow('الباقي للعميل', money(_change), bold: true),
+                    InfoRow(tr('الباقي للعميل'), money(_change), bold: true),
                   ] else if (_method == 'link') ...[
                     ..._linkForm(c),
                   ] else ...[
                     if (_method == 'card' && _terminals.length > 1) ...[
-                      Text('جهاز الشبكة', style: TextStyle(color: c.onSurfaceVariant)),
+                      Text(tr('جهاز الشبكة'), style: TextStyle(color: c.onSurfaceVariant)),
                       const SizedBox(height: 6),
                       Wrap(spacing: 8, runSpacing: 8, children: [
                         for (final t in _terminals)
@@ -230,7 +231,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                     TextField(
                       controller: _reference,
                       decoration: InputDecoration(
-                        labelText: _method == 'card' ? 'رقم العملية من جهاز الشبكة (اختياري)' : 'ملاحظة الآجل (اختياري)',
+                        labelText: _method == 'card' ? tr('رقم العملية من جهاز الشبكة (اختياري)') : tr('ملاحظة الآجل (اختياري)'),
                         prefixIcon: const Icon(Icons.tag_rounded),
                       ),
                     ),
@@ -242,7 +243,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           child: FilledButton.icon(
             onPressed: _sending || total == null ? null : _pay,
             icon: _sending ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2.2)) : Icon(_method == 'link' ? Icons.send_rounded : Icons.check_rounded),
-            label: Text('${_method == 'link' ? 'إرسال رابط الدفع' : 'إصدار الفاتورة'}${total == null ? '' : ' · ${money(total)}'}'),
+            label: Text('${_method == 'link' ? tr('إرسال رابط الدفع') : tr('إصدار الفاتورة')}${total == null ? '' : ' · ${money(total)}'}'),
           ),
         ),
       ),
@@ -264,11 +265,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             ),
         ]);
     return [
-      label('طرق الدفع في الرابط'),
+      label(tr('طرق الدفع في الرابط')),
       chips('methods'),
       if (_list('later').isNotEmpty) ...[
         const SizedBox(height: 12),
-        label('اشترِ الآن وادفع لاحقًا'),
+        label(tr('اشترِ الآن وادفع لاحقًا')),
         chips('later'),
       ],
       const SizedBox(height: 16),
@@ -276,20 +277,20 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         controller: _phone,
         keyboardType: TextInputType.phone,
         textDirection: TextDirection.ltr,
-        decoration: const InputDecoration(labelText: 'جوال العميل', hintText: '05xxxxxxxx', prefixIcon: Icon(Icons.phone_iphone_rounded)),
+        decoration: InputDecoration(labelText: tr('جوال العميل'), hintText: '05xxxxxxxx', prefixIcon: const Icon(Icons.phone_iphone_rounded)),
       ),
       const SizedBox(height: 12),
       if (_direct)
-        Text('يرسل المزود رسالة الدفع إلى جوال العميل مباشرة، ولا رابط من المتجر.', style: TextStyle(color: c.onSurfaceVariant, fontSize: 13))
+        Text(tr('يرسل المزود رسالة الدفع إلى جوال العميل مباشرة، ولا رابط من المتجر.'), style: TextStyle(color: c.onSurfaceVariant, fontSize: 13))
       else ...[
         DropdownButtonFormField<int>(
           initialValue: _minutes,
-          decoration: const InputDecoration(labelText: 'صلاحية الرابط', prefixIcon: Icon(Icons.timer_outlined)),
+          decoration: InputDecoration(labelText: tr('صلاحية الرابط'), prefixIcon: const Icon(Icons.timer_outlined)),
           items: [for (final o in _list('minutesOptions')) DropdownMenuItem(value: (o['m'] as num).toInt(), child: Text('${o['label']}'))],
           onChanged: (v) => setState(() => _minutes = v),
         ),
         const SizedBox(height: 12),
-        label('الإرسال'),
+        label(tr('الإرسال')),
         Wrap(spacing: 8, runSpacing: 8, children: [
           for (final v in _list('send'))
             ChoiceChip(
@@ -301,7 +302,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         ]),
       ],
       const SizedBox(height: 12),
-      Text('لا تصدر الفاتورة إلا بعد أن يدفع العميل.', style: TextStyle(color: c.onSurfaceVariant, fontSize: 12.5)),
+      Text(tr('لا تصدر الفاتورة إلا بعد أن يدفع العميل.'), style: TextStyle(color: c.onSurfaceVariant, fontSize: 12.5)),
     ];
   }
 
@@ -355,26 +356,26 @@ class _SaleDoneScreenState extends State<SaleDoneScreen> {
     final s = widget.sale;
     final change = (s['change_due'] as num?)?.toDouble() ?? 0;
     return Scaffold(
-      appBar: AppBar(title: const Text('تم إصدار الفاتورة'), automaticallyImplyLeading: false),
+      appBar: AppBar(title: Text(tr('تم إصدار الفاتورة')), automaticallyImplyLeading: false),
       body: ListView(padding: const EdgeInsets.all(24), children: [
         Icon(Icons.check_circle_rounded, size: 72, color: c.primary),
         const SizedBox(height: 12),
-        Text('فاتورة ${s['number']}', textAlign: TextAlign.center, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+        Text(trf('فاتورة :n', {'n': '${s['number']}'}), textAlign: TextAlign.center, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
         const SizedBox(height: 16),
-        InfoRow('الإجمالي', money((s['total'] as num).toDouble())),
-        if (change > 0) InfoRow('الباقي للعميل', money(change), bold: true),
+        InfoRow(tr('الإجمالي'), money((s['total'] as num).toDouble())),
+        if (change > 0) InfoRow(tr('الباقي للعميل'), money(change), bold: true),
         const SizedBox(height: 20),
         if (printer.ready)
           OutlinedButton.icon(
             onPressed: printer.busy ? null : _print,
             icon: printer.busy ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.print_rounded),
-            label: Text(printer.busy ? 'جارٍ الطباعة…' : _printed ? 'إعادة الطباعة (نسخة)' : 'طباعة الإيصال'),
+            label: Text(printer.busy ? tr('جارٍ الطباعة…') : _printed ? tr('إعادة الطباعة (نسخة)') : tr('طباعة الإيصال')),
           ),
       ]),
       bottomNavigationBar: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-          child: FilledButton.icon(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.add_shopping_cart_rounded), label: const Text('بيع جديد')),
+          child: FilledButton.icon(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.add_shopping_cart_rounded), label: Text(tr('بيع جديد'))),
         ),
       ),
     );
@@ -398,9 +399,9 @@ void _printError(BuildContext context, String msg) => showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
         icon: const Icon(Icons.print_disabled_rounded),
-        title: const Text('لم تكتمل الطباعة'),
+        title: Text(tr('لم تكتمل الطباعة')),
         content: Text(msg),
-        actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('حسنًا'))],
+        actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('حسنًا')))],
       ),
     );
 

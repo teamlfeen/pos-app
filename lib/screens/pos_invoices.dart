@@ -7,6 +7,7 @@ import '../state.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'checkout.dart';
+import '../l10n.dart';
 
 /// وردية الصندوق وفواتيرها (TAS-3284): فتح الوردية وإغلاقها مع طباعة تقرير الإغلاق، وإعادة طباعة أي فاتورة على طابعة الجهاز
 class PosInvoicesScreen extends StatefulWidget {
@@ -52,12 +53,12 @@ class _PosInvoicesScreenState extends State<PosInvoicesScreen> {
 
   Future<void> _open() async {
     final app = context.read<AppState>();
-    final cash = await _askAmount(context, 'فتح الوردية', 'العهدة النقدية في الدرج');
+    final cash = await _askAmount(context, tr('فتح الوردية'), tr('العهدة النقدية في الدرج'));
     if (cash == null || !mounted) return;
     try {
       await app.api.openSession(app.register!.id, cash);
       await app.loadRegisters();
-      if (mounted) toast(context, 'تم فتح الوردية.');
+      if (mounted) toast(context, tr('تم فتح الوردية.'));
       _load();
     } on ApiException catch (e) {
       if (mounted) toast(context, e.message);
@@ -67,14 +68,14 @@ class _PosInvoicesScreenState extends State<PosInvoicesScreen> {
   Future<void> _close(Map<String, dynamic> session) async {
     final app = context.read<AppState>();
     final expected = (session['summary']?['expected_cash'] as num?)?.toDouble() ?? 0;
-    final counted = await _askAmount(context, 'إغلاق الوردية', 'النقد المعدود في الدرج', hint: 'المتوقع ${money(expected)}');
+    final counted = await _askAmount(context, tr('إغلاق الوردية'), tr('النقد المعدود في الدرج'), hint: trf('المتوقع :amount', {'amount': money(expected)}));
     if (counted == null || !mounted) return;
     try {
       final r = await app.api.closeSession('${session['key']}', counted);
       await app.loadRegisters();
       if (!mounted) return;
       final d = (r['difference'] as num).toDouble();
-      toast(context, d.abs() < 0.01 ? 'أُغلقت الوردية بلا فروقات.' : d < 0 ? 'أُغلقت الوردية بعجز ${money(-d)}.' : 'أُغلقت الوردية بزيادة ${money(d)}.');
+      toast(context, d.abs() < 0.01 ? tr('أُغلقت الوردية بلا فروقات.') : d < 0 ? trf('أُغلقت الوردية بعجز :amount.', {'amount': money(-d)}) : trf('أُغلقت الوردية بزيادة :amount.', {'amount': money(d)}));
       if (app.printer.ready) {
         await printWithFeedback(context, () => app.printOnDevice('session', '${r['key']}', link: (r['print'] as Map).cast<String, dynamic>()));
       }
@@ -92,7 +93,7 @@ class _PosInvoicesScreenState extends State<PosInvoicesScreen> {
     final canOpen = _session?['can_open'] == true;
     final summary = session?['summary'] as Map<String, dynamic>?;
     return Scaffold(
-      appBar: AppBar(title: Text('الوردية والفواتير · ${app.register?.name ?? ''}')),
+      appBar: AppBar(title: Text(trf('الوردية والفواتير · :name', {'name': app.register?.name ?? ''}))),
       body: RefreshIndicator(
         onRefresh: _load,
         child: ListView(padding: const EdgeInsets.all(16), children: [
@@ -104,35 +105,35 @@ class _PosInvoicesScreenState extends State<PosInvoicesScreen> {
                   ? const Center(child: CircularProgressIndicator())
                   : session == null
                       ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                          const Text('الوردية مغلقة', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+                          Text(tr('الوردية مغلقة'), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
                           const SizedBox(height: 6),
-                          Text('افتح وردية لتبدأ البيع من هذا الجهاز.', style: TextStyle(color: c.onSurfaceVariant)),
+                          Text(tr('افتح وردية لتبدأ البيع من هذا الجهاز.'), style: TextStyle(color: c.onSurfaceVariant)),
                           if (canOpen) ...[
                             const SizedBox(height: 12),
-                            FilledButton.icon(onPressed: _open, icon: const Icon(Icons.lock_open_rounded), label: const Text('فتح الوردية')),
+                            FilledButton.icon(onPressed: _open, icon: const Icon(Icons.lock_open_rounded), label: Text(tr('فتح الوردية'))),
                           ],
                         ])
                       : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                          Text('وردية مفتوحة منذ ${session['opened_at']}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-                          if (session['opened_by'] != null) Text('فتحها ${session['opened_by']}', style: TextStyle(color: c.onSurfaceVariant)),
+                          Text(trf('وردية مفتوحة منذ :time', {'time': session['opened_at']}), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                          if (session['opened_by'] != null) Text(trf('فتحها :name', {'name': session['opened_by']}), style: TextStyle(color: c.onSurfaceVariant)),
                           const SizedBox(height: 10),
-                          InfoRow('المبيعات (${summary?['sales']?['count'] ?? 0})', money(((summary?['sales']?['total'] ?? 0) as num).toDouble())),
+                          InfoRow(trf('المبيعات (:n)', {'n': summary?['sales']?['count'] ?? 0}), money(((summary?['sales']?['total'] ?? 0) as num).toDouble())),
                           if (((summary?['returns']?['count'] ?? 0) as num) > 0)
-                            InfoRow('المرتجعات (${summary?['returns']?['count']})', money(((summary?['returns']?['total'] ?? 0) as num).toDouble())),
-                          InfoRow('النقد المتوقع في الدرج', money(((summary?['expected_cash'] ?? 0) as num).toDouble()), bold: true),
+                            InfoRow(trf('المرتجعات (:n)', {'n': '${summary?['returns']?['count']}'}), money(((summary?['returns']?['total'] ?? 0) as num).toDouble())),
+                          InfoRow(tr('النقد المتوقع في الدرج'), money(((summary?['expected_cash'] ?? 0) as num).toDouble()), bold: true),
                           if (canOpen) ...[
                             const SizedBox(height: 12),
-                            OutlinedButton.icon(onPressed: () => _close(session), icon: const Icon(Icons.lock_outline_rounded), label: const Text('إغلاق الوردية وطباعة التقرير')),
+                            OutlinedButton.icon(onPressed: () => _close(session), icon: const Icon(Icons.lock_outline_rounded), label: Text(tr('إغلاق الوردية وطباعة التقرير'))),
                           ],
                         ]),
             ),
           ),
           const SizedBox(height: 16),
           SegmentedButton<String>(
-            segments: const [
-              ButtonSegment(value: 'shift', label: Text('الوردية')),
-              ButtonSegment(value: 'today', label: Text('اليوم')),
-              ButtonSegment(value: 'register', label: Text('الصندوق')),
+            segments: [
+              ButtonSegment(value: 'shift', label: Text(tr('الوردية'))),
+              ButtonSegment(value: 'today', label: Text(tr('اليوم'))),
+              ButtonSegment(value: 'register', label: Text(tr('الصندوق'))),
             ],
             selected: {_scope},
             onSelectionChanged: (v) {
@@ -141,7 +142,7 @@ class _PosInvoicesScreenState extends State<PosInvoicesScreen> {
             },
           ),
           const SizedBox(height: 8),
-          if (!_loading && _items.isEmpty) const EmptyState(icon: Icons.receipt_long_outlined, title: 'لا فواتير', subtitle: 'الفواتير الصادرة من هذا الصندوق تظهر هنا.'),
+          if (!_loading && _items.isEmpty) EmptyState(icon: Icons.receipt_long_outlined, title: tr('لا فواتير'), subtitle: tr('الفواتير الصادرة من هذا الصندوق تظهر هنا.')),
           for (final i in _items) _InvoiceTile(i),
         ]),
       ),
@@ -163,13 +164,13 @@ class _InvoiceTile extends StatelessWidget {
     return ListTile(
       contentPadding: EdgeInsets.zero,
       leading: Icon(returned ? Icons.assignment_return_outlined : Icons.receipt_outlined),
-      title: Text('${i['number']}${returned ? ' · مرتجع' : ''}', textDirection: TextDirection.rtl),
-      subtitle: Text([i['time'], i['party'], if (reprints > 0) 'طُبعت نسخة $reprints مرة'].whereType<String>().join(' · '), style: TextStyle(color: c.onSurfaceVariant)),
+      title: Text('${i['number']}${returned ? ' · ${tr('مرتجع')}' : ''}', textDirection: TextDirection.rtl),
+      subtitle: Text([i['time'], i['party'], if (reprints > 0) trf('طُبعت نسخة :n مرة', {'n': reprints})].whereType<String>().join(' · '), style: TextStyle(color: c.onSurfaceVariant)),
       trailing: Row(mainAxisSize: MainAxisSize.min, children: [
         Text(money((i['total'] as num).toDouble()), style: const TextStyle(fontWeight: FontWeight.w700)),
         if (app.printer.ready && i['key'] != null)
           IconButton(
-            tooltip: 'إعادة الطباعة',
+            tooltip: tr('إعادة الطباعة'),
             onPressed: app.printer.busy ? null : () => printWithFeedback(context, () => app.printOnDevice('invoice', '${i['key']}', reprint: true)),
             icon: const Icon(Icons.print_rounded),
           ),
@@ -192,8 +193,8 @@ Future<double?> _askAmount(BuildContext context, String title, String label, {St
         decoration: InputDecoration(labelText: label, helperText: hint),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
-        FilledButton(onPressed: () => Navigator.pop(ctx, double.tryParse(ctrl.text.trim().replaceAll(',', '.'))), child: const Text('تأكيد')),
+        TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('إلغاء'))),
+        FilledButton(onPressed: () => Navigator.pop(ctx, double.tryParse(ctrl.text.trim().replaceAll(',', '.'))), child: Text(tr('تأكيد'))),
       ],
     ),
   );

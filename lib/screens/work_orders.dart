@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../adaptive.dart';
 import '../api.dart';
+import '../l10n.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -40,8 +41,8 @@ Map<String, dynamic> kindMeta(Map<String, dynamic> m, String? kind) {
           'checks': k == 'vehicle' ? m['checks'] : <dynamic>[],
           'views': k == 'vehicle' ? m['views'] : <dynamic>[],
           'accessories': m['accessories']?[k] ?? <dynamic>[],
-          'item_label': k == 'vehicle' ? 'المركبة' : 'الجهاز',
-          'identifier_label': k == 'vehicle' ? 'رقم اللوحة' : 'الرقم التسلسلي / IMEI',
+          'item_label': k == 'vehicle' ? tr('المركبة') : tr('الجهاز'),
+          'identifier_label': k == 'vehicle' ? tr('رقم اللوحة') : tr('الرقم التسلسلي / IMEI'),
           'odometer': k == 'vehicle',
           'fuel': k == 'vehicle',
           'passcode': k == 'device',
@@ -109,7 +110,7 @@ class _WorkOrdersScreenState extends State<WorkOrdersScreen> {
   Future<void> _new() async {
     final created = await Navigator.push<Map<String, dynamic>>(context, MaterialPageRoute(builder: (_) => const IntakeScreen()));
     if (created == null || !mounted) return;
-    toast(context, 'فُتح أمر الشغل ${created['number']}');
+    toast(context, trf('فُتح أمر الشغل :n', {'n': '${created['number']}'}));
     _load();
     await MasterDetail.open(context, WorkOrderScreen(created['key']), id: created['key']);
     _load();
@@ -119,9 +120,9 @@ class _WorkOrdersScreenState extends State<WorkOrdersScreen> {
   Widget build(BuildContext context) {
     final device = _kind == 'device';
     final vehicle = _kind == 'vehicle';
-    final newLabel = device ? 'استلام جهاز' : (vehicle ? 'استلام سيارة' : 'استلام جديد');
+    final newLabel = device ? tr('استلام جهاز') : (vehicle ? tr('استلام سيارة') : tr('استلام جديد'));
     return Scaffold(
-      appBar: AppBar(title: Text(device ? 'استلام الأجهزة' : (vehicle ? 'استلام السيارات' : 'الاستلام'))),
+      appBar: AppBar(title: Text(device ? tr('استلام الأجهزة') : (vehicle ? tr('استلام السيارات') : tr('الاستلام')))),
       floatingActionButton: FloatingActionButton.extended(onPressed: _new, icon: const Icon(Icons.add_rounded), label: Text(newLabel)),
       body: Column(
         children: [
@@ -134,7 +135,7 @@ class _WorkOrdersScreenState extends State<WorkOrdersScreen> {
               onChanged: (_) => setState(() {}),
               decoration: InputDecoration(
                 prefixIcon: const Icon(Icons.search_rounded),
-                hintText: device ? 'رقم الأمر أو الرقم التسلسلي أو اسم العميل أو جواله' : (vehicle ? 'رقم الأمر أو اللوحة أو اسم العميل أو جواله' : 'رقم الأمر أو اللوحة أو الرقم التسلسلي أو العميل'),
+                hintText: device ? tr('رقم الأمر أو الرقم التسلسلي أو اسم العميل أو جواله') : (vehicle ? tr('رقم الأمر أو اللوحة أو اسم العميل أو جواله') : tr('رقم الأمر أو اللوحة أو الرقم التسلسلي أو العميل')),
                 suffixIcon: _q.text.isEmpty
                     ? null
                     : IconButton(
@@ -151,10 +152,10 @@ class _WorkOrdersScreenState extends State<WorkOrdersScreen> {
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
             child: SegmentedButton<String>(
-              segments: const [
-                ButtonSegment(value: 'open', label: Text('المفتوحة')),
-                ButtonSegment(value: 'ready', label: Text('جاهزة للتسليم')),
-                ButtonSegment(value: 'delivered', label: Text('المسلّمة')),
+              segments: [
+                ButtonSegment(value: 'open', label: Text(tr('المفتوحة'))),
+                ButtonSegment(value: 'ready', label: Text(tr('جاهزة للتسليم'))),
+                ButtonSegment(value: 'delivered', label: Text(tr('المسلّمة'))),
               ],
               selected: {_status},
               showSelectedIcon: false,
@@ -176,12 +177,12 @@ class _WorkOrdersScreenState extends State<WorkOrdersScreen> {
                             children: [
                               EmptyState(
                                 icon: _kind == 'device' || _kind == 'vehicle' ? kindIcon(_kind) : Icons.assignment_outlined,
-                                title: 'لا توجد أوامر هنا',
+                                title: tr('لا توجد أوامر هنا'),
                                 subtitle: device
-                                    ? 'استلم الجهاز: بياناته ورقمه التسلسلي وقائمة الفحص والأضرار والصور، ثم توقيع العميل.'
+                                    ? tr('استلم الجهاز: بياناته ورقمه التسلسلي وقائمة الفحص والأضرار والصور، ثم توقيع العميل.')
                                     : vehicle
-                                    ? 'استلم السيارة: بياناتها وقائمة الفحص والأضرار والصور، ثم توقيع العميل.'
-                                    : 'استلم السيارة أو الجهاز: بياناته وقائمة الفحص والأضرار والصور، ثم توقيع العميل.',
+                                    ? tr('استلم السيارة: بياناتها وقائمة الفحص والأضرار والصور، ثم توقيع العميل.')
+                                    : tr('استلم السيارة أو الجهاز: بياناته وقائمة الفحص والأضرار والصور، ثم توقيع العميل.'),
                                 action: FilledButton.icon(onPressed: _new, icon: const Icon(Icons.add_rounded), label: Text(newLabel)),
                               ),
                             ],
@@ -296,13 +297,13 @@ class _WorkOrderScreenState extends State<WorkOrderScreen> {
           spacing: 8,
           runSpacing: 8,
           children: [
-            const ListTile(
-              title: Text('صوّر أي جهة؟', style: TextStyle(fontWeight: FontWeight.w700)),
+            ListTile(
+              title: Text(tr('صوّر أي جهة؟'), style: const TextStyle(fontWeight: FontWeight.w700)),
             ),
             for (final s in _sidesByKind[_o?['kind'] == 'device' ? 'device' : 'vehicle']!)
               Padding(
                 padding: const EdgeInsetsDirectional.only(start: 16),
-                child: ActionChip(label: Text(s), onPressed: () => Navigator.pop(c, s)),
+                child: ActionChip(label: Text(tr(s)), onPressed: () => Navigator.pop(c, s)),
               ),
             const SizedBox(height: 72, width: double.infinity),
           ],
@@ -316,13 +317,13 @@ class _WorkOrderScreenState extends State<WorkOrderScreen> {
     await _run(() async {
       await _api.uploadWorkOrderPhoto(widget.orderKey, bytes, shot.name, caption: side);
       return _api.workOrder(widget.orderKey);
-    }, 'أُضيفت صورة $side');
+    }, trf('أُضيفت صورة :side', {'side': tr(side)}));
   }
 
   Future<void> _sign() async {
     final res = await Navigator.push<(String, String)>(context, MaterialPageRoute(builder: (_) => SignatureScreen(name: '${_o?['customer']?['name'] ?? ''}')));
     if (res == null) return;
-    await _run(() => _api.signWorkOrder(widget.orderKey, res.$1, res.$2), 'سُجّل توقيع العميل');
+    await _run(() => _api.signWorkOrder(widget.orderKey, res.$1, res.$2), tr('سُجّل توقيع العميل'));
   }
 
   Future<void> _share() async {
@@ -339,22 +340,22 @@ class _WorkOrderScreenState extends State<WorkOrderScreen> {
             children: [
               ListTile(
                 leading: const Icon(Icons.chat_outlined),
-                title: const Text('إرسال عبر واتساب'),
-                subtitle: Text('${_o?['customer']?['phone'] ?? 'اختر الرقم في واتساب'}'),
+                title: Text(tr('إرسال عبر واتساب')),
+                subtitle: Text('${_o?['customer']?['phone'] ?? tr('اختر الرقم في واتساب')}'),
                 onTap: () => launchUrl(Uri.parse('${s['whatsapp_url']}'), mode: LaunchMode.externalApplication),
               ),
               ListTile(
                 leading: const Icon(Icons.picture_as_pdf_outlined),
-                title: const Text('فتح التقرير PDF'),
+                title: Text(tr('فتح التقرير PDF')),
                 onTap: () => launchUrl(Uri.parse('${s['pdf_url']}'), mode: LaunchMode.externalApplication),
               ),
               ListTile(
                 leading: const Icon(Icons.link_rounded),
-                title: const Text('نسخ الرابط'),
+                title: Text(tr('نسخ الرابط')),
                 onTap: () {
                   Clipboard.setData(ClipboardData(text: '${s['url']}'));
                   Navigator.pop(c);
-                  toast(context, 'نُسخ رابط التقرير');
+                  toast(context, tr('نُسخ رابط التقرير'));
                 },
               ),
             ],
@@ -370,7 +371,7 @@ class _WorkOrderScreenState extends State<WorkOrderScreen> {
 
   Future<void> _invoice() async {
     final regs = _list(_o?['registers']);
-    if (regs.isEmpty) return toast(context, 'لا يوجد صندوق فعّال في فرع الأمر.');
+    if (regs.isEmpty) return toast(context, tr('لا يوجد صندوق فعّال في فرع الأمر.'));
     final reg = regs.length == 1
         ? regs.first
         : await showModalBottomSheet<Map<String, dynamic>>(
@@ -380,8 +381,8 @@ class _WorkOrderScreenState extends State<WorkOrderScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const ListTile(
-                    title: Text('أرسل الفاتورة إلى أي صندوق؟', style: TextStyle(fontWeight: FontWeight.w700)),
+                  ListTile(
+                    title: Text(tr('أرسل الفاتورة إلى أي صندوق؟'), style: const TextStyle(fontWeight: FontWeight.w700)),
                   ),
                   for (final r in regs) ListTile(leading: const Icon(Icons.point_of_sale_rounded), title: Text('${r['name']}'), onTap: () => Navigator.pop(c, r)),
                 ],
@@ -389,7 +390,7 @@ class _WorkOrderScreenState extends State<WorkOrderScreen> {
             ),
           );
     if (reg == null) return;
-    await _run(() => _api.workOrderInvoice(widget.orderKey, reg['id']), 'أُرسل طلب الفاتورة إلى ${reg['name']}');
+    await _run(() => _api.workOrderInvoice(widget.orderKey, reg['id']), trf('أُرسل طلب الفاتورة إلى :name', {'name': '${reg['name']}'}));
   }
 
   Future<void> _edit() async {
@@ -418,7 +419,7 @@ class _WorkOrderScreenState extends State<WorkOrderScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text('${o['number']}'),
-        actions: [if (open) IconButton(tooltip: 'تعديل بيانات الاستلام', onPressed: _busy ? null : _edit, icon: const Icon(Icons.edit_outlined))],
+        actions: [if (open) IconButton(tooltip: tr('تعديل بيانات الاستلام'), onPressed: _busy ? null : _edit, icon: const Icon(Icons.edit_outlined))],
         bottom: _busy ? const PreferredSize(preferredSize: Size.fromHeight(2), child: LinearProgressIndicator(minHeight: 2)) : null,
       ),
       body: RefreshIndicator(
@@ -442,11 +443,11 @@ class _WorkOrderScreenState extends State<WorkOrderScreen> {
                     ),
                     const SizedBox(height: 8),
                     if ((o['identifier'] ?? '').toString().isNotEmpty) InfoRow('${km['identifier_label']}', '${o['identifier']}'),
-                    InfoRow('العميل', [o['customer']?['name'], o['customer']?['phone']].whereType<Object>().join(' · ')),
-                    if (intake['odometer'] != null) InfoRow('العداد', '${NumberFormat.decimalPattern().format(intake['odometer'])} كم'),
-                    if (intake['fuel'] != null) InfoRow('الوقود', '${(m['fuel'] as List)[intake['fuel']]}'),
-                    if ((intake['passcode'] ?? '').toString().isNotEmpty) InfoRow('رمز القفل', '${intake['passcode']}'),
-                    InfoRow('المطلوب', '${o['problem']}'),
+                    InfoRow(tr('العميل'), [o['customer']?['name'], o['customer']?['phone']].whereType<Object>().join(' · ')),
+                    if (intake['odometer'] != null) InfoRow(tr('العداد'), trf(':v كم', {'v': NumberFormat.decimalPattern().format(intake['odometer'])})),
+                    if (intake['fuel'] != null) InfoRow(tr('الوقود'), '${(m['fuel'] as List)[intake['fuel']]}'),
+                    if ((intake['passcode'] ?? '').toString().isNotEmpty) InfoRow(tr('رمز القفل'), '${intake['passcode']}'),
+                    InfoRow(tr('المطلوب'), '${o['problem']}'),
                     if (open && next.isNotEmpty) ...[
                       const SizedBox(height: 12),
                       Wrap(
@@ -454,7 +455,7 @@ class _WorkOrderScreenState extends State<WorkOrderScreen> {
                         runSpacing: 8,
                         children: [
                           for (final s in next)
-                            OutlinedButton(onPressed: _busy ? null : () => _run(() => _api.workOrderStatus(widget.orderKey, s), 'صار الأمر «${statuses[s]}»'), child: Text('${statuses[s]}')),
+                            OutlinedButton(onPressed: _busy ? null : () => _run(() => _api.workOrderStatus(widget.orderKey, s), trf('صار الأمر «:status»', {'status': '${statuses[s]}'})), child: Text('${statuses[s]}')),
                         ],
                       ),
                     ],
@@ -464,23 +465,23 @@ class _WorkOrderScreenState extends State<WorkOrderScreen> {
             ),
             const SizedBox(height: 12),
             _Section(
-              title: 'قائمة الفحص',
-              action: open ? TextButton(onPressed: _edit, child: const Text('تعديل')) : null,
+              title: tr('قائمة الفحص'),
+              action: open ? TextButton(onPressed: _edit, child: Text(tr('تعديل'))) : null,
               child: _ChecksSummary(meta: km, checks: (intake['checks'] ?? <String, dynamic>{}) as Map<String, dynamic>),
             ),
             if (((intake['damage'] ?? []) as List).isNotEmpty) ...[
               const SizedBox(height: 12),
               _Section(
-                title: 'الخدوش والأضرار',
+                title: tr('الخدوش والأضرار'),
                 child: CarDiagram(meta: km, damage: _list(intake['damage'])),
               ),
             ],
             const SizedBox(height: 12),
             _Section(
-              title: 'صور الاستلام (${photos.length}/${m['max_photos']})',
-              action: open ? FilledButton.tonalIcon(onPressed: _busy ? null : _photo, icon: const Icon(Icons.photo_camera_outlined), label: const Text('تصوير')) : null,
+              title: trf('صور الاستلام (:n/:max)', {'n': photos.length, 'max': '${m['max_photos']}'}),
+              action: open ? FilledButton.tonalIcon(onPressed: _busy ? null : _photo, icon: const Icon(Icons.photo_camera_outlined), label: Text(tr('تصوير'))) : null,
               child: photos.isEmpty
-                  ? Text(device ? 'صوّر الجهاز من كل جهة: الشاشة والخلف والأطراف ومنفذ الشحن والملحقات.' : 'صوّر السيارة من كل جهة: الأمام والخلف والجانبين والمقصورة والعداد.')
+                  ? Text(device ? tr('صوّر الجهاز من كل جهة: الشاشة والخلف والأطراف ومنفذ الشحن والملحقات.') : tr('صوّر السيارة من كل جهة: الأمام والخلف والجانبين والمقصورة والعداد.'))
                   : GridView.count(
                       crossAxisCount: 3,
                       shrinkWrap: true,
@@ -496,14 +497,14 @@ class _WorkOrderScreenState extends State<WorkOrderScreen> {
                                     final ok = await showDialog<bool>(
                                       context: context,
                                       builder: (c) => AlertDialog(
-                                        content: Text('حذف صورة «${p['caption'] ?? ''}»؟'),
+                                        content: Text(trf('حذف صورة «:caption»؟', {'caption': tr('${p['caption'] ?? ''}')})),
                                         actions: [
-                                          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('إلغاء')),
-                                          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('حذف')),
+                                          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('إلغاء'))),
+                                          FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(tr('حذف'))),
                                         ],
                                       ),
                                     );
-                                    if (ok == true) await _run(() => _api.deleteWorkOrderPhoto(widget.orderKey, p['key']), 'حُذفت الصورة');
+                                    if (ok == true) await _run(() => _api.deleteWorkOrderPhoto(widget.orderKey, p['key']), tr('حُذفت الصورة'));
                                   },
                             child: ClipRRect(
                               borderRadius: BorderRadius.circular(10),
@@ -524,7 +525,7 @@ class _WorkOrderScreenState extends State<WorkOrderScreen> {
                                         color: Colors.black54,
                                         padding: const EdgeInsets.symmetric(vertical: 2),
                                         child: Text(
-                                          '${p['caption']}',
+                                          tr('${p['caption']}'),
                                           textAlign: TextAlign.center,
                                           style: const TextStyle(color: Colors.white, fontSize: 11),
                                         ),
@@ -539,9 +540,9 @@ class _WorkOrderScreenState extends State<WorkOrderScreen> {
             ),
             const SizedBox(height: 12),
             _Section(
-              title: 'توقيع العميل',
+              title: tr('توقيع العميل'),
               action: o['approved'] == true && open
-                  ? TextButton(onPressed: _busy ? null : () => _run(() => _api.unsignWorkOrder(widget.orderKey), 'أُلغي التوقيع'), child: const Text('إلغاء التوقيع'))
+                  ? TextButton(onPressed: _busy ? null : () => _run(() => _api.unsignWorkOrder(widget.orderKey), tr('أُلغي التوقيع')), child: Text(tr('إلغاء التوقيع')))
                   : null,
               child: o['approved'] == true
                   ? Row(
@@ -550,29 +551,30 @@ class _WorkOrderScreenState extends State<WorkOrderScreen> {
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            'وقّع ${o['approved_name']} على حالة الاستلام${o['approved_at'] != null ? ' في ${DateFormat('yyyy-MM-dd HH:mm').format(DateTime.parse(o['approved_at']).toLocal())}' : ''}',
+                            trf('وقّع :name على حالة الاستلام', {'name': '${o['approved_name']}'}) +
+                                (o['approved_at'] != null ? trf(' في :time', {'time': DateFormat('yyyy-MM-dd HH:mm').format(DateTime.parse(o['approved_at']).toLocal())}) : ''),
                           ),
                         ),
                       ],
                     )
-                  : FilledButton.icon(onPressed: _busy ? null : _sign, icon: const Icon(Icons.draw_outlined), label: const Text('توقيع العميل على حالة الاستلام')),
+                  : FilledButton.icon(onPressed: _busy ? null : _sign, icon: const Icon(Icons.draw_outlined), label: Text(tr('توقيع العميل على حالة الاستلام'))),
             ),
             const SizedBox(height: 12),
-            FilledButton.icon(onPressed: _busy ? null : _share, icon: const Icon(Icons.send_outlined), label: const Text('إرسال تقرير الفحص للعميل')),
+            FilledButton.icon(onPressed: _busy ? null : _share, icon: const Icon(Icons.send_outlined), label: Text(tr('إرسال تقرير الفحص للعميل'))),
             const SizedBox(height: 12),
             if (req != null)
               Card(
                 child: ListTile(
                   leading: const Icon(Icons.receipt_long_outlined),
-                  title: Text('طلب الفاتورة ${req['number']}'),
-                  subtitle: Text(req['status'] == 'accepted' ? 'صدرت الفاتورة' : 'بانتظار التحصيل في الصندوق'),
+                  title: Text(trf('طلب الفاتورة :n', {'n': '${req['number']}'})),
+                  subtitle: Text(req['status'] == 'accepted' ? tr('صدرت الفاتورة') : tr('بانتظار التحصيل في الصندوق')),
                 ),
               )
             else if (open && o['can']?['invoice'] != false && ((o['total'] ?? 0) as num) > 0)
               OutlinedButton.icon(
                 onPressed: _busy ? null : _invoice,
                 icon: const Icon(Icons.point_of_sale_rounded),
-                label: Text('إرسال الفاتورة للصندوق (${NumberFormat('#,##0.00').format(o['total'])} ر.س)'),
+                label: Text(trf('إرسال الفاتورة للصندوق (:v ر.س)', {'v': NumberFormat('#,##0.00').format(o['total'])})),
               ),
           ],
         ),
@@ -617,7 +619,7 @@ class _ChecksSummary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (checks.isEmpty) return const Text('لم تُعبّأ قائمة الفحص بعد.');
+    if (checks.isEmpty) return Text(tr('لم تُعبّأ قائمة الفحص بعد.'));
     final states = {for (final s in _list(meta['check_states'])) s['key']: s['label']};
     return Column(
       children: [
@@ -806,8 +808,12 @@ class _IntakeScreenState extends State<IntakeScreen> {
 
   Future<void> _save() async {
     if (_item.text.trim().isEmpty || _problem.text.trim().isEmpty || (!_editing && _name.text.trim().isEmpty)) {
-      final what = _device ? 'الجهاز' : 'السيارة';
-      return toast(context, _editing ? 'اكتب $what والمطلوب.' : 'اكتب اسم العميل و$what والمطلوب.');
+      return toast(
+        context,
+        _editing
+            ? (_device ? tr('اكتب الجهاز والمطلوب.') : tr('اكتب السيارة والمطلوب.'))
+            : (_device ? tr('اكتب اسم العميل والجهاز والمطلوب.') : tr('اكتب اسم العميل والسيارة والمطلوب.')),
+      );
     }
     setState(() => _saving = true);
     final api = context.read<AppState>().api;
@@ -829,16 +835,16 @@ class _IntakeScreenState extends State<IntakeScreen> {
     final note = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('النقطة ${i + 1}'),
+        title: Text(trf('النقطة :n', {'n': i + 1})),
         content: TextField(
           controller: c,
           autofocus: true,
           maxLength: 120,
-          decoration: InputDecoration(hintText: _device ? 'شرخ، كسر، انبعاج، أثر سوائل…' : 'خدش، صدمة، كسر…'),
+          decoration: InputDecoration(hintText: _device ? tr('شرخ، كسر، انبعاج، أثر سوائل…') : tr('خدش، صدمة، كسر…')),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, '\u0000'), child: const Text('حذف النقطة')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, c.text.trim()), child: const Text('حفظ')),
+          TextButton(onPressed: () => Navigator.pop(ctx, '\u0000'), child: Text(tr('حذف النقطة'))),
+          FilledButton(onPressed: () => Navigator.pop(ctx, c.text.trim()), child: Text(tr('حفظ'))),
         ],
       ),
     );
@@ -862,14 +868,14 @@ class _IntakeScreenState extends State<IntakeScreen> {
     final states = _list(m['check_states']);
     final views = {for (final v in _list(km['views'])) v['key']: v['label']};
     return Scaffold(
-      appBar: AppBar(title: Text(_editing ? 'تعديل الاستلام' : (device ? 'استلام جهاز' : 'استلام سيارة'))),
+      appBar: AppBar(title: Text(_editing ? tr('تعديل الاستلام') : (device ? tr('استلام جهاز') : tr('استلام سيارة')))),
       bottomNavigationBar: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
           child: FilledButton.icon(
             onPressed: _saving ? null : _save,
             icon: _saving ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.check_rounded),
-            label: Text(_editing ? 'حفظ' : 'فتح أمر الشغل'),
+            label: Text(_editing ? tr('حفظ') : tr('فتح أمر الشغل')),
           ),
         ),
       ),
@@ -882,8 +888,8 @@ class _IntakeScreenState extends State<IntakeScreen> {
               padding: const EdgeInsets.only(top: 4, bottom: 4),
               child: SegmentedButton<String>(
                 segments: [
-                  ButtonSegment(value: 'vehicle', icon: Icon(kindIcon('vehicle')), label: const Text('سيارة')),
-                  ButtonSegment(value: 'device', icon: Icon(kindIcon('device')), label: const Text('جهاز')),
+                  ButtonSegment(value: 'vehicle', icon: Icon(kindIcon('vehicle')), label: Text(tr('سيارة'))),
+                  ButtonSegment(value: 'device', icon: Icon(kindIcon('device')), label: Text(tr('جهاز'))),
                 ],
                 selected: {_kind ?? 'vehicle'},
                 showSelectedIcon: false,
@@ -896,13 +902,13 @@ class _IntakeScreenState extends State<IntakeScreen> {
                 }),
               ),
             ),
-            const _Heading('العميل'),
+            _Heading(tr('العميل')),
             if (branches.length > 1)
               Padding(
                 padding: const EdgeInsets.only(bottom: 12),
                 child: DropdownButtonFormField<int>(
                   initialValue: _branch,
-                  decoration: const InputDecoration(labelText: 'الفرع'),
+                  decoration: InputDecoration(labelText: tr('الفرع')),
                   items: [for (final b in branches) DropdownMenuItem(value: b['id'] as int, child: Text('${b['name']}'))],
                   onChanged: (v) => setState(() => _branch = v),
                 ),
@@ -910,20 +916,20 @@ class _IntakeScreenState extends State<IntakeScreen> {
             TextField(
               controller: _name,
               textInputAction: TextInputAction.next,
-              decoration: const InputDecoration(labelText: 'اسم العميل'),
+              decoration: InputDecoration(labelText: tr('اسم العميل')),
             ),
             const SizedBox(height: 12),
             TextField(
               controller: _phone,
               keyboardType: TextInputType.phone,
               textDirection: ui.TextDirection.ltr,
-              decoration: const InputDecoration(labelText: 'الجوال', hintText: '05xxxxxxxx'),
+              decoration: InputDecoration(labelText: tr('الجوال'), hintText: '05xxxxxxxx'),
             ),
           ],
-          _Heading(device ? 'الجهاز' : 'السيارة'),
+          _Heading(device ? tr('الجهاز') : tr('السيارة')),
           TextField(
             controller: _item,
-            decoration: InputDecoration(labelText: device ? 'النوع والطراز' : 'الشركة والطراز والسنة', hintText: device ? 'آيفون 13 برو، لابتوب ديل، غسالة سامسونج' : 'تويوتا كامري 2020'),
+            decoration: InputDecoration(labelText: device ? tr('النوع والطراز') : tr('الشركة والطراز والسنة'), hintText: device ? tr('آيفون 13 برو، لابتوب ديل، غسالة سامسونج') : tr('تويوتا كامري 2020')),
           ),
           const SizedBox(height: 12),
           if (device) ...[
@@ -940,7 +946,7 @@ class _IntakeScreenState extends State<IntakeScreen> {
               maxLength: 40,
               autocorrect: false,
               enableSuggestions: false,
-              decoration: const InputDecoration(labelText: 'رمز القفل (اختياري)', helperText: 'يُستخدم للفحص فقط، ولا يُطبع في الإيصال.', counterText: ''),
+              decoration: InputDecoration(labelText: tr('رمز القفل (اختياري)'), helperText: tr('يُستخدم للفحص فقط، ولا يُطبع في الإيصال.'), counterText: ''),
             ),
           ] else ...[
             Row(
@@ -957,22 +963,22 @@ class _IntakeScreenState extends State<IntakeScreen> {
                     controller: _odo,
                     keyboardType: TextInputType.number,
                     inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    decoration: const InputDecoration(labelText: 'العداد (كم)'),
+                    decoration: InputDecoration(labelText: tr('العداد (كم)')),
                   ),
                 ),
               ],
             ),
             const SizedBox(height: 12),
-            Text('مستوى الوقود: ${_fuel == null ? '—' : fuel[_fuel!.round()]}'),
+            Text(trf('مستوى الوقود: :v', {'v': _fuel == null ? '—' : fuel[_fuel!.round()]})),
             Slider(value: _fuel ?? 4, min: 0, max: 8, divisions: 8, label: fuel[(_fuel ?? 4).round()], onChanged: (v) => setState(() => _fuel = v)),
           ],
           const SizedBox(height: 4),
           TextField(
             controller: _problem,
             maxLines: 2,
-            decoration: InputDecoration(labelText: 'المطلوب', hintText: device ? 'الشاشة مكسورة، لا يشحن، لا يعمل…' : 'صوت في الفرامل، صيانة دورية…'),
+            decoration: InputDecoration(labelText: tr('المطلوب'), hintText: device ? tr('الشاشة مكسورة، لا يشحن، لا يعمل…') : tr('صوت في الفرامل، صيانة دورية…')),
           ),
-          const _Heading('الملحقات المستلمة'),
+          _Heading(tr('الملحقات المستلمة')),
           Wrap(
             spacing: 8,
             runSpacing: 8,
@@ -988,7 +994,7 @@ class _IntakeScreenState extends State<IntakeScreen> {
                 ),
             ],
           ),
-          const _Heading('قائمة الفحص'),
+          _Heading(tr('قائمة الفحص')),
           for (final c in _list(km['checks'])) ...[
             Padding(
               padding: const EdgeInsets.only(top: 6),
@@ -1021,12 +1027,12 @@ class _IntakeScreenState extends State<IntakeScreen> {
                 child: TextField(
                   controller: _notes[c['key']],
                   maxLength: 120,
-                  decoration: const InputDecoration(isDense: true, hintText: 'ما الملاحظة؟', counterText: ''),
+                  decoration: InputDecoration(isDense: true, hintText: tr('ما الملاحظة؟'), counterText: ''),
                 ),
               ),
           ],
-          const _Heading('الخدوش والأضرار'),
-          const Text('اضغط على مكان الخدش أو الضرر في الرسمة لتضيف نقطة مرقّمة، ثم اكتب وصفها.', style: TextStyle(fontSize: 13)),
+          _Heading(tr('الخدوش والأضرار')),
+          Text(tr('اضغط على مكان الخدش أو الضرر في الرسمة لتضيف نقطة مرقّمة، ثم اكتب وصفها.'), style: const TextStyle(fontSize: 13)),
           const SizedBox(height: 8),
           CarDiagram(
             meta: km,
@@ -1042,7 +1048,7 @@ class _IntakeScreenState extends State<IntakeScreen> {
               dense: true,
               contentPadding: EdgeInsets.zero,
               leading: CircleAvatar(radius: 12, child: Text('${i + 1}', style: const TextStyle(fontSize: 12))),
-              title: Text((d['note'] ?? '').toString().isEmpty ? 'بلا وصف' : '${d['note']}'),
+              title: Text((d['note'] ?? '').toString().isEmpty ? tr('بلا وصف') : '${d['note']}'),
               subtitle: Text('${views[d['v']]}'),
               trailing: const Icon(Icons.edit_outlined, size: 18),
               onTap: () => _damageNote(i),
@@ -1052,7 +1058,7 @@ class _IntakeScreenState extends State<IntakeScreen> {
             controller: _condition,
             maxLines: 3,
             maxLength: 1000,
-            decoration: const InputDecoration(labelText: 'ملاحظات الحالة عند الاستلام'),
+            decoration: InputDecoration(labelText: tr('ملاحظات الحالة عند الاستلام')),
           ),
         ],
       ),
@@ -1092,8 +1098,8 @@ class _SignatureScreenState extends State<SignatureScreen> {
   }
 
   Future<void> _done() async {
-    if (_name.text.trim().isEmpty) return toast(context, 'اكتب اسم من وقّع.');
-    if (_strokes.every((s) => s.length < 2)) return toast(context, 'اطلب من العميل التوقيع.');
+    if (_name.text.trim().isEmpty) return toast(context, tr('اكتب اسم من وقّع.'));
+    if (_strokes.every((s) => s.length < 2)) return toast(context, tr('اطلب من العميل التوقيع.'));
     final rec = ui.PictureRecorder();
     final canvas = Canvas(rec);
     canvas.drawRect(Offset.zero & _size, Paint()..color = Colors.white);
@@ -1108,13 +1114,13 @@ class _SignatureScreenState extends State<SignatureScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('توقيع العميل'),
-        actions: [TextButton(onPressed: () => setState(_strokes.clear), child: const Text('مسح'))],
+        title: Text(tr('توقيع العميل')),
+        actions: [TextButton(onPressed: () => setState(_strokes.clear), child: Text(tr('مسح')))],
       ),
       bottomNavigationBar: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-          child: FilledButton.icon(onPressed: _done, icon: const Icon(Icons.check_rounded), label: const Text('اعتماد التوقيع')),
+          child: FilledButton.icon(onPressed: _done, icon: const Icon(Icons.check_rounded), label: Text(tr('اعتماد التوقيع'))),
         ),
       ),
       body: Padding(
@@ -1122,11 +1128,11 @@ class _SignatureScreenState extends State<SignatureScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text('أقرّ بحالة السيارة الموضحة في قائمة الفحص والرسمة والصور عند تسليمها للمركز.'),
+            Text(tr('أقرّ بحالة السيارة الموضحة في قائمة الفحص والرسمة والصور عند تسليمها للمركز.')),
             const SizedBox(height: 12),
             TextField(
               controller: _name,
-              decoration: const InputDecoration(labelText: 'اسم من وقّع'),
+              decoration: InputDecoration(labelText: tr('اسم من وقّع')),
             ),
             const SizedBox(height: 12),
             Expanded(
@@ -1152,7 +1158,7 @@ class _SignatureScreenState extends State<SignatureScreen> {
               ),
             ),
             const SizedBox(height: 6),
-            const Text('وقّع داخل المربع', textAlign: TextAlign.center, style: TextStyle(fontSize: 12)),
+            Text(tr('وقّع داخل المربع'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 12)),
           ],
         ),
       ),

@@ -1,3 +1,5 @@
+import 'l10n.dart';
+
 double _d(dynamic v) => v == null ? 0 : (v is num ? v.toDouble() : double.tryParse('$v') ?? 0);
 
 class Paged<T> {
@@ -415,7 +417,7 @@ class AttendanceStatus {
   final double? leaveBalance;
 }
 
-String minutesLabel(int m) => m < 60 ? '$m د' : '${m ~/ 60} س${m % 60 > 0 ? ' ${m % 60} د' : ''}';
+String minutesLabel(int m) => m < 60 ? trf(':m د', {'m': m}) : '${trf(':h س', {'h': m ~/ 60})}${m % 60 > 0 ? ' ${trf(':m د', {'m': m % 60})}' : ''}';
 
 /// عرض سعر أُرسل للعميل من التطبيق
 class Quote {

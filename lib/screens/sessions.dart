@@ -5,10 +5,16 @@ import 'package:provider/provider.dart';
 import '../api.dart';
 import '../state.dart';
 import '../widgets.dart';
+import '../l10n.dart';
 
 String _when(String? iso) => iso == null ? '—' : '\u2066${DateFormat('yyyy-MM-dd HH:mm', 'en').format(DateTime.parse(iso).toLocal())}\u2069';
 
 const _platforms = {'android': 'Android', 'ios': 'iPhone', 'web': 'المتصفح', 'windows': 'Windows', 'macos': 'Mac', 'linux': 'Linux'};
+
+String _device(dynamic s) {
+  final p = _platforms[s['platform']];
+  return p != null ? tr(p) : '${s['device_name']}';
+}
 
 /// الأجهزة المتصلة بحساب المستخدم في التطبيق (TAS-3066): إنهاء جلسة جهاز أو كل الأجهزة الأخرى
 class SessionsScreen extends StatefulWidget {
@@ -41,11 +47,11 @@ class _SessionsScreenState extends State<SessionsScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('إنهاء جلسة الجهاز؟'),
-        content: Text('سيُطلب من «${_platforms[s['platform']] ?? s['device_name']}» تسجيل الدخول من جديد.'),
+        title: Text(tr('إنهاء جلسة الجهاز؟')),
+        content: Text(trf('سيُطلب من «:device» تسجيل الدخول من جديد.', {'device': _device(s)})),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('رجوع')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('إنهاء')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('رجوع'))),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('إنهاء'))),
         ],
       ),
     );
@@ -63,36 +69,36 @@ class _SessionsScreenState extends State<SessionsScreen> {
     final c = Theme.of(context).colorScheme;
     final rows = _rows;
     return Scaffold(
-      appBar: AppBar(title: const Text('الأجهزة المتصلة')),
+      appBar: AppBar(title: Text(tr('الأجهزة المتصلة'))),
       body: RefreshIndicator(
         onRefresh: _load,
         child: ListView(padding: const EdgeInsets.all(16), children: [
           if (_error != null) ErrorBox(_error!),
           if (rows == null && _error == null) const Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator())),
-          if (rows != null && rows.isEmpty) const EmptyState(icon: Icons.devices_other_rounded, title: 'لا أجهزة متصلة'),
+          if (rows != null && rows.isEmpty) EmptyState(icon: Icons.devices_other_rounded, title: tr('لا أجهزة متصلة')),
           for (final s in rows ?? <Map<String, dynamic>>[])
             Card(
               child: ListTile(
                 leading: Icon(s['platform'] == 'web' ? Icons.language_rounded : Icons.smartphone_rounded),
                 title: Row(children: [
-                  Flexible(child: Text(_platforms[s['platform']] ?? '${s['device_name']}', overflow: TextOverflow.ellipsis)),
+                  Flexible(child: Text(_device(s), overflow: TextOverflow.ellipsis)),
                   if (s['current'] == true) ...[
                     const SizedBox(width: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                       decoration: BoxDecoration(color: c.surfaceContainerHigh, borderRadius: BorderRadius.circular(20)),
-                      child: Text('هذا الجهاز', style: TextStyle(fontSize: 12, color: c.onSurfaceVariant)),
+                      child: Text(tr('هذا الجهاز'), style: TextStyle(fontSize: 12, color: c.onSurfaceVariant)),
                     ),
                   ],
                 ]),
-                subtitle: Text('آخر استخدام ${_when(s['last_used_at'])}\nتنتهي ${_when(s['expires_at'])}',
+                subtitle: Text(trf('آخر استخدام :used\nتنتهي :expires', {'used': _when(s['last_used_at']), 'expires': _when(s['expires_at'])}),
                     style: TextStyle(color: c.onSurfaceVariant, height: 1.5)),
                 isThreeLine: true,
-                trailing: s['current'] == true ? null : TextButton(onPressed: () => _end(s), child: const Text('إنهاء')),
+                trailing: s['current'] == true ? null : TextButton(onPressed: () => _end(s), child: Text(tr('إنهاء'))),
               ),
             ),
           const SizedBox(height: 8),
-          Text('تنتهي كل جلسة بعد مدة ثابتة من تسجيل الدخول، وتُنهى كلها عند تغيير كلمة المرور.', style: TextStyle(color: c.onSurfaceVariant, fontSize: 13)),
+          Text(tr('تنتهي كل جلسة بعد مدة ثابتة من تسجيل الدخول، وتُنهى كلها عند تغيير كلمة المرور.'), style: TextStyle(color: c.onSurfaceVariant, fontSize: 13)),
         ]),
       ),
     );

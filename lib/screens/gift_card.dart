@@ -6,6 +6,7 @@ import '../state.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'checkout.dart';
+import '../l10n.dart';
 
 /// فحص رصيد بطاقة هدية / قسيمة: الرقم (والرمز السري لو البطاقة تطلبه) → الرصيد والصلاحية والحالة
 Future<void> showGiftCardCheck(BuildContext context) => showModalBottomSheet(
@@ -62,7 +63,7 @@ class _GiftCardSheetState extends State<_GiftCardSheet> {
     return Padding(
       padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + MediaQuery.viewInsetsOf(context).bottom),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        const Text('رصيد بطاقة هدية', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+        Text(tr('رصيد بطاقة هدية'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
         const SizedBox(height: 12),
         TextField(
           controller: _code,
@@ -70,7 +71,7 @@ class _GiftCardSheetState extends State<_GiftCardSheet> {
           keyboardType: TextInputType.number,
           textDirection: TextDirection.ltr,
           style: const TextStyle(fontSize: 18, letterSpacing: 1.5),
-          decoration: const InputDecoration(labelText: 'رقم البطاقة', hintText: '6000 0000 0000 0000'),
+          decoration: InputDecoration(labelText: tr('رقم البطاقة'), hintText: '6000 0000 0000 0000'),
           onSubmitted: (_) => _check(),
         ),
         if (_needPin) ...[
@@ -82,7 +83,7 @@ class _GiftCardSheetState extends State<_GiftCardSheet> {
             obscureText: true,
             maxLength: 8,
             textDirection: TextDirection.ltr,
-            decoration: const InputDecoration(labelText: 'الرمز السري', counterText: ''),
+            decoration: InputDecoration(labelText: tr('الرمز السري'), counterText: ''),
             onSubmitted: (_) => _check(),
           ),
         ],
@@ -110,9 +111,9 @@ class _GiftCardSheetState extends State<_GiftCardSheet> {
                 Row(children: [
                   Text('\u2066${card['masked']}\u2069', style: TextStyle(color: c.onPrimary.withValues(alpha: .8), letterSpacing: 1.5)),
                   const Spacer(),
-                  Text(card['expires_on'] != null ? 'صالحة حتى \u2066${card['expires_on']}\u2069' : 'بدون انتهاء', style: TextStyle(color: c.onPrimary.withValues(alpha: .7), fontSize: 12.5)),
+                  Text(card['expires_on'] != null ? trf('صالحة حتى \u2066:date\u2069', {'date': card['expires_on']}) : tr('بدون انتهاء'), style: TextStyle(color: c.onPrimary.withValues(alpha: .7), fontSize: 12.5)),
                 ]),
-                if (card['holder'] != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text('الحامل: ${card['holder']}', style: TextStyle(color: c.onPrimary.withValues(alpha: .8), fontSize: 13))),
+                if (card['holder'] != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(trf('الحامل: :name', {'name': card['holder']}), style: TextStyle(color: c.onPrimary.withValues(alpha: .8), fontSize: 13))),
               ]),
             ),
           ),
@@ -120,7 +121,7 @@ class _GiftCardSheetState extends State<_GiftCardSheet> {
         if (card != null && problem == null)
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
-            child: Text('يقدر العميل يدفع بها في الصندوق — يمسحها الكاشير من «+ بطاقة هدية».', style: TextStyle(color: c.onSurfaceVariant, fontSize: 13)),
+            child: Text(tr('يقدر العميل يدفع بها في الصندوق — يمسحها الكاشير من «+ بطاقة هدية».'), style: TextStyle(color: c.onSurfaceVariant, fontSize: 13)),
           ),
         // طباعة البطاقة بتصميم نشاط المتجر (TAS-3283) على طابعة الجهاز
         if (card != null && card['key'] != null && context.watch<AppState>().printer.ready)
@@ -131,13 +132,13 @@ class _GiftCardSheetState extends State<_GiftCardSheet> {
                   ? null
                   : () => printWithFeedback(context, () => context.read<AppState>().printOnDevice('gift-card', '${card['key']}')),
               icon: const Icon(Icons.print_rounded),
-              label: const Text('طباعة البطاقة'),
+              label: Text(tr('طباعة البطاقة')),
             ),
           ),
         FilledButton(
           onPressed: _busy ? null : _check,
           style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
-          child: _busy ? const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2.5)) : const Text('فحص الرصيد'),
+          child: _busy ? const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2.5)) : Text(tr('فحص الرصيد')),
         ),
       ]),
     );

@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../api.dart';
+import '../l10n.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -107,7 +108,7 @@ class _CourierScreenState extends State<CourierScreen> {
     final u = context.read<AppState>().user!;
     final driver = u.can('deliver');
     final floor = driver || u.can('stock');
-    final tabs = [if (driver) 'جولتي', if (floor) 'المسح', if (floor) 'الكشوف'];
+    final tabs = [if (driver) tr('جولتي'), if (floor) tr('المسح'), if (floor) tr('الكشوف')];
     Widget wrap(Widget child) => _loading
         ? const Center(child: CircularProgressIndicator())
         : RefreshIndicator(
@@ -117,7 +118,7 @@ class _CourierScreenState extends State<CourierScreen> {
     return DefaultTabController(
       length: tabs.length,
       child: Scaffold(
-        appBar: AppBar(title: const Text('الشحنات'), bottom: TabBar(tabs: [for (final t in tabs) Tab(text: t)])),
+        appBar: AppBar(title: Text(tr('الشحنات')), bottom: TabBar(tabs: [for (final t in tabs) Tab(text: t)])),
         body: TabBarView(children: [
           if (driver) wrap(_RunTab(run: _data?['run'], onChanged: _load)),
           if (floor) wrap(_ScanTab(points: _list(_data?['points']), point: _point, onPoint: (p) => setState(() => _point = p))),
@@ -139,7 +140,7 @@ class _RunTab extends StatelessWidget {
   Future<void> _start(BuildContext context) async {
     try {
       await context.read<AppState>().api.courierStartRun('${run!['key']}');
-      if (context.mounted) toast(context, 'خرجت الجولة، وأُرسل للمستلمين رمز التسليم.');
+      if (context.mounted) toast(context, tr('خرجت الجولة، وأُرسل للمستلمين رمز التسليم.'));
       onChanged();
     } on ApiException catch (e) {
       if (context.mounted) toast(context, e.message);
@@ -151,8 +152,8 @@ class _RunTab extends StatelessWidget {
     final c = Theme.of(context).colorScheme;
     final r = run;
     if (r == null) {
-      return ListView(padding: const EdgeInsets.all(16), children: const [
-        EmptyState(icon: Icons.local_shipping_outlined, title: 'لا توجد جولة مفتوحة لك', subtitle: 'عندما تفتح المحطة جولة باسمك وتُسند إليها الشحنات تظهر هنا بعناوين المستلمين ومبالغ التحصيل.'),
+      return ListView(padding: const EdgeInsets.all(16), children: [
+        EmptyState(icon: Icons.local_shipping_outlined, title: tr('لا توجد جولة مفتوحة لك'), subtitle: tr('عندما تفتح المحطة جولة باسمك وتُسند إليها الشحنات تظهر هنا بعناوين المستلمين ومبالغ التحصيل.')),
       ]);
     }
     final shipments = ((r['shipments'] ?? []) as List).cast<Map<String, dynamic>>();
@@ -168,22 +169,22 @@ class _RunTab extends StatelessWidget {
               StatusChip(r['status'] == 'out' ? 'ordered' : 'pending', '${r['status_label']}'),
             ]),
             const SizedBox(height: 6),
-            Text('من ${r['point']?['name'] ?? ''} · ${shipments.length} شحنة', style: TextStyle(color: c.onSurfaceVariant)),
+            Text(trf('من :point · :n شحنة', {'point': '${r['point']?['name'] ?? ''}', 'n': shipments.length}), style: TextStyle(color: c.onSurfaceVariant)),
             const SizedBox(height: 10),
             Row(children: [
-              Expanded(child: _Figure('للتحصيل', money(_d(r['cod_expected'])))),
-              Expanded(child: _Figure('حصّلت نقدًا', money(_d(r['cod_collected'])))),
-              if (r['status'] == 'out') Expanded(child: _Figure('المتبقي', '$pending')),
+              Expanded(child: _Figure(tr('للتحصيل'), money(_d(r['cod_expected'])))),
+              Expanded(child: _Figure(tr('حصّلت نقدًا'), money(_d(r['cod_collected'])))),
+              if (r['status'] == 'out') Expanded(child: _Figure(tr('المتبقي'), '$pending')),
             ]),
             if (r['status'] == 'open') ...[
               const SizedBox(height: 12),
               SizedBox(
                 width: double.infinity,
-                child: FilledButton.icon(onPressed: shipments.isEmpty ? null : () => _start(context), icon: const Icon(Icons.play_arrow_rounded), label: const Text('بدء الجولة')),
+                child: FilledButton.icon(onPressed: shipments.isEmpty ? null : () => _start(context), icon: const Icon(Icons.play_arrow_rounded), label: Text(tr('بدء الجولة'))),
               ),
             ] else if (pending == 0) ...[
               const SizedBox(height: 10),
-              Text('سجّلت نتيجة كل الشحنات. سلّم المبلغ النقدي وما تعذّر تسليمه إلى المحطة لإغلاق الجولة.', style: TextStyle(color: c.onSurfaceVariant, fontSize: 13)),
+              Text(tr('سجّلت نتيجة كل الشحنات. سلّم المبلغ النقدي وما تعذّر تسليمه إلى المحطة لإغلاق الجولة.'), style: TextStyle(color: c.onSurfaceVariant, fontSize: 13)),
             ],
           ]),
         ),
@@ -217,7 +218,7 @@ String _chip(String status) => switch (status) {
     };
 
 Future<void> _open(BuildContext context, String url) async {
-  if (!await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication) && context.mounted) toast(context, 'تعذّر فتح الرابط.');
+  if (!await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication) && context.mounted) toast(context, tr('تعذّر فتح الرابط.'));
 }
 
 class _ShipmentCard extends StatelessWidget {
@@ -239,7 +240,7 @@ class _ShipmentCard extends StatelessWidget {
   Future<void> _deliver(BuildContext context) async {
     final ok = await showModalBottomSheet<bool>(context: context, isScrollControlled: true, showDragHandle: true, builder: (_) => _DeliverSheet(s));
     if (ok == true && context.mounted) {
-      toast(context, 'سُلِّمت الشحنة ${s['number']}.');
+      toast(context, trf('سُلِّمت الشحنة :n.', {'n': '${s['number']}'}));
       onChanged();
     }
   }
@@ -249,7 +250,7 @@ class _ShipmentCard extends StatelessWidget {
     if (note == null || !context.mounted) return;
     try {
       await context.read<AppState>().api.courierFail('${s['key']}', note);
-      if (context.mounted) toast(context, 'سُجِّل تعذّر تسليم الشحنة ${s['number']}.');
+      if (context.mounted) toast(context, trf('سُجِّل تعذّر تسليم الشحنة :n.', {'n': '${s['number']}'}));
       onChanged();
     } on ApiException catch (e) {
       if (context.mounted) toast(context, e.message);
@@ -275,21 +276,21 @@ class _ShipmentCard extends StatelessWidget {
           ]),
           const SizedBox(height: 8),
           Text('${to['name']}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-          Text([to['district'], to['city']].where((e) => e != null && '$e'.isNotEmpty).join('، '), style: TextStyle(color: c.onSurfaceVariant)),
+          Text([to['district'], to['city']].where((e) => e != null && '$e'.isNotEmpty).join(tr('، ')), style: TextStyle(color: c.onSurfaceVariant)),
           if (to['address'] != null) Text('${to['address']}', maxLines: 2, overflow: TextOverflow.ellipsis),
-          if (to['national_address'] != null) Text('العنوان الوطني: ${_ltr(to['national_address'])}', style: TextStyle(color: c.onSurfaceVariant, fontSize: 13)),
+          if (to['national_address'] != null) Text(trf('العنوان الوطني: :a', {'a': _ltr(to['national_address'])}), style: TextStyle(color: c.onSurfaceVariant, fontSize: 13)),
           const SizedBox(height: 6),
           Wrap(spacing: 6, runSpacing: 6, children: [
             if (s['type'] != null) Chip(label: Text('${s['type']}'), visualDensity: VisualDensity.compact),
-            Chip(label: Text('${s['pieces']} قطعة'), visualDensity: VisualDensity.compact),
-            if (needs['signature'] == true) const Chip(label: Text('توقيع'), visualDensity: VisualDensity.compact),
-            if (needs['photo'] == true) const Chip(label: Text('صورة'), visualDensity: VisualDensity.compact),
-            if (needs['id_check'] == true) const Chip(label: Text('هوية'), visualDensity: VisualDensity.compact),
+            Chip(label: Text(trf(':n قطعة', {'n': '${s['pieces']}'})), visualDensity: VisualDensity.compact),
+            if (needs['signature'] == true) Chip(label: Text(tr('توقيع')), visualDensity: VisualDensity.compact),
+            if (needs['photo'] == true) Chip(label: Text(tr('صورة')), visualDensity: VisualDensity.compact),
+            if (needs['id_check'] == true) Chip(label: Text(tr('هوية')), visualDensity: VisualDensity.compact),
           ]),
           if (cod > 0) ...[
             const SizedBox(height: 6),
             Row(children: [
-              Text('حصّل', style: TextStyle(color: c.onSurfaceVariant)),
+              Text(tr('حصّل'), style: TextStyle(color: c.onSurfaceVariant)),
               const SizedBox(width: 6),
               Text(money(cod), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
             ]),
@@ -297,14 +298,14 @@ class _ShipmentCard extends StatelessWidget {
           if (s['note'] != null) Text('${s['note']}', style: TextStyle(color: c.onSurfaceVariant, fontSize: 13)),
           const SizedBox(height: 10),
           Row(children: [
-            IconButton.outlined(tooltip: 'اتصال', onPressed: () => _open(context, 'tel:${to['phone']}'), icon: const Icon(Icons.call_outlined)),
+            IconButton.outlined(tooltip: tr('اتصال'), onPressed: () => _open(context, 'tel:${to['phone']}'), icon: const Icon(Icons.call_outlined)),
             const SizedBox(width: 6),
-            IconButton.outlined(tooltip: 'الخريطة', onPressed: () => _open(context, _mapUrl), icon: const Icon(Icons.map_outlined)),
+            IconButton.outlined(tooltip: tr('الخريطة'), onPressed: () => _open(context, _mapUrl), icon: const Icon(Icons.map_outlined)),
             const Spacer(),
             if (open) ...[
-              OutlinedButton(onPressed: () => _fail(context), child: const Text('تعذّر')),
+              OutlinedButton(onPressed: () => _fail(context), child: Text(tr('تعذّر'))),
               const SizedBox(width: 8),
-              FilledButton(onPressed: () => _deliver(context), child: const Text('تسليم')),
+              FilledButton(onPressed: () => _deliver(context), child: Text(tr('تسليم'))),
             ],
           ]),
         ]),
@@ -321,7 +322,7 @@ class _FailDialog extends StatefulWidget {
 }
 
 class _FailDialogState extends State<_FailDialog> {
-  static const _reasons = ['المستلم لا يرد', 'المستلم غير موجود', 'العنوان غير صحيح', 'رفض المستلم الاستلام', 'طلب المستلم موعدًا آخر'];
+  static List<String> get _reasons => [tr('المستلم لا يرد'), tr('المستلم غير موجود'), tr('العنوان غير صحيح'), tr('رفض المستلم الاستلام'), tr('طلب المستلم موعدًا آخر')];
   final _note = TextEditingController();
 
   @override
@@ -332,15 +333,15 @@ class _FailDialogState extends State<_FailDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-        title: const Text('تعذّر التسليم'),
+        title: Text(tr('تعذّر التسليم')),
         content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           Wrap(spacing: 6, runSpacing: 6, children: [for (final r in _reasons) ActionChip(label: Text(r), onPressed: () => setState(() => _note.text = r))]),
           const SizedBox(height: 12),
-          TextField(controller: _note, maxLength: 250, decoration: const InputDecoration(labelText: 'السبب')),
+          TextField(controller: _note, maxLength: 250, decoration: InputDecoration(labelText: tr('السبب'))),
         ]),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
-          FilledButton(onPressed: () => _note.text.trim().isEmpty ? toast(context, 'اكتب سبب التعذّر.') : Navigator.pop(context, _note.text.trim()), child: const Text('تسجيل')),
+          TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('إلغاء'))),
+          FilledButton(onPressed: () => _note.text.trim().isEmpty ? toast(context, tr('اكتب سبب التعذّر.')) : Navigator.pop(context, _note.text.trim()), child: Text(tr('تسجيل'))),
         ],
       );
 }
@@ -356,7 +357,7 @@ class _DeliverSheet extends StatefulWidget {
 }
 
 class _DeliverSheetState extends State<_DeliverSheet> {
-  static const _relations = {'self': 'المستلم نفسه', 'family': 'أحد أفراد الأسرة', 'colleague': 'زميل أو موظف استقبال', 'other': 'آخر'};
+  static Map<String, String> get _relations => {'self': tr('المستلم نفسه'), 'family': tr('أحد أفراد الأسرة'), 'colleague': tr('زميل أو موظف استقبال'), 'other': tr('آخر')};
   late final _name = TextEditingController(text: '${(widget.s['receiver'] as Map)['name']}');
   final _code = TextEditingController(), _id = TextEditingController();
   String _relation = 'self';
@@ -431,13 +432,13 @@ class _DeliverSheetState extends State<_DeliverSheet> {
       padding: EdgeInsets.fromLTRB(16, 0, 16, MediaQuery.viewInsetsOf(context).bottom + 16),
       child: SingleChildScrollView(
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('تسليم الشحنة ${_ltr(widget.s['number'])}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+          Text(trf('تسليم الشحنة :n', {'n': _ltr(widget.s['number'])}), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
           const SizedBox(height: 12),
-          TextField(controller: _name, decoration: InputDecoration(labelText: 'اسم المستلم', errorText: _errors['recipient_name'])),
+          TextField(controller: _name, decoration: InputDecoration(labelText: tr('اسم المستلم'), errorText: _errors['recipient_name'])),
           const SizedBox(height: 10),
           DropdownButtonFormField<String>(
             initialValue: _relation,
-            decoration: const InputDecoration(labelText: 'صلته بالمستلم'),
+            decoration: InputDecoration(labelText: tr('صلته بالمستلم')),
             items: [for (final e in _relations.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
             onChanged: (v) => setState(() => _relation = v ?? 'self'),
           ),
@@ -446,19 +447,19 @@ class _DeliverSheetState extends State<_DeliverSheet> {
             controller: _code,
             keyboardType: TextInputType.number,
             textDirection: TextDirection.ltr,
-            decoration: InputDecoration(labelText: 'رمز التسليم', helperText: 'الرمز الذي وصل المستلم في الرسالة', errorText: _errors['code']),
+            decoration: InputDecoration(labelText: tr('رمز التسليم'), helperText: tr('الرمز الذي وصل المستلم في الرسالة'), errorText: _errors['code']),
           ),
           if (_needs['id_check'] == true) ...[
             const SizedBox(height: 10),
-            TextField(controller: _id, keyboardType: TextInputType.number, textDirection: TextDirection.ltr, decoration: InputDecoration(labelText: 'رقم هوية المستلم', errorText: _errors['id_number'])),
+            TextField(controller: _id, keyboardType: TextInputType.number, textDirection: TextDirection.ltr, decoration: InputDecoration(labelText: tr('رقم هوية المستلم'), errorText: _errors['id_number'])),
           ],
           if (cod > 0) ...[
             const SizedBox(height: 14),
-            Text('حصّل ${money(cod)}', style: const TextStyle(fontWeight: FontWeight.w700)),
+            Text(trf('حصّل :v', {'v': money(cod)}), style: const TextStyle(fontWeight: FontWeight.w700)),
             const SizedBox(height: 6),
             SegmentedButton<String>(
               emptySelectionAllowed: true,
-              segments: const [ButtonSegment(value: 'cash', label: Text('نقد')), ButtonSegment(value: 'card', label: Text('شبكة'))],
+              segments: [ButtonSegment(value: 'cash', label: Text(tr('نقد'))), ButtonSegment(value: 'card', label: Text(tr('شبكة')))],
               selected: {?_cod},
               onSelectionChanged: (v) => setState(() => _cod = v.firstOrNull),
             ),
@@ -470,7 +471,7 @@ class _DeliverSheetState extends State<_DeliverSheet> {
               child: OutlinedButton.icon(
                 onPressed: _sign,
                 icon: Icon(_signature != null ? Icons.check_circle_rounded : Icons.draw_outlined),
-                label: Text(_needs['signature'] == true ? 'التوقيع (مطلوب)' : 'التوقيع'),
+                label: Text(_needs['signature'] == true ? tr('التوقيع (مطلوب)') : tr('التوقيع')),
               ),
             ),
             const SizedBox(width: 8),
@@ -478,14 +479,14 @@ class _DeliverSheetState extends State<_DeliverSheet> {
               child: OutlinedButton.icon(
                 onPressed: _shoot,
                 icon: Icon(_photo != null ? Icons.check_circle_rounded : Icons.photo_camera_outlined),
-                label: Text(_needs['photo'] == true ? 'صورة (مطلوبة)' : 'صورة'),
+                label: Text(_needs['photo'] == true ? tr('صورة (مطلوبة)') : tr('صورة')),
               ),
             ),
           ]),
           err('signature'),
           err('photo'),
           const SizedBox(height: 16),
-          FilledButton(onPressed: _busy ? null : _submit, child: _busy ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2)) : const Text('تأكيد التسليم')),
+          FilledButton(onPressed: _busy ? null : _submit, child: _busy ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2)) : Text(tr('تأكيد التسليم'))),
         ]),
       ),
     );
@@ -504,15 +505,15 @@ class _ScanTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (points.isEmpty) {
-      return ListView(padding: const EdgeInsets.all(16), children: const [
-        EmptyState(icon: Icons.warehouse_outlined, title: 'لا توجد محطات فعّالة', subtitle: 'أضف الفروع ومراكز الفرز ونقاط الاستلام من «الشبكة» في لوحة التحكم.'),
+      return ListView(padding: const EdgeInsets.all(16), children: [
+        EmptyState(icon: Icons.warehouse_outlined, title: tr('لا توجد محطات فعّالة'), subtitle: tr('أضف الفروع ومراكز الفرز ونقاط الاستلام من «الشبكة» في لوحة التحكم.')),
       ]);
     }
     final locker = points.firstWhere((p) => p['key'] == point, orElse: () => const {})['type'] == 'locker';
     return ListView(padding: const EdgeInsets.all(16), children: [
       DropdownButtonFormField<String>(
         initialValue: point,
-        decoration: const InputDecoration(labelText: 'المحطة'),
+        decoration: InputDecoration(labelText: tr('المحطة')),
         items: [for (final p in points) DropdownMenuItem(value: '${p['key']}', child: Text('${p['name']}', overflow: TextOverflow.ellipsis))],
         onChanged: onPoint,
       ),
@@ -521,21 +522,21 @@ class _ScanTab extends StatelessWidget {
         onPressed: point == null
             ? null
             : () => Navigator.push(context, MaterialPageRoute(builder: (_) => CodeScanScreen(
-                  title: locker ? 'الإيداع في الخزانة' : 'الاستلام في المحطة',
+                  title: locker ? tr('الإيداع في الخزانة') : tr('الاستلام في المحطة'),
                   onCode: (code) async => _line(await context.read<AppState>().api.courierScan(code, point!)),
                 ))),
         icon: const Icon(Icons.qr_code_scanner_rounded),
-        label: Text(locker ? 'امسح الشحنة لإيداعها' : 'امسح القطع الواصلة'),
+        label: Text(locker ? tr('امسح الشحنة لإيداعها') : tr('امسح القطع الواصلة')),
       ),
       if (context.read<AppState>().user!.can('deliver')) ...[
         const SizedBox(height: 10),
-        OutlinedButton.icon(onPressed: () => _handover(context), icon: const Icon(Icons.how_to_reg_outlined), label: const Text('تسليم شحنة لمستلمها')),
+        OutlinedButton.icon(onPressed: () => _handover(context), icon: const Icon(Icons.how_to_reg_outlined), label: Text(tr('تسليم شحنة لمستلمها'))),
       ],
       const SizedBox(height: 12),
       Text(
           locker
-              ? 'امسح رقم البوليصة أو باركود قطعة، فتُفتح أصغر خانة فارغة تتسع للشحنة ويظهر رقمها. ضع القطع فيها وأغلقها، فيصل المستلمَ رمز الفتح.'
-              : 'امسح باركود كل قطعة أو رقم البوليصة. أول قطعة تنقل الشحنة إلى مركز الفرز، أو تجعلها جاهزة للاستلام إن كانت هذه وجهتها.',
+              ? tr('امسح رقم البوليصة أو باركود قطعة، فتُفتح أصغر خانة فارغة تتسع للشحنة ويظهر رقمها. ضع القطع فيها وأغلقها، فيصل المستلمَ رمز الفتح.')
+              : tr('امسح باركود كل قطعة أو رقم البوليصة. أول قطعة تنقل الشحنة إلى مركز الفرز، أو تجعلها جاهزة للاستلام إن كانت هذه وجهتها.'),
           style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, height: 1.6)),
     ]);
   }
@@ -546,10 +547,10 @@ Future<void> _handover(BuildContext context) async {
   final api = context.read<AppState>().api;
   Map<String, dynamic>? found;
   await Navigator.push(context, MaterialPageRoute(builder: (scan) => CodeScanScreen(
-        title: 'التسليم للمستلم',
+        title: tr('التسليم للمستلم'),
         onCode: (code) async {
           final s = await api.courierLookup(code);
-          if (s['deliverable'] != true) return '${_ltr(s['number'])} · ${s['status_label']} (ليست جاهزة للاستلام)';
+          if (s['deliverable'] != true) return trf(':n · :s (ليست جاهزة للاستلام)', {'n': _ltr(s['number']), 's': '${s['status_label']}'});
           found = s;
           if (scan.mounted) Navigator.pop(scan);
           return _ltr(s['number']);
@@ -557,15 +558,15 @@ Future<void> _handover(BuildContext context) async {
       )));
   if (found == null || !context.mounted) return;
   final ok = await showModalBottomSheet<bool>(context: context, isScrollControlled: true, showDragHandle: true, builder: (_) => _DeliverSheet(found!));
-  if (ok == true && context.mounted) toast(context, 'سُلِّمت الشحنة ${found!['number']}.');
+  if (ok == true && context.mounted) toast(context, trf('سُلِّمت الشحنة :n.', {'n': '${found!['number']}'}));
 }
 
 /// سطر نتيجة المسح: الرقم والحالة وعدد القطع الممسوحة
 String _line(Map<String, dynamic> r) {
-  final pieces = r['total'] != null ? ' · ${r['scanned']}/${r['total']} قطعة' : '';
-  final count = r['count'] != null ? ' · ${r['received'] != null ? '${r['received']}/' : ''}${r['count']} في الكشف' : '';
+  final pieces = r['total'] != null ? ' · ${trf(':done/:total قطعة', {'done': '${r['scanned']}', 'total': '${r['total']}'})}' : '';
+  final count = r['count'] != null ? ' · ${trf(':n في الكشف', {'n': '${r['received'] != null ? '${r['received']}/' : ''}${r['count']}'})}' : '';
   // الإيداع في خزانة: رقم الخانة التي فُتحت
-  if (r['compartment'] != null) return '${_ltr(r['number'])} · الخانة ${_ltr(r['compartment'])}';
+  if (r['compartment'] != null) return trf(':n · الخانة :c', {'n': _ltr(r['number']), 'c': _ltr(r['compartment'])});
   return '${_ltr(r['number'])} · ${r['status']}$pieces$count';
 }
 
@@ -621,8 +622,8 @@ class _CodeScanScreenState extends State<CodeScanScreen> {
         foregroundColor: Colors.white,
         title: Text(widget.title, style: const TextStyle(color: Colors.white)),
         actions: [
-          IconButton(tooltip: 'الفلاش', onPressed: _controller.toggleTorch, icon: const Icon(Icons.flash_on_rounded)),
-          IconButton(tooltip: 'تبديل الكاميرا', onPressed: _controller.switchCamera, icon: const Icon(Icons.cameraswitch_rounded)),
+          IconButton(tooltip: tr('الفلاش'), onPressed: _controller.toggleTorch, icon: const Icon(Icons.flash_on_rounded)),
+          IconButton(tooltip: tr('تبديل الكاميرا'), onPressed: _controller.switchCamera, icon: const Icon(Icons.cameraswitch_rounded)),
         ],
       ),
       body: Column(children: [
@@ -637,7 +638,7 @@ class _CodeScanScreenState extends State<CodeScanScreen> {
                   if (v != null) _handle(v);
                 },
                 errorBuilder: (context, error) => Center(
-                  child: Text('الكاميرا غير متاحة على هذا الجهاز.\nاكتب الرمز في الحقل أدناه.',
+                  child: Text(tr('الكاميرا غير متاحة على هذا الجهاز.\nاكتب الرمز في الحقل أدناه.'),
                       textAlign: TextAlign.center, style: TextStyle(color: Colors.white.withValues(alpha: .85), height: 1.7)),
                 ),
               ),
@@ -668,11 +669,11 @@ class _CodeScanScreenState extends State<CodeScanScreen> {
                           _handle(v);
                           _manual.clear();
                         },
-                        decoration: const InputDecoration(hintText: 'أو اكتب رقم البوليصة أو القطعة', prefixIcon: Icon(Icons.keyboard_rounded)),
+                        decoration: InputDecoration(hintText: tr('أو اكتب رقم البوليصة أو القطعة'), prefixIcon: const Icon(Icons.keyboard_rounded)),
                       ),
                     ),
                     const SizedBox(width: 8),
-                    FilledButton(onPressed: () => Navigator.pop(context), child: const Text('تم')),
+                    FilledButton(onPressed: () => Navigator.pop(context), child: Text(tr('تم'))),
                   ]),
                 ),
                 Expanded(
@@ -706,8 +707,8 @@ class _ManifestsTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = Theme.of(context).colorScheme;
     if (manifests.isEmpty) {
-      return ListView(padding: const EdgeInsets.all(16), children: const [
-        EmptyState(icon: Icons.inventory_2_outlined, title: 'لا توجد كشوف مفتوحة', subtitle: 'تُفتح الكشوف من لوحة التحكم، ثم تُحمَّل وتُستلم بالمسح من هنا.'),
+      return ListView(padding: const EdgeInsets.all(16), children: [
+        EmptyState(icon: Icons.inventory_2_outlined, title: tr('لا توجد كشوف مفتوحة'), subtitle: tr('تُفتح الكشوف من لوحة التحكم، ثم تُحمَّل وتُستلم بالمسح من هنا.')),
       ]);
     }
     return ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), children: [
@@ -716,17 +717,17 @@ class _ManifestsTab extends StatelessWidget {
           clipBehavior: Clip.antiAlias,
           child: ListTile(
             title: Text('${_ltr(m['number'])} · ${m['from']?['name']} ← ${m['to']?['name']}', maxLines: 2, overflow: TextOverflow.ellipsis),
-            subtitle: Text(m['status'] == 'dispatched' ? 'في الطريق · وصل ${m['received']} من ${m['count']}' : 'قيد التحميل · ${m['count']} شحنة', style: TextStyle(color: c.onSurfaceVariant)),
+            subtitle: Text(m['status'] == 'dispatched' ? trf('في الطريق · وصل :r من :n', {'r': '${m['received']}', 'n': '${m['count']}'}) : trf('قيد التحميل · :n شحنة', {'n': '${m['count']}'}), style: TextStyle(color: c.onSurfaceVariant)),
             trailing: FilledButton.tonal(
               onPressed: () async {
                 final load = m['status'] == 'open';
                 await Navigator.push(context, MaterialPageRoute(builder: (_) => CodeScanScreen(
-                      title: '${load ? 'تحميل' : 'استلام'} ${m['number']}',
+                      title: '${load ? tr('تحميل') : tr('استلام')} ${m['number']}',
                       onCode: (code) async => _line(await context.read<AppState>().api.courierManifestScan('${m['key']}', load ? 'load' : 'receive', code)),
                     )));
                 onChanged();
               },
-              child: Text(m['status'] == 'open' ? 'تحميل' : 'استلام'),
+              child: Text(m['status'] == 'open' ? tr('تحميل') : tr('استلام')),
             ),
           ),
         ),

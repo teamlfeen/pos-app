@@ -30,7 +30,7 @@ class AccountScreen extends StatelessWidget {
     final u = app.user!;
     final c = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('حسابي')),
+      appBar: AppBar(title: Text(tr('حسابي'))),
       body: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: [
         Card(
           child: Padding(
@@ -76,8 +76,8 @@ class AccountScreen extends StatelessWidget {
             clipBehavior: Clip.antiAlias,
             child: ListTile(
               leading: const Icon(Icons.account_balance_wallet_outlined),
-              title: const Text('حسابات العملاء'),
-              subtitle: const Text('الرصيد والمتأخرات والفواتير المفتوحة، وإرسال الكشف أو التذكير'),
+              title: Text(tr('حسابات العملاء')),
+              subtitle: Text(tr('الرصيد والمتأخرات والفواتير المفتوحة، وإرسال الكشف أو التذكير')),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CustomersScreen())),
             ),
@@ -89,8 +89,8 @@ class AccountScreen extends StatelessWidget {
             clipBehavior: Clip.antiAlias,
             child: ListTile(
               leading: const Icon(Icons.local_shipping_outlined),
-              title: const Text('حسابات الموردين'),
-              subtitle: const Text('المستحق لكل مورد وأعماره وفواتير المشتريات المفتوحة'),
+              title: Text(tr('حسابات الموردين')),
+              subtitle: Text(tr('المستحق لكل مورد وأعماره وفواتير المشتريات المفتوحة')),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CustomersScreen(suppliers: true))),
             ),
@@ -102,8 +102,8 @@ class AccountScreen extends StatelessWidget {
             clipBehavior: Clip.antiAlias,
             child: ListTile(
               leading: const Icon(Icons.payments_outlined),
-              title: const Text('تحصيلاتي'),
-              subtitle: const Text('تحصيلات اليوم والنقد اللي في عهدتك وحالة كل سند'),
+              title: Text(tr('تحصيلاتي')),
+              subtitle: Text(tr('تحصيلات اليوم والنقد اللي في عهدتك وحالة كل سند')),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MyCollectionsScreen())),
             ),
@@ -115,8 +115,8 @@ class AccountScreen extends StatelessWidget {
             clipBehavior: Clip.antiAlias,
             child: ListTile(
               leading: const Icon(Icons.local_shipping_outlined),
-              title: const Text('الشحنات'),
-              subtitle: const Text('جولتي، والمسح في المحطة، وكشوف التحميل'),
+              title: Text(tr('الشحنات')),
+              subtitle: Text(tr('جولتي، والمسح في المحطة، وكشوف التحميل')),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CourierScreen())),
             ),
@@ -128,8 +128,8 @@ class AccountScreen extends StatelessWidget {
             clipBehavior: Clip.antiAlias,
             child: ListTile(
               leading: const Icon(Icons.delivery_dining_outlined),
-              title: const Text('توصيلاتي'),
-              subtitle: const Text('طلبات المتجر المعيّنة لك، التسليم والتحصيل والعهدة'),
+              title: Text(tr('توصيلاتي')),
+              subtitle: Text(tr('طلبات المتجر المعيّنة لك، التسليم والتحصيل والعهدة')),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const DeliveriesScreen())),
             ),
@@ -144,8 +144,8 @@ class AccountScreen extends StatelessWidget {
               label: Text('${context.select<AppState, int>((a) => a.unread)}'),
               child: const Icon(Icons.notifications_none_rounded),
             ),
-            title: const Text('الإشعارات'),
-            subtitle: const Text('نتيجة طلبات الفواتير والشراء'),
+            title: Text(tr('الإشعارات')),
+            subtitle: Text(tr('نتيجة طلبات الفواتير والشراء')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const NotificationsScreen())),
           ),
@@ -155,8 +155,8 @@ class AccountScreen extends StatelessWidget {
           clipBehavior: Clip.antiAlias,
           child: ListTile(
             leading: const Icon(Icons.card_giftcard_rounded),
-            title: const Text('رصيد بطاقة هدية'),
-            subtitle: const Text('امسح أو اكتب رقم البطاقة وشوف رصيدها وصلاحيتها'),
+            title: Text(tr('رصيد بطاقة هدية')),
+            subtitle: Text(tr('امسح أو اكتب رقم البطاقة وشوف رصيدها وصلاحيتها')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () => showGiftCardCheck(context),
           ),
@@ -167,8 +167,8 @@ class AccountScreen extends StatelessWidget {
             clipBehavior: Clip.antiAlias,
             child: ListTile(
               leading: const Icon(Icons.assignment_outlined),
-              title: const Text('استلام السيارات والأجهزة'),
-              subtitle: const Text('الفحص والصور وتوقيع العميل، وتقرير الفحص له'),
+              title: Text(tr('استلام السيارات والأجهزة')),
+              subtitle: Text(tr('الفحص والصور وتوقيع العميل، وتقرير الفحص له')),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MasterDetail(master: WorkOrdersScreen(), icon: Icons.directions_car_filled_outlined, hint: 'اختر أمر شغل لعرض الفحص والصور والتوقيع.'))),
             ),
@@ -180,8 +180,8 @@ class AccountScreen extends StatelessWidget {
             clipBehavior: Clip.antiAlias,
             child: ListTile(
               leading: const Icon(Icons.swap_horiz_rounded),
-              title: const Text('طلبات تحويل المخزون'),
-              subtitle: const Text('اطلب أصناف لفرعك من المستودع أو فرع ثاني'),
+              title: Text(tr('طلبات تحويل المخزون')),
+              subtitle: Text(tr('اطلب أصناف لفرعك من المستودع أو فرع ثاني')),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TransferRequestsScreen())),
             ),
@@ -193,8 +193,8 @@ class AccountScreen extends StatelessWidget {
             clipBehavior: Clip.antiAlias,
             child: ListTile(
               leading: const Icon(Icons.inventory_2_outlined),
-              title: const Text('طلبات الشراء'),
-              subtitle: const Text('اطلب الأصناف اللي نقصت في فرعك وتابع اعتمادها'),
+              title: Text(tr('طلبات الشراء')),
+              subtitle: Text(tr('اطلب الأصناف اللي نقصت في فرعك وتابع اعتمادها')),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PurchaseRequestsScreen())),
             ),
@@ -209,7 +209,7 @@ class AccountScreen extends StatelessWidget {
             if (!u.intakeOnly)
               ListTile(
                 leading: const Icon(Icons.point_of_sale_rounded),
-                title: const Text('الصندوق الحالي'),
+                title: Text(tr('الصندوق الحالي')),
                 subtitle: Text('${app.register?.name ?? '—'} · ${app.register?.branch.name ?? ''}'),
                 trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: () => pickRegister(context),
@@ -218,8 +218,8 @@ class AccountScreen extends StatelessWidget {
               const Divider(),
               ListTile(
                 leading: const Icon(Icons.receipt_long_rounded),
-                title: const Text('الوردية والفواتير'),
-                subtitle: Text(app.register?.isOpen ?? false ? 'فواتير الوردية، وإعادة الطباعة، وإغلاق الوردية' : 'الوردية مغلقة · افتحها للبيع من الجهاز'),
+                title: Text(tr('الوردية والفواتير')),
+                subtitle: Text(app.register?.isOpen ?? false ? tr('فواتير الوردية، وإعادة الطباعة، وإغلاق الوردية') : tr('الوردية مغلقة · افتحها للبيع من الجهاز')),
                 trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PosInvoicesScreen())),
               ),
@@ -228,8 +228,8 @@ class AccountScreen extends StatelessWidget {
               if (!u.intakeOnly) const Divider(),
               ListTile(
                 leading: const Icon(Icons.print_rounded),
-                title: const Text('طابعة الجهاز'),
-                subtitle: Text(!app.printer.available ? 'لم يُعثر على طابعة · افتح للفحص' : app.printer.enabled ? (app.printer.autoPrint ? 'مفعّلة · تطبع بعد كل بيع' : 'مفعّلة · الطباعة يدويًا') : 'موقوفة'),
+                title: Text(tr('طابعة الجهاز')),
+                subtitle: Text(!app.printer.available ? tr('لم يُعثر على طابعة · افتح للفحص') : app.printer.enabled ? (app.printer.autoPrint ? tr('مفعّلة · تطبع بعد كل بيع') : tr('مفعّلة · الطباعة يدويًا')) : tr('موقوفة')),
                 trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PrinterSettingsScreen())),
               ),
@@ -237,25 +237,25 @@ class AccountScreen extends StatelessWidget {
             const Divider(),
             ListTile(
               leading: const Icon(Icons.store_mall_directory_outlined),
-              title: const Text('فروعي'),
-              subtitle: Text(u.branches.map((b) => b.name).join('، ')),
+              title: Text(tr('فروعي')),
+              subtitle: Text(u.branches.map((b) => b.name).join(tr('، '))),
             ),
             const Divider(),
             ListTile(
               leading: const Icon(Icons.verified_user_outlined),
-              title: const Text('الصلاحيات'),
+              title: Text(tr('الصلاحيات')),
               subtitle: Text([
-                if (u.can('request-invoice')) 'طلب فاتورة',
-                if (u.can('discount')) 'الخصم',
-                if (u.can('sell')) 'البيع',
-                if (u.can('request-purchase')) 'طلب شراء',
-              ].join(' · ').ifEmpty('عرض فقط')),
+                if (u.can('request-invoice')) tr('طلب فاتورة'),
+                if (u.can('discount')) tr('الخصم'),
+                if (u.can('sell')) tr('البيع'),
+                if (u.can('request-purchase')) tr('طلب شراء'),
+              ].join(' · ').ifEmpty(tr('عرض فقط'))),
             ),
             const Divider(),
             ListTile(
               leading: const Icon(Icons.devices_rounded),
-              title: const Text('الأجهزة المتصلة'),
-              subtitle: const Text('الأجهزة التي دخلت منها حسابك في التطبيق'),
+              title: Text(tr('الأجهزة المتصلة')),
+              subtitle: Text(tr('الأجهزة التي دخلت منها حسابك في التطبيق')),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SessionsScreen())),
             ),
@@ -266,14 +266,14 @@ class AccountScreen extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.all(14),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              const Text('المظهر', style: TextStyle(fontWeight: FontWeight.w700)),
+              Text(tr('المظهر'), style: TextStyle(fontWeight: FontWeight.w700)),
               const SizedBox(height: 10),
               SegmentedButton<ThemeMode>(
                 showSelectedIcon: false,
-                segments: const [
-                  ButtonSegment(value: ThemeMode.light, icon: Icon(Icons.light_mode_outlined), label: Text('فاتح')),
-                  ButtonSegment(value: ThemeMode.dark, icon: Icon(Icons.dark_mode_outlined), label: Text('داكن')),
-                  ButtonSegment(value: ThemeMode.system, icon: Icon(Icons.brightness_auto_outlined), label: Text('النظام')),
+                segments: [
+                  ButtonSegment(value: ThemeMode.light, icon: Icon(Icons.light_mode_outlined), label: Text(tr('فاتح'))),
+                  ButtonSegment(value: ThemeMode.dark, icon: Icon(Icons.dark_mode_outlined), label: Text(tr('داكن'))),
+                  ButtonSegment(value: ThemeMode.system, icon: Icon(Icons.brightness_auto_outlined), label: Text(tr('النظام'))),
                 ],
                 selected: {app.themeMode},
                 onSelectionChanged: (s) => app.setTheme(s.first),
@@ -287,16 +287,16 @@ class AccountScreen extends StatelessWidget {
           child: Column(children: [
             ListTile(
               leading: Icon(Icons.logout_rounded, color: c.error),
-              title: Text('تسجيل الخروج', style: TextStyle(color: c.error, fontWeight: FontWeight.w700)),
+              title: Text(tr('تسجيل الخروج'), style: TextStyle(color: c.error, fontWeight: FontWeight.w700)),
               onTap: () async {
                 final ok = await showDialog<bool>(
                   context: context,
                   builder: (ctx) => AlertDialog(
-                    title: const Text('تسجيل الخروج؟'),
-                    content: Text(app.cart.isEmpty ? 'سيتم إلغاء جلسة هذا الجهاز.' : 'في السلة ${app.cartCount} أصناف لم تُرسل وستُحذف.'),
+                    title: Text(tr('تسجيل الخروج؟')),
+                    content: Text(app.cart.isEmpty ? tr('سيتم إلغاء جلسة هذا الجهاز.') : trf('في السلة :n أصناف لم تُرسل وستُحذف.', {'n': app.cartCount})),
                     actions: [
-                      TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('رجوع')),
-                      FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('خروج')),
+                      TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('رجوع'))),
+                      FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('خروج'))),
                     ],
                   ),
                 );

@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import 'models.dart';
+import 'l10n.dart';
 
 /// خطأ من السيرفر برسالة جاهزة للعرض (أول خطأ تحقق أو message).
 class ApiException implements Exception {
@@ -77,9 +78,9 @@ class Api {
     try {
       return await call().timeout(const Duration(seconds: 20));
     } on TimeoutException {
-      throw ApiException('انتهت مهلة الاتصال بالسيرفر.');
+      throw ApiException(tr('انتهت مهلة الاتصال بالسيرفر.'));
     } catch (_) {
-      throw ApiException('تعذّر الاتصال بالسيرفر. تأكد من العنوان والشبكة.');
+      throw ApiException(tr('تعذّر الاتصال بالسيرفر. تأكد من العنوان والشبكة.'));
     }
   }
 
@@ -89,7 +90,7 @@ class Api {
     if (res.statusCode == 401 && retry && sentWith != null && refreshToken != null) {
       final renewed = await _renew(sentWith);
       if (renewed == true) return _send(call, retry: false);
-      if (renewed == null) throw ApiException('تعذّر الاتصال بالسيرفر. تأكد من العنوان والشبكة.');
+      if (renewed == null) throw ApiException(tr('تعذّر الاتصال بالسيرفر. تأكد من العنوان والشبكة.'));
     }
     Map<String, dynamic> body = {};
     try {
@@ -100,11 +101,11 @@ class Api {
 
     if (res.statusCode == 401 && token != null) onUnauthorized?.call();
     String msg = switch (res.statusCode) {
-      401 => 'انتهت الجلسة، سجّل الدخول من جديد.',
-      403 => 'ما عندك صلاحية لهذا الإجراء.',
-      404 => 'غير موجود.',
-      429 => 'طلبات كثيرة، انتظر دقيقة وحاول مرة ثانية.',
-      _ => 'حدث خطأ في السيرفر (${res.statusCode}).',
+      401 => tr('انتهت الجلسة، سجّل الدخول من جديد.'),
+      403 => tr('ما عندك صلاحية لهذا الإجراء.'),
+      404 => tr('غير موجود.'),
+      429 => tr('طلبات كثيرة، انتظر دقيقة وحاول مرة ثانية.'),
+      _ => trf('حدث خطأ في السيرفر (:code).', {'code': res.statusCode}),
     };
     final errors = body['errors'];
     if (errors is Map && errors.isNotEmpty) {

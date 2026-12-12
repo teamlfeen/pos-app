@@ -1,5 +1,14 @@
-/// الترجمة الإنجليزية لنصوص التطبيق: المفتاح هو النص العربي كما يظهر في الكود (TAS-3384)
-const kEn = <String, String>{
+import 'l10n/en_general.dart';
+import 'l10n/en_selling.dart';
+import 'l10n/en_tables.dart';
+import 'l10n/en_transfers.dart';
+import 'l10n/en_workorders.dart';
+
+/// الترجمة الإنجليزية لنصوص التطبيق: المفتاح هو النص العربي كما يظهر في الكود (TAS-3384).
+/// كل مجموعة شاشات في ملفها داخل lib/l10n، وما هنا للوحة التاجر ويغلب عند التكرار
+final kEn = <String, String>{...kEnGeneral, ...kEnSelling, ...kEnTables, ...kEnTransfers, ...kEnWorkorders, ..._merchant};
+
+const _merchant = <String, String>{
   ':n صنف': ':n items',
   ':n عملية': ':n transactions',
   ':n فاتورة': ':n invoices',

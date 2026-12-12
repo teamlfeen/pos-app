@@ -12,6 +12,7 @@ import '../models.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import '../l10n.dart';
 import 'checkout.dart';
 
 const _filters = <String?, String>{null: 'الكل', 'pending': 'بانتظار الكاشير', 'accepted': 'صدرت', 'rejected': 'مرفوضة', 'cancelled': 'ملغاة'};
@@ -77,7 +78,7 @@ class RequestsScreenState extends State<RequestsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('طلباتي'), actions: [IconButton(tooltip: 'تحديث', onPressed: refresh, icon: const Icon(Icons.refresh_rounded))]),
+      appBar: AppBar(title: Text(tr('طلباتي')), actions: [IconButton(tooltip: tr('تحديث'), onPressed: refresh, icon: const Icon(Icons.refresh_rounded))]),
       body: Column(children: [
         SizedBox(
           height: 46,
@@ -86,7 +87,7 @@ class RequestsScreenState extends State<RequestsScreen> {
               Padding(
                 padding: const EdgeInsetsDirectional.only(end: 8, bottom: 6),
                 child: ChoiceChip(
-                  label: Text(f.value,
+                  label: Text(tr(f.value),
                       style: TextStyle(color: _status == f.key ? Theme.of(context).colorScheme.onPrimary : null, fontWeight: _status == f.key ? FontWeight.w700 : null)),
                   selected: _status == f.key,
                   showCheckmark: false,
@@ -101,9 +102,9 @@ class RequestsScreenState extends State<RequestsScreen> {
         if (_loading && _items.isEmpty) const LinearProgressIndicator(minHeight: 2),
         Expanded(
           child: _error != null && _items.isEmpty
-              ? EmptyState(icon: Icons.wifi_off_rounded, title: _error!, action: OutlinedButton(onPressed: refresh, child: const Text('إعادة المحاولة')))
+              ? EmptyState(icon: Icons.wifi_off_rounded, title: _error!, action: OutlinedButton(onPressed: refresh, child: Text(tr('إعادة المحاولة'))))
               : !_loading && _items.isEmpty
-                  ? const EmptyState(icon: Icons.receipt_long_outlined, title: 'لا توجد طلبات', subtitle: 'جهّز السلة وأرسلها للصندوق، وتابع حالتها هنا.')
+                  ? EmptyState(icon: Icons.receipt_long_outlined, title: tr('لا توجد طلبات'), subtitle: tr('جهّز السلة وأرسلها للصندوق، وتابع حالتها هنا.'))
                   : RefreshIndicator(
                       onRefresh: refresh,
                       child: ListView.separated(
@@ -146,7 +147,7 @@ class _RequestTile extends StatelessWidget {
               StatusChip(r.status, r.statusLabel),
             ]),
             const SizedBox(height: 6),
-            Text('${r.items.length} أصناف · ${r.registerName}${r.party != null ? ' · ${r.party}' : ''}', style: TextStyle(color: c.onSurfaceVariant, fontSize: 13)),
+            Text(trf(':n أصناف · :register', {'n': r.items.length, 'register': r.registerName}) + (r.party != null ? ' · ${r.party}' : ''), style: TextStyle(color: c.onSurfaceVariant, fontSize: 13)),
             const SizedBox(height: 8),
             Row(children: [
               Text(dateTime(r.createdAt), style: TextStyle(color: c.onSurfaceVariant, fontSize: 12.5)),
@@ -205,7 +206,7 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
       if (!mounted) return;
       final wasPending = _r?.isPending ?? false;
       setState(() => _r = r);
-      if (wasPending && r.status == 'accepted') toast(context, 'صدرت الفاتورة ${r.invoice?.number ?? ''}');
+      if (wasPending && r.status == 'accepted') toast(context, trf('صدرت الفاتورة :n', {'n': r.invoice?.number ?? ''}));
     } catch (_) {}
   }
 
@@ -213,11 +214,11 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('إلغاء الطلب؟'),
-        content: const Text('سيختفي الطلب من شاشة الكاشير.'),
+        title: Text(tr('إلغاء الطلب؟')),
+        content: Text(tr('سيختفي الطلب من شاشة الكاشير.')),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('رجوع')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('إلغاء الطلب')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('رجوع'))),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('إلغاء الطلب'))),
         ],
       ),
     );
@@ -256,10 +257,10 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
                   const SizedBox(height: 2),
                   Text(
                     switch (r.status) {
-                      'pending' => 'الطلب ظاهر على ${r.registerName}، والكاشير يحصّل ويصدر الفاتورة.',
-                      'accepted' => 'صدرت ${dateTime(r.processedAt)} — أعطِ العميل الرابط أو خلّه يمسح الباركود.',
-                      'rejected' => r.rejectReason == null ? 'رفض الكاشير الطلب.' : 'السبب: ${r.rejectReason}',
-                      _ => 'أُلغي الطلب.',
+                      'pending' => trf('الطلب ظاهر على :register، والكاشير يحصّل ويصدر الفاتورة.', {'register': r.registerName}),
+                      'accepted' => trf('صدرت :time — أعطِ العميل الرابط أو خلّه يمسح الباركود.', {'time': dateTime(r.processedAt)}),
+                      'rejected' => r.rejectReason == null ? tr('رفض الكاشير الطلب.') : trf('السبب: :reason', {'reason': r.rejectReason!}),
+                      _ => tr('أُلغي الطلب.'),
                     },
                     style: TextStyle(color: s.fg.withValues(alpha: .85), height: 1.5),
                   ),
@@ -274,7 +275,7 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
             child: Padding(
               padding: const EdgeInsets.all(14),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                const Text('الأصناف', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+                Text(tr('الأصناف'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
                 const SizedBox(height: 6),
                 for (final it in r.items) ...[
                   Padding(
@@ -300,10 +301,10 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
                 ],
                 const Divider(height: 20),
                 if (r.invoice != null) ...[
-                  InfoRow('الضريبة', money(r.invoice!.vat)),
-                  InfoRow('إجمالي الفاتورة', money(r.invoice!.total), bold: true),
+                  InfoRow(tr('الضريبة'), money(r.invoice!.vat)),
+                  InfoRow(tr('إجمالي الفاتورة'), money(r.invoice!.total), bold: true),
                 ] else
-                  InfoRow('الإجمالي التقديري', money(r.estimatedTotal), bold: true),
+                  InfoRow(tr('الإجمالي التقديري'), money(r.estimatedTotal), bold: true),
               ]),
             ),
           ),
@@ -312,17 +313,17 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
             child: Padding(
               padding: const EdgeInsets.all(14),
               child: Column(children: [
-                InfoRow('الصندوق', r.registerName),
-                InfoRow('الفرع', r.branchName),
-                InfoRow('العميل', r.party ?? 'عميل نقدي'),
-                InfoRow('وقت الطلب', dateTime(r.createdAt)),
-                if (r.notes != null) InfoRow('ملاحظة', r.notes!),
+                InfoRow(tr('الصندوق'), r.registerName),
+                InfoRow(tr('الفرع'), r.branchName),
+                InfoRow(tr('العميل'), r.party ?? tr('عميل نقدي')),
+                InfoRow(tr('وقت الطلب'), dateTime(r.createdAt)),
+                if (r.notes != null) InfoRow(tr('ملاحظة'), r.notes!),
               ]),
             ),
           ),
           if (r.isPending) ...[
             const SizedBox(height: 16),
-            OutlinedButton.icon(onPressed: _busy ? null : _cancel, icon: const Icon(Icons.block_rounded), label: const Text('إلغاء الطلب')),
+            OutlinedButton.icon(onPressed: _busy ? null : _cancel, icon: const Icon(Icons.block_rounded), label: Text(tr('إلغاء الطلب'))),
           ],
         ]),
       ),
@@ -345,7 +346,7 @@ class _InvoiceCard extends StatelessWidget {
   }
 
   Future<void> _open(BuildContext context, String url) async {
-    if (!await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication) && context.mounted) toast(context, 'تعذّر فتح الرابط');
+    if (!await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication) && context.mounted) toast(context, tr('تعذّر فتح الرابط'));
   }
 
   @override
@@ -372,7 +373,7 @@ class _InvoiceCard extends StatelessWidget {
             child: QrImageView(data: link, size: 190, backgroundColor: Colors.white, padding: EdgeInsets.zero),
           ),
           const SizedBox(height: 8),
-          Text('العميل يمسح الباركود ويفتح فاتورته', style: TextStyle(color: c.onSurfaceVariant, fontSize: 12.5)),
+          Text(tr('العميل يمسح الباركود ويفتح فاتورته'), style: TextStyle(color: c.onSurfaceVariant, fontSize: 12.5)),
           const SizedBox(height: 14),
           // جهاز بطابعة مدمجة (Sunmi): الإيصال الحراري على طابعته بدل فتح نسخة A4 في المتصفح
           if (printer.ready && inv.key.isNotEmpty) ...[
@@ -381,7 +382,7 @@ class _InvoiceCard extends StatelessWidget {
               child: FilledButton.icon(
                 onPressed: printer.busy ? null : () => printWithFeedback(context, () => context.read<AppState>().printOnDevice('invoice', inv.key)),
                 icon: printer.busy ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.print_rounded, size: 19),
-                label: Text(printer.busy ? 'جارٍ الطباعة…' : 'طباعة الإيصال'),
+                label: Text(printer.busy ? tr('جارٍ الطباعة…') : tr('طباعة الإيصال')),
               ),
             ),
             const SizedBox(height: 8),
@@ -389,8 +390,8 @@ class _InvoiceCard extends StatelessWidget {
           SizedBox(
             width: double.infinity,
             child: printer.ready
-                ? OutlinedButton.icon(onPressed: () => _open(context, link), icon: const Icon(Icons.open_in_new_rounded, size: 19), label: const Text('فتح الفاتورة'))
-                : FilledButton.icon(onPressed: () => _open(context, link), icon: const Icon(Icons.open_in_new_rounded, size: 19), label: const Text('فتح الفاتورة')),
+                ? OutlinedButton.icon(onPressed: () => _open(context, link), icon: const Icon(Icons.open_in_new_rounded, size: 19), label: Text(tr('فتح الفاتورة')))
+                : FilledButton.icon(onPressed: () => _open(context, link), icon: const Icon(Icons.open_in_new_rounded, size: 19), label: Text(tr('فتح الفاتورة'))),
           ),
           const SizedBox(height: 8),
           Row(children: [
@@ -400,10 +401,10 @@ class _InvoiceCard extends StatelessWidget {
               child: OutlinedButton.icon(
                 onPressed: () {
                   Clipboard.setData(ClipboardData(text: link));
-                  toast(context, 'نُسخ رابط الفاتورة');
+                  toast(context, tr('نُسخ رابط الفاتورة'));
                 },
                 icon: const Icon(Icons.copy_rounded, size: 19),
-                label: const Text('نسخ الرابط'),
+                label: Text(tr('نسخ الرابط')),
               ),
             ),
           ]),

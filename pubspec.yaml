@@ -1,7 +1,7 @@
 name: sabeel_staff
 description: "لفين plus | LFEEN Plus — تطبيق فريق المتجر: البيع والطلبات واستلام السيارات والأجهزة"
 publish_to: 'none'
-version: 1.6.0+7
+version: 1.7.0+8
 
 environment:
   sdk: ^3.9.0

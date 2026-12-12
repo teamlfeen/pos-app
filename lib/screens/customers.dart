@@ -10,9 +10,11 @@ import 'package:url_launcher/url_launcher.dart';
 import '../api.dart';
 import '../l10n.dart';
 import '../models.dart';
+import '../printing.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'checkout.dart' show printWithFeedback;
 import 'collections.dart';
 
 double _d(dynamic v) => v == null ? 0 : (v is num ? v.toDouble() : double.tryParse('$v') ?? 0);
@@ -295,7 +297,15 @@ class _CustomerAccountScreenState extends State<CustomerAccountScreen> {
       if (a['statement_url'] != null)
         Align(
           alignment: AlignmentDirectional.centerStart,
-          child: TextButton.icon(onPressed: () => _open(context, a['statement_url']), icon: const Icon(Icons.open_in_new_rounded, size: 16), label: Text(tr('فتح الكشف'))),
+          child: Wrap(spacing: 4, children: [
+            TextButton.icon(onPressed: () => _open(context, a['statement_url']), icon: const Icon(Icons.open_in_new_rounded, size: 16), label: Text(tr('فتح الكشف'))),
+            if (DevicePrinter.osPrint)
+              TextButton.icon(
+                onPressed: () => printWithFeedback(context, () => OsPrint.printPdf('${a['statement_url']}/pdf', name: tr('كشف حساب'))),
+                icon: const Icon(Icons.print_outlined, size: 16),
+                label: Text(tr('طباعة الكشف')),
+              ),
+          ]),
         ),
       if (balance > 0 && a['side'] != null) ...[
         const SizedBox(height: 12),

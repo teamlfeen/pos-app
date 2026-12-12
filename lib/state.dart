@@ -357,9 +357,15 @@ class AppState extends ChangeNotifier {
     return r;
   }
 
-  /// طباعة على طابعة الجهاز برابط من الخادم ([printLink]) أو برابط جاهز في رد سابق
-  Future<void> printOnDevice(String kind, String key, {bool reprint = false, Map<String, dynamic>? link}) async =>
-      printer.printJob(PrintJob.fromJson(link ?? await api.printLink(kind, key, reprint: reprint)));
+  /// طباعة على الطابعة المختارة برابط من الخادم ([printLink]) بمقاسها، أو برابط جاهز في رد سابق (مقاس 58 لطابعة الجهاز)
+  Future<void> printOnDevice(String kind, String key, {bool reprint = false, Map<String, dynamic>? link}) async {
+    final size = printer.target.size;
+    final ready = link != null && '${link['size'] ?? '58'}' == size ? link : null;
+    await printer.printJob(PrintJob.fromJson(ready ?? await api.printLink(kind, key, reprint: reprint, size: size)));
+  }
+
+  /// طابعات الشبكة في فروعي من إعدادات الطابعات بالموقع
+  Future<List<PrinterTarget>> networkPrinters() async => [for (final p in await api.printers()) PrinterTarget.network(p)];
 
   static String newUuid() {
     final r = Random.secure();

@@ -394,9 +394,12 @@ class Api {
   Future<Map<String, dynamic>> posInvoices(int registerId, {String scope = 'shift', String? q, int page = 1}) =>
       get('/pos/invoices', {'register': registerId, 'scope': scope, 'q': q, 'page': page});
 
-  /// kind: invoice (copy=reprint لإعادة الطباعة) أو gift-card أو kitchen أو session أو test
-  Future<Map<String, dynamic>> printLink(String kind, String key, {bool reprint = false}) async =>
-      (await get('/print/$kind/$key', {if (reprint) 'copy': 'reprint'}))['data'];
+  /// kind: invoice (copy=reprint لإعادة الطباعة) أو gift-card أو kitchen أو session أو test. size: 58 أو 80 أو a4 (قالب بلا A4 يرجع 80)
+  Future<Map<String, dynamic>> printLink(String kind, String key, {bool reprint = false, String size = '58'}) async =>
+      (await get('/print/$kind/$key', {if (reprint) 'copy': 'reprint', if (size != '58') 'size': size}))['data'];
+
+  /// طابعات الشبكة (ESC/POS) في فروع المستخدم: [{id, name, host, port, paper, branch}]
+  Future<List<Map<String, dynamic>>> printers() async => [for (final p in (await get('/printers'))['data'] as List) (p as Map).cast<String, dynamic>()];
 
   Future<Map<String, dynamic>> registerSession(int registerId) async => (await get('/registers/$registerId/session'))['data'];
 

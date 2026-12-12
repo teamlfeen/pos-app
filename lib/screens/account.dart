@@ -228,8 +228,8 @@ class AccountScreen extends StatelessWidget {
               if (!u.intakeOnly) const Divider(),
               ListTile(
                 leading: const Icon(Icons.print_rounded),
-                title: Text(tr('طابعة الجهاز')),
-                subtitle: Text(!app.printer.available ? tr('لم يُعثر على طابعة · افتح للفحص') : app.printer.enabled ? (app.printer.autoPrint ? tr('مفعّلة · تطبع بعد كل بيع') : tr('مفعّلة · الطباعة يدويًا')) : tr('موقوفة')),
+                title: Text(tr('الطابعة')),
+                subtitle: Text(!app.printer.available ? tr('لم يُعثر على طابعة · افتح للفحص') : app.printer.target.isNetwork && app.printer.enabled ? trf('طابعة الشبكة «:name»', {'name': app.printer.target.name}) : app.printer.enabled ? (app.printer.autoPrint ? tr('مفعّلة · تطبع بعد كل بيع') : tr('مفعّلة · الطباعة يدويًا')) : tr('موقوفة')),
                 trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PrinterSettingsScreen())),
               ),

@@ -6,10 +6,12 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../api.dart';
 import '../models.dart';
+import '../printing.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import '../l10n.dart';
+import 'checkout.dart' show printWithFeedback;
 
 /// يجهّز عرض سعر من السلة: لو ما فيه عميل مسجل يطلب الاسم والجوال، ثم يفتح شاشة المشاركة
 Future<void> startQuote(BuildContext context) async {
@@ -152,6 +154,17 @@ class QuoteScreen extends StatelessWidget {
                   ),
                 ),
               ]),
+              if (DevicePrinter.osPrint && quote.pdfUrl != null) ...[
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: () => printWithFeedback(context, () => OsPrint.printPdf(_fix(context, quote.pdfUrl!), name: quote.number)),
+                    icon: const Icon(Icons.print_outlined, size: 19),
+                    label: Text(tr('طباعة')),
+                  ),
+                ),
+              ],
             ]),
           ),
         ),

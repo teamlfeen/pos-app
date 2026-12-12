@@ -410,7 +410,7 @@ class _GroupTile extends StatelessWidget {
     final app = context.watch<AppState>();
     final c = Theme.of(context).colorScheme;
     final inCart = app.cart.where((l) => l.product.parentId == g.parentId).fold<double>(0, (s, l) => s + l.quantity * l.unit.factor);
-    final out = g.stock <= 0;
+    final out = g.stock != null && g.stock! <= 0;
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -426,8 +426,9 @@ class _GroupTile extends StatelessWidget {
                 const SizedBox(height: 4),
                 Wrap(spacing: 8, runSpacing: 2, children: [
                   Text(trf(':n متغير', {'n': g.count}), style: TextStyle(color: c.onSurfaceVariant, fontSize: 12)),
-                  Text(out ? tr('نفد من المعرض') : trf('متوفر :n', {'n': qty(g.stock)}),
-                      style: TextStyle(fontSize: 12, color: out ? c.error : c.onSurfaceVariant, fontWeight: out ? FontWeight.w700 : null)),
+                  if (g.stock != null)
+                    Text(out ? tr('نفد من المعرض') : trf('متوفر :n', {'n': qty(g.stock!)}),
+                        style: TextStyle(fontSize: 12, color: out ? c.error : c.onSurfaceVariant, fontWeight: out ? FontWeight.w700 : null)),
                 ]),
               ]),
             ),

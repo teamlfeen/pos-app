@@ -227,7 +227,7 @@ class VariantGroup {
   VariantGroup({required this.parentId, this.parentKey = '', required this.name, required this.count, required this.priceMin, required this.priceMax, required this.stock, this.image});
 
   factory VariantGroup.fromJson(Map<String, dynamic> j) => VariantGroup(
-      parentId: j['parent_id'], parentKey: j['parent_key'] as String? ?? '', name: '${j['name']}', count: j['count'] ?? 0, priceMin: _d(j['price_min']), priceMax: _d(j['price_max']), stock: _d(j['stock']), image: j['image']?.toString());
+      parentId: j['parent_id'], parentKey: j['parent_key'] as String? ?? '', name: '${j['name']}', count: j['count'] ?? 0, priceMin: _d(j['price_min']), priceMax: _d(j['price_max']), stock: j['stock'] == null ? null : _d(j['stock']), image: j['image']?.toString());
 
   final int parentId;
   final String parentKey;
@@ -236,7 +236,9 @@ class VariantGroup {
   final int count;
   final double priceMin;
   final double priceMax;
-  final double stock;
+
+  /// null = الأحجام لا تتتبع المخزون (صنف يُحضَّر عند البيع أو خدمة)
+  final double? stock;
 }
 
 class VariantOption {

@@ -939,6 +939,7 @@ class _ModifiersSheetState extends State<_ModifiersSheet> {
                       FilterChip(
                         label: Text(o.price > 0 ? '${o.name}  +${money(o.price)}' : o.name),
                         selected: _picked[g.id]!.contains(o.id),
+                        labelStyle: TextStyle(color: _picked[g.id]!.contains(o.id) ? c.onPrimary : null),
                         showCheckmark: !g.single,
                         onSelected: (_) => _toggle(g, o),
                       ),

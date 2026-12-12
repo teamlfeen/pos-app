@@ -197,8 +197,9 @@ class DevicePrinter extends ChangeNotifier {
     try {
       final issue = await problem();
       if (issue != null) throw PrinterException(issue);
-      if (target.kind == 'network') return await NetworkPrinter.printJob(job, target.host!, target.port);
-      if (target.kind == 'os') return await OsPrint.printJob(job);
+      // طابعة شبكة بورق A4 (مكتبية لا ESC/POS) تُطبع من نافذة الطباعة كـ AirPrint
+      if (target.kind == 'network' && job.size != 'a4') return await NetworkPrinter.printJob(job, target.host!, target.port);
+      if (target.kind != 'device') return await OsPrint.printJob(job);
       if (sunmi != true) {
         // بلا خدمة Sunmi: صفحة الإيصال نفسها إلى خدمة الطباعة في أندرويد (يختار الموظف الطابعة المدمجة مرة)
         await ReceiptRenderer._channel.invokeMethod('systemPrint', {'url': job.url, 'name': 'lfeen-receipt'});

@@ -160,4 +160,8 @@ const kEnTables = <String, String>{
   'متأخرة :n يوم': ':n days overdue',
   'ملاحظة (اختياري)': 'Note (optional)',
   'تأكيد الاستلام': 'Confirm receipt',
+  // أحجام الصنف (TAS-3404)
+  'الحجم': 'Size',
+  ':n أحجام': ':n sizes',
+  'يبدأ من :v': 'From :v',
 };

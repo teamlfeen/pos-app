@@ -516,7 +516,8 @@ class _VariantSheetState extends State<_VariantSheet> {
                   Wrap(spacing: 8, runSpacing: 8, children: [
                     for (final val in o.values)
                       _ValueChip(
-                        label: val,
+                        // الأحجام (TAS-3404): اسم الحجم بلغة الواجهة وسعره على الشريحة
+                        label: set.sizes ? _sizeLabel(set, o.name, val) : val,
                         selected: _picked[o.name] == val,
                         available: set.available(o.name, val, _picked),
                         onTap: () => setState(() => _picked[o.name] == val ? _picked.remove(o.name) : _picked[o.name] = val),
@@ -566,6 +567,11 @@ class _VariantSheetState extends State<_VariantSheet> {
       ),
     );
   }
+}
+
+String _sizeLabel(VariantSet set, String option, String value) {
+  final v = set.variants.where((v) => v.variant[option] == value).firstOrNull;
+  return v == null ? value : '${v.variantShown}  ${money(v.price)}';
 }
 
 class _ValueChip extends StatelessWidget {

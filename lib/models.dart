@@ -144,6 +144,7 @@ class Product {
     this.warrantyMonths,
     this.parentId,
     this.variant = const {},
+    this.variantEn,
     this.group,
     this.bundle = const [],
     this.image,
@@ -166,6 +167,7 @@ class Product {
         warrantyMonths: j['warranty_months'] as int?,
         parentId: j['parent_id'] as int?,
         variant: j['variant'] is Map ? (j['variant'] as Map).map((k, v) => MapEntry('$k', '$v')) : const {},
+        variantEn: (j['variant_en'] as String?)?.trim().isEmpty ?? true ? null : j['variant_en'] as String,
         group: j['group'] == null ? null : VariantGroup.fromJson(j['group']),
         bundle: ((j['bundle'] ?? []) as List).map((e) => BundlePart(name: '${e['name']}', quantity: _d(e['quantity']))).toList(),
         image: j['image']?.toString(),
@@ -191,6 +193,8 @@ class Product {
   /// متغير من صنف أب (اللون/المقاس…)
   final int? parentId;
   final Map<String, String> variant;
+  /// اسم الحجم بالإنجليزية (TAS-3404)
+  final String? variantEn;
   /// في القائمة المجمّعة: الكرت يمثل كل متغيرات الأب
   final VariantGroup? group;
   /// طقم/باقة: مكوناته (المخزون = أطقم متاحة من مكونات موقع الصندوق)
@@ -202,6 +206,9 @@ class Product {
   bool get isBundle => bundle.isNotEmpty;
 
   String get variantLabel => variant.values.join(' / ');
+
+  /// اسم المتغير بلغة الواجهة: الحجم بالإنجليزية إن كُتب
+  String get variantShown => L10n.en && variantEn != null ? variantEn! : variantLabel;
 
   /// الوحدة الأساسية أولاً ثم العلب/الكراتين
   List<ProductUnit> get allUnits => [ProductUnit(id: null, name: unit, factor: 1, price: price), ...units];
@@ -243,7 +250,7 @@ class VariantOption {
 
 /// كل متغيرات صنف أب مع خياراته
 class VariantSet {
-  VariantSet(this.parentId, this.parentKey, this.name, this.options, this.variants);
+  VariantSet(this.parentId, this.parentKey, this.name, this.options, this.variants, {this.sizes = false});
 
   factory VariantSet.fromJson(Map<String, dynamic> j) => VariantSet(
         j['parent']['id'],
@@ -251,6 +258,7 @@ class VariantSet {
         '${j['parent']['name']}',
         ((j['parent']['options'] ?? []) as List).map((e) => VariantOption.fromJson(e)).toList(),
         ((j['data'] ?? []) as List).map((e) => Product.fromJson(e)).toList(),
+        sizes: j['parent']['sizes'] == true,
       );
 
   final int parentId;
@@ -258,6 +266,8 @@ class VariantSet {
   final String name;
   final List<VariantOption> options;
   final List<Product> variants;
+  /// أحجام الصنف (TAS-3404): خيار واحد يُختار مع الإضافات في نافذة واحدة
+  final bool sizes;
 
   /// المتغير المطابق لكل الاختيارات
   Product? match(Map<String, String> picked) =>

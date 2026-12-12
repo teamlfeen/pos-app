@@ -717,8 +717,11 @@ class _MenuScreenState extends State<_MenuScreen> {
   }
 
   Future<void> _pick(Product p) async {
-    if (p.modifiers.isEmpty) return Navigator.pop(context, _Line(productId: p.id, name: p.name, unitPrice: p.price, product: p));
-    final line = await showModalBottomSheet<_Line>(context: context, isScrollControlled: true, showDragHandle: true, builder: (_) => _ModifiersSheet(product: p));
+    final group = p.group;
+    if (group == null && p.modifiers.isEmpty) return Navigator.pop(context, _Line(productId: p.id, name: p.name, unitPrice: p.price, product: p));
+    // صنف بأحجام أو متغيرات (TAS-3404): الحجم ثم الإضافات في النافذة نفسها
+    final line = await showModalBottomSheet<_Line>(
+        context: context, isScrollControlled: true, showDragHandle: true, builder: (_) => _ModifiersSheet(product: p, parentKey: group?.parentKey, registerId: widget.registerId, out: _out));
     if (line != null && mounted) Navigator.pop(context, line);
   }
 
@@ -776,19 +779,22 @@ class _MenuScreenState extends State<_MenuScreen> {
                             return ListTile(
                               enabled: !out,
                               leading: Opacity(opacity: out ? .4 : 1, child: ProductThumb(image: p.image, child: Icon(Icons.restaurant_rounded, color: c.onSurfaceVariant))),
-                              title: Text(p.name, style: TextStyle(fontWeight: FontWeight.w600, decoration: out ? TextDecoration.lineThrough : null)),
+                              title: Text(p.group?.name ?? p.name, style: TextStyle(fontWeight: FontWeight.w600, decoration: out ? TextDecoration.lineThrough : null)),
                               subtitle: out
                                   ? Text(tr('نفد اليوم'))
-                                  : p.modifiers.isEmpty
-                                      ? null
-                                      : Text(p.modifiers.map((g) => g.name).join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis),
+                                  : p.group != null
+                                      ? Text(trf(':n أحجام', {'n': p.group!.count}))
+                                      : p.modifiers.isEmpty
+                                          ? null
+                                          : Text(p.modifiers.map((g) => g.name).join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis),
                               trailing: out
                                   ? Container(
                                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                                       decoration: BoxDecoration(border: Border.all(color: c.outline), borderRadius: BorderRadius.circular(6)),
                                       child: Text(tr('نفد'), style: const TextStyle(fontWeight: FontWeight.w700)),
                                     )
-                                  : Text(money(p.price), style: const TextStyle(fontWeight: FontWeight.w700)),
+                                  : Text(p.group != null && p.group!.priceMax > p.group!.priceMin ? trf('يبدأ من :v', {'v': money(p.group!.priceMin)}) : money(p.group?.priceMin ?? p.price),
+                                      style: const TextStyle(fontWeight: FontWeight.w700)),
                               onTap: out ? null : () => _pick(p),
                             );
                           },
@@ -799,22 +805,61 @@ class _MenuScreenState extends State<_MenuScreen> {
   }
 }
 
-/// اختيار الإضافات والكمية والملاحظة للصنف. المجموعة الإجبارية تُختار قبل الإضافة، والخيار الافتراضي مختار مسبقًا
+/// اختيار الحجم (إن كان للصنف أحجام) ثم الإضافات والكمية والملاحظة. المجموعة الإجبارية تُختار قبل الإضافة، والخيار الافتراضي مختار مسبقًا،
+/// وتبديل الحجم يبقي ما اختير من إضافات موجودة فيه
 class _ModifiersSheet extends StatefulWidget {
-  const _ModifiersSheet({required this.product});
+  const _ModifiersSheet({required this.product, this.parentKey, this.registerId, this.out = const {}});
 
   final Product product;
+  final String? parentKey;
+  final int? registerId;
+  final Set<int> out;
 
   @override
   State<_ModifiersSheet> createState() => _ModifiersSheetState();
 }
 
 class _ModifiersSheetState extends State<_ModifiersSheet> {
-  late final Map<int, Set<int>> _picked = {
-    for (final g in widget.product.modifiers) g.id: g.options.where((o) => o.isDefault).take(g.max ?? 1000).map((o) => o.id).toSet(),
-  };
+  late Product _p = widget.product;
+  VariantSet? _set;
+  String? _error;
+  late Map<int, Set<int>> _picked = _defaults(_p);
   double _qty = 1;
   final _note = TextEditingController();
+
+  static Map<int, Set<int>> _defaults(Product p, [Set<int> keep = const {}]) => {
+        for (final g in p.modifiers)
+          g.id: (keep.isEmpty ? g.options.where((o) => o.isDefault) : g.options.where((o) => keep.contains(o.id))).take(g.max ?? 1000).map((o) => o.id).toSet(),
+      };
+
+  bool _isOut(Product v) => widget.out.contains(v.id) || (v.stock != null && v.stock! <= 0 && v.type == 'stock');
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.parentKey != null) _load();
+  }
+
+  Future<void> _load() async {
+    final app = context.read<AppState>();
+    try {
+      final set = await app.api.variants(widget.parentKey!, widget.registerId ?? app.register!.id);
+      if (!mounted) return;
+      setState(() {
+        _set = set;
+        final first = set.variants.where((v) => !_isOut(v)).firstOrNull ?? set.variants.firstOrNull;
+        if (first != null) _choose(first);
+      });
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    }
+  }
+
+  void _choose(Product v) {
+    final keep = {for (final s in _picked.values) ...s};
+    _p = v;
+    _picked = _defaults(v, keep);
+  }
 
   @override
   void dispose() {
@@ -835,11 +880,15 @@ class _ModifiersSheetState extends State<_ModifiersSheet> {
     });
   }
 
-  List<ModifierGroup> get _missing => widget.product.modifiers.where((g) => _picked[g.id]!.length < g.min).toList();
+  List<ModifierGroup> get _missing => _p.modifiers.where((g) => _picked[g.id]!.length < g.min).toList();
 
   @override
   Widget build(BuildContext context) {
-    final p = widget.product, c = Theme.of(context).colorScheme;
+    final p = _p, c = Theme.of(context).colorScheme, set = _set;
+    if (widget.parentKey != null && set == null) {
+      return SafeArea(child: SizedBox(height: 180, child: Center(child: _error != null ? Padding(padding: const EdgeInsets.all(20), child: ErrorBox(_error!)) : const CircularProgressIndicator())));
+    }
+    final title = set?.name ?? p.name;
     final chosen = [
       for (final g in p.modifiers)
         for (final o in g.options)
@@ -856,12 +905,27 @@ class _ModifiersSheetState extends State<_ModifiersSheet> {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
               child: Row(children: [
-                Expanded(child: Text(p.name, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700))),
+                Expanded(child: Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700))),
                 Text(money(p.price), style: TextStyle(color: c.onSurfaceVariant)),
               ]),
             ),
             Flexible(
               child: ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(20, 8, 20, 8), children: [
+                if (set != null) ...[
+                  Padding(
+                    padding: const EdgeInsets.only(top: 10, bottom: 6),
+                    child: Text('${set.options.map((o) => tr(o.name)).join(' / ')} · ${tr('إجباري')} · ${tr('خيار واحد')}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                  ),
+                  Wrap(spacing: 8, runSpacing: 8, children: [
+                    for (final v in set.variants)
+                      ChoiceChip(
+                        label: Text('${v.variantShown}  ${money(v.price)}'),
+                        selected: v.id == p.id,
+                        showCheckmark: false,
+                        onSelected: _isOut(v) ? null : (_) => setState(() => _choose(v)),
+                      ),
+                  ]),
+                ],
                 for (final g in p.modifiers) ...[
                   Padding(
                     padding: const EdgeInsets.only(top: 10, bottom: 6),

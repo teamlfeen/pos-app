@@ -47,6 +47,9 @@ class Api {
   String baseUrl;
   String? token;
   String? refreshToken;
+
+  /// لغة رسائل الخادم وتسمياته (X-Locale)
+  String locale = 'ar';
   void Function()? onUnauthorized;
 
   /// يُستدعى بعد كل تجديد لحفظ التوكنين الجديدين
@@ -66,6 +69,7 @@ class Api {
   Map<String, String> get _headers => {
         'Accept': 'application/json',
         'Content-Type': 'application/json',
+        'X-Locale': locale,
         if (token != null) 'Authorization': 'Bearer $token',
       };
 

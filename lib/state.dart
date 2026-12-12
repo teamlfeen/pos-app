@@ -3,9 +3,11 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api.dart';
+import 'l10n.dart';
 import 'models.dart';
 import 'printing.dart';
 
@@ -13,7 +15,7 @@ import 'printing.dart';
 const kDefaultServer = String.fromEnvironment('LFEEN_SERVER', defaultValue: 'https://pos.lfeen.com');
 
 /// إصدار التطبيق الظاهر للمستخدم ويُرسل مع بيانات الجهاز (يطابق version في pubspec.yaml)
-const kAppVersion = String.fromEnvironment('APP_VERSION', defaultValue: '1.4.0');
+const kAppVersion = String.fromEnvironment('APP_VERSION', defaultValue: '1.6.0');
 
 /// سطر في السلة: الصنف + الوحدة (null = الأساسية) + الكمية + الخصم
 class CartLine {
@@ -35,14 +37,16 @@ class CartLine {
 }
 
 class AppState extends ChangeNotifier {
-  AppState(this._prefs, {String? defaultServer})
-      : api = Api(baseUrl: defaultServer ?? kDefaultServer, token: _prefs.getString('token'), refreshToken: _prefs.getString('refresh')) {
+  AppState(this._prefs, {String? defaultServer, http.Client? client})
+      : api = Api(baseUrl: defaultServer ?? kDefaultServer, token: _prefs.getString('token'), refreshToken: _prefs.getString('refresh'), client: client) {
     api.onUnauthorized = () => _clearSession(notify: true);
     api.onTokens = (access, refresh) async {
       await _prefs.setString('token', access);
       await _prefs.setString('refresh', refresh);
     };
     themeMode = ThemeMode.values.byName(_prefs.getString('theme') ?? 'system');
+    _applyLocale(_prefs.getString('locale') ?? 'ar');
+    sellMode = _prefs.getBool('sellMode') ?? false;
     printer.addListener(notifyListeners); // حالة الطابعة (مشغولة، مفعّلة) تُحدّث الشاشات
   }
 
@@ -61,10 +65,38 @@ class AppState extends ChangeNotifier {
   ThemeMode themeMode = ThemeMode.system;
   bool booting = true;
 
+  // ── لفين بلس (TAS-3384): لوحة التاجر لمن له التقارير، والبيع والإرسال للصندوق لكل موظف ──
+  /// بيانات GET /merchant/home: المنشأة والفروع والفترات والتبويبات المتاحة
+  Map<String, dynamic>? merchant;
+
+  /// المالك والمدير في شاشة البيع بدل لوحة التاجر (يختارها من «المزيد» ويعود من «حسابي»)
+  bool sellMode = false;
+
+  bool get hasDashboard => merchant?['tabs']?['dashboard'] == true;
+  bool get merchantMode => hasDashboard && !sellMode;
+  bool merchantTab(String k) => merchant?['tabs']?[k] == true;
+
+  Future<void> loadMerchant() async {
+    try {
+      merchant = await api.get('/merchant/home');
+      setUnread((merchant?['unread_notifications'] as num?)?.toInt() ?? unread);
+    } on ApiException {
+      merchant = null;
+    }
+  }
+
+  void setSellMode(bool on) {
+    sellMode = on;
+    _prefs.setBool('sellMode', on);
+    notifyListeners();
+  }
+
   // ── الإشعارات: سحب دوري (ما فيه Firebase) — incoming = إشعار جديد ما انعرض بعد ──
   int unread = 0;
   StaffNote? incoming;
   Timer? _notePoll;
+
+  void stopNotes() => _notePoll?.cancel();
 
   void startNotes() {
     _notePoll?.cancel();
@@ -108,7 +140,7 @@ class AppState extends ChangeNotifier {
     if (api.token != null) {
       try {
         user = await api.me();
-        await loadRegisters();
+        await Future.wait([loadRegisters(), loadMerchant()]);
         startNotes();
         reportDevice();
       } on ApiException catch (e) {
@@ -138,7 +170,7 @@ class AppState extends ChangeNotifier {
     } else {
       await _prefs.remove('refresh');
     }
-    await loadRegisters();
+    await Future.wait([loadRegisters(), loadMerchant()]);
     startNotes();
     reportDevice();
     notifyListeners();
@@ -156,6 +188,7 @@ class AppState extends ChangeNotifier {
     api.token = null;
     api.refreshToken = null;
     user = null;
+    merchant = null;
     register = null;
     registers = [];
     cart.clear();
@@ -356,5 +389,24 @@ class AppState extends ChangeNotifier {
     themeMode = m;
     _prefs.setString('theme', m.name);
     notifyListeners();
+  }
+
+  // ── اللغة: العربية أو الإنجليزية، والخادم يرد بها (X-Locale) ──
+  Locale locale = const Locale('ar');
+
+  void _applyLocale(String code) {
+    locale = Locale(code == 'en' ? 'en' : 'ar');
+    L10n.code = locale.languageCode;
+    api.locale = locale.languageCode;
+  }
+
+  Future<void> setLocale(String code) async {
+    _applyLocale(code);
+    await _prefs.setString('locale', locale.languageCode);
+    notifyListeners();
+    if (signedIn) {
+      await loadMerchant();
+      notifyListeners();
+    }
   }
 }

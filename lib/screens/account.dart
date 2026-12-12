@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../adaptive.dart';
+import '../l10n.dart';
 import '../state.dart';
 import '../widgets.dart';
 import 'attendance_card.dart';
@@ -53,6 +54,20 @@ class AccountScreen extends StatelessWidget {
             ]),
           ),
         ),
+        // المالك والمدير في شاشة البيع: العودة إلى لوحة التاجر (TAS-3384)
+        if (app.hasDashboard) ...[
+          const SizedBox(height: 12),
+          Card(
+            clipBehavior: Clip.antiAlias,
+            child: ListTile(
+              leading: const Icon(Icons.space_dashboard_outlined),
+              title: Text(tr('لوحة التاجر')),
+              subtitle: Text(tr('الأرقام والمبيعات والمخزون وقائمة الموقع كاملة')),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => app.setSellMode(false),
+            ),
+          ),
+        ],
         const SizedBox(height: 12),
         const AttendanceCard(),
         const SizedBox(height: 12),

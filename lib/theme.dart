@@ -1,5 +1,8 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+
+import 'l10n.dart';
 
 /// هوية لفين: أبيض وأسود فقط (فاتح/داكن)، الحبر ينقلب مع الوضع.
 /// counter = جهاز كاشير بطابعة مدمجة (Sunmi وما يشبهه): أزرار وتنقّل أكبر لليد على الشاشة الصغيرة (TAS-3286)
@@ -94,13 +97,30 @@ ThemeData buildTheme(Brightness b, {bool counter = false}) {
     snackBarTheme: SnackBarThemeData(behavior: SnackBarBehavior.floating, backgroundColor: ink, contentTextStyle: TextStyle(fontFamily: 'Riyaz', color: onInk)),
     badgeTheme: BadgeThemeData(backgroundColor: ink, textColor: onInk),
     progressIndicatorTheme: ProgressIndicatorThemeData(color: ink),
+    // عناصر iOS (شريط التبويبات، والعنوان الكبير، والسحب للتحديث) بخط لفين وألوانه (TAS-3384)
+    cupertinoOverrideTheme: CupertinoThemeData(
+      brightness: b,
+      primaryColor: ink,
+      barBackgroundColor: surface.withValues(alpha: .92),
+      scaffoldBackgroundColor: bg,
+      textTheme: CupertinoTextThemeData(
+        primaryColor: ink,
+        textStyle: TextStyle(fontFamily: 'Riyaz', fontSize: 16, color: ink),
+        navTitleTextStyle: TextStyle(fontFamily: 'Riyaz', fontSize: 17, fontWeight: FontWeight.w700, color: ink),
+        navLargeTitleTextStyle: TextStyle(fontFamily: 'Riyaz', fontSize: 30, fontWeight: FontWeight.w700, color: ink, height: 1.25),
+        navActionTextStyle: TextStyle(fontFamily: 'Riyaz', fontSize: 16, color: ink),
+        tabLabelTextStyle: TextStyle(fontFamily: 'Riyaz', fontSize: 11, color: muted),
+        actionTextStyle: TextStyle(fontFamily: 'Riyaz', fontSize: 16, color: ink),
+        pickerTextStyle: TextStyle(fontFamily: 'Riyaz', fontSize: 20, color: ink),
+      ),
+    ),
   );
 }
 
 final _money = NumberFormat('#,##0.00', 'en');
 final _qty = NumberFormat('#,##0.###', 'en');
 
-String money(double v) => '${_money.format(v)} ر.س';
+String money(double v) => '${_money.format(v)} ${tr('ر.س')}';
 String qty(double v) => _qty.format(v);
 // بدون «/» (خط رياض يحوّل 1/2 لكسر ½)، ومعزول LTR حتى ما ينقلب ترتيبه داخل النص العربي
 String dateTime(DateTime? d) => d == null ? '—' : '\u2066${DateFormat('yyyy-MM-dd  HH:mm', 'en').format(d)}\u2069';

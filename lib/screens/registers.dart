@@ -17,6 +17,8 @@ class RegistersScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(
         title: const Text('اختر الصندوق'),
+        // المالك والمدير جاءا من لوحة التاجر: رجوع إليها (TAS-3384)
+        leading: app.hasDashboard ? BackButton(onPressed: () => app.setSellMode(false)) : null,
         actions: [IconButton(tooltip: 'تسجيل الخروج', onPressed: app.logout, icon: const Icon(Icons.logout_rounded))],
       ),
       body: RegisterList(onPick: app.selectRegister),

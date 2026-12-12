@@ -1,11 +1,21 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api.dart';
+import 'l10n.dart';
 import 'models.dart';
+import 'printing.dart';
+
+/// خادم التطبيق: pos.lfeen.com، ويُغيَّر عند البناء فقط (--dart-define=LFEEN_SERVER=<الرابط>). لا يختاره المستخدم (طلب حسن 10/12)
+const kDefaultServer = String.fromEnvironment('LFEEN_SERVER', defaultValue: 'https://pos.lfeen.com');
+
+/// إصدار التطبيق الظاهر للمستخدم ويُرسل مع بيانات الجهاز (يطابق version في pubspec.yaml)
+const kAppVersion = String.fromEnvironment('APP_VERSION', defaultValue: '1.6.0');
 
 /// سطر في السلة: الصنف + الوحدة (null = الأساسية) + الكمية + الخصم
 class CartLine {
@@ -27,14 +37,24 @@ class CartLine {
 }
 
 class AppState extends ChangeNotifier {
-  AppState(this._prefs, {String? defaultServer})
-      : api = Api(baseUrl: _prefs.getString('server') ?? defaultServer ?? 'http://192.168.1.10:8090', token: _prefs.getString('token')) {
+  AppState(this._prefs, {String? defaultServer, http.Client? client})
+      : api = Api(baseUrl: defaultServer ?? kDefaultServer, token: _prefs.getString('token'), refreshToken: _prefs.getString('refresh'), client: client) {
     api.onUnauthorized = () => _clearSession(notify: true);
+    api.onTokens = (access, refresh) async {
+      await _prefs.setString('token', access);
+      await _prefs.setString('refresh', refresh);
+    };
     themeMode = ThemeMode.values.byName(_prefs.getString('theme') ?? 'system');
+    _applyLocale(_prefs.getString('locale') ?? 'ar');
+    sellMode = _prefs.getBool('sellMode') ?? false;
+    printer.addListener(notifyListeners); // حالة الطابعة (مشغولة، مفعّلة) تُحدّث الشاشات
   }
 
   final SharedPreferences _prefs;
   final Api api;
+
+  /// طابعة الجهاز المدمجة (Sunmi)، تُكشف عند التشغيل
+  late final DevicePrinter printer = DevicePrinter(_prefs)..detect();
 
   User? user;
   List<Register> registers = [];
@@ -45,10 +65,38 @@ class AppState extends ChangeNotifier {
   ThemeMode themeMode = ThemeMode.system;
   bool booting = true;
 
+  // ── لفين بلس (TAS-3384): لوحة التاجر لمن له التقارير، والبيع والإرسال للصندوق لكل موظف ──
+  /// بيانات GET /merchant/home: المنشأة والفروع والفترات والتبويبات المتاحة
+  Map<String, dynamic>? merchant;
+
+  /// المالك والمدير في شاشة البيع بدل لوحة التاجر (يختارها من «المزيد» ويعود من «حسابي»)
+  bool sellMode = false;
+
+  bool get hasDashboard => merchant?['tabs']?['dashboard'] == true;
+  bool get merchantMode => hasDashboard && !sellMode;
+  bool merchantTab(String k) => merchant?['tabs']?[k] == true;
+
+  Future<void> loadMerchant() async {
+    try {
+      merchant = await api.get('/merchant/home');
+      setUnread((merchant?['unread_notifications'] as num?)?.toInt() ?? unread);
+    } on ApiException {
+      merchant = null;
+    }
+  }
+
+  void setSellMode(bool on) {
+    sellMode = on;
+    _prefs.setBool('sellMode', on);
+    notifyListeners();
+  }
+
   // ── الإشعارات: سحب دوري (ما فيه Firebase) — incoming = إشعار جديد ما انعرض بعد ──
   int unread = 0;
   StaffNote? incoming;
   Timer? _notePoll;
+
+  void stopNotes() => _notePoll?.cancel();
 
   void startNotes() {
     _notePoll?.cancel();
@@ -92,8 +140,9 @@ class AppState extends ChangeNotifier {
     if (api.token != null) {
       try {
         user = await api.me();
-        await loadRegisters();
+        await Future.wait([loadRegisters(), loadMerchant()]);
         startNotes();
+        reportDevice();
       } on ApiException catch (e) {
         if (e.unauthorized) await _clearSession();
       }
@@ -102,15 +151,28 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> login(String server, String email, String password) async {
+  /// [login] بريد أو جوال. يرمي TwoFactorRequired إن طلب الخادم رمز تحقق، ثم [verifyLogin]
+  Future<void> login(String server, String login, String password) async {
     api.baseUrl = server.trim();
-    final (token, u) = await api.login(email.trim(), password, _deviceName());
+    await _open(await api.login(login.trim(), password, _deviceName(), deviceId: await _deviceId(), platform: _platform()));
+  }
+
+  Future<void> verifyLogin(String challenge, String code) async => _open(await api.twoFactor(challenge, code.trim()));
+
+  Future<void> _open((String, String?, User) session) async {
+    final (token, refresh, u) = session;
     api.token = token;
+    api.refreshToken = refresh;
     user = u;
-    await _prefs.setString('server', api.baseUrl);
     await _prefs.setString('token', token);
-    await loadRegisters();
+    if (refresh != null) {
+      await _prefs.setString('refresh', refresh);
+    } else {
+      await _prefs.remove('refresh');
+    }
+    await Future.wait([loadRegisters(), loadMerchant()]);
     startNotes();
+    reportDevice();
     notifyListeners();
   }
 
@@ -124,16 +186,53 @@ class AppState extends ChangeNotifier {
     unread = 0;
     incoming = null;
     api.token = null;
+    api.refreshToken = null;
     user = null;
+    merchant = null;
     register = null;
     registers = [];
     cart.clear();
     customer = null;
     await _prefs.remove('token');
+    await _prefs.remove('refresh');
     if (notify) notifyListeners();
   }
 
-  String _deviceName() => 'sabeel-staff-${kIsWeb ? 'web' : defaultTargetPlatform.name}';
+  /// بيانات الجهاز وخدمات الطباعة فيه للخادم (مرة لكل إصدار، أو بطلب من «طابعة الجهاز»): ليعرف الدعم سبب تعذّر الطباعة دون الوصول للجهاز
+  Future<void> reportDevice({bool force = false}) async {
+    if (kIsWeb || user == null) return;
+    await printer.detect();
+    const version = kAppVersion;
+    if (!force && _prefs.getString('deviceReported') == version) return;
+    try {
+      await api.post('/device-info', {...printer.info, 'app_version': version});
+      await _prefs.setString('deviceReported', version);
+    } catch (_) {}
+  }
+
+  String _deviceName() => 'lfeen-staff-${kIsWeb ? 'web' : defaultTargetPlatform.name}';
+
+  /// معرّف ثابت لهذا التثبيت: الدخول من الجهاز نفسه يغلق جلسته السابقة فقط، لا جلسات أجهزة أخرى بالمنصة نفسها
+  Future<String> _deviceId() async {
+    var id = _prefs.getString('deviceId');
+    if (id == null) {
+      final r = Random.secure();
+      id = List.generate(16, (_) => r.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+      await _prefs.setString('deviceId', id);
+    }
+    return id;
+  }
+
+  String? _platform() => kIsWeb
+      ? 'web'
+      : switch (defaultTargetPlatform) {
+          TargetPlatform.android => 'android',
+          TargetPlatform.iOS => 'ios',
+          TargetPlatform.windows => 'windows',
+          TargetPlatform.macOS => 'macos',
+          TargetPlatform.linux => 'linux',
+          _ => null,
+        };
 
   // ── الصندوق ──
   Future<void> loadRegisters() async {
@@ -220,18 +319,61 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  List<Map<String, dynamic>> get _cartItems => [
+        for (final l in cart)
+          {'product_id': l.product.id, 'unit_id': l.unitId, 'quantity': l.quantity, if (user!.can('discount')) 'discount': l.discount},
+      ];
+
   Future<InvoiceRequest> submit() async {
     final r = await api.submitRequest({
       'cash_register_id': register!.id,
       'party_id': customer?.id,
       'notes': cartNotes.trim().isEmpty ? null : cartNotes.trim(),
-      'items': [
-        for (final l in cart)
-          {'product_id': l.product.id, 'unit_id': l.unitId, 'quantity': l.quantity, if (user!.can('discount')) 'discount': l.discount},
-      ],
+      'items': _cartItems,
     });
     clearCart();
     return r;
+  }
+
+  // ── جهاز الكاشير (TAS-3284): البيع من الصندوق مباشرة ──
+  bool get canSell => (user?.can('sell') ?? false) && register != null;
+
+  /// إجمالي السلة كما ستصدر الفاتورة (أسعار العميل والعروض)، وأجهزة الشبكة في الفرع: {total, vat, terminals:[{id,name}]}
+  Future<Map<String, dynamic>> saleTotal() => api.saleTotal({'cash_register_id': register!.id, 'party_id': customer?.id, 'items': _cartItems});
+
+  /// يصدر الفاتورة. [uuid] ثابت للمحاولة نفسها: لو ضاع الرد وأُعيد الإرسال يرجع الخادم الفاتورة نفسها لا فاتورة ثانية.
+  /// مع [payLink] لا تصدر فاتورة: يُحفظ الطلب على رابط دفع ({methods, phone, via, minutes}) وتبقى السلة حتى يُدفع أو يبدأ الموظف بيعًا جديدًا
+  Future<Map<String, dynamic>> sell(List<Map<String, dynamic>> payments, String uuid, {Map<String, dynamic>? payLink}) async {
+    final r = await api.sell({
+      'cash_register_id': register!.id,
+      'client_uuid': uuid,
+      'party_id': customer?.id,
+      'notes': cartNotes.trim().isEmpty ? null : cartNotes.trim(),
+      'items': _cartItems,
+      'payments': payments,
+      'pay_link': ?payLink,
+    });
+    if (payLink == null) clearCart();
+    return r;
+  }
+
+  /// طباعة على الطابعة المختارة برابط من الخادم ([printLink]) بمقاسها، أو برابط جاهز في رد سابق (مقاس 58 لطابعة الجهاز)
+  Future<void> printOnDevice(String kind, String key, {bool reprint = false, Map<String, dynamic>? link}) async {
+    final size = printer.target.size;
+    final ready = link != null && '${link['size'] ?? '58'}' == size ? link : null;
+    await printer.printJob(PrintJob.fromJson(ready ?? await api.printLink(kind, key, reprint: reprint, size: size)));
+  }
+
+  /// طابعات الشبكة في فروعي من إعدادات الطابعات بالموقع
+  Future<List<PrinterTarget>> networkPrinters() async => [for (final p in await api.printers()) PrinterTarget.network(p)];
+
+  static String newUuid() {
+    final r = Random.secure();
+    final b = List<int>.generate(16, (_) => r.nextInt(256));
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    final h = b.map((x) => x.toRadixString(16).padLeft(2, '0')).join();
+    return '${h.substring(0, 8)}-${h.substring(8, 12)}-${h.substring(12, 16)}-${h.substring(16, 20)}-${h.substring(20)}';
   }
 
   /// عرض سعر من السلة للعميل (المسجل أو بالاسم والجوال) — يُرسل مباشرة ويرجع الرابط
@@ -242,10 +384,7 @@ class AppState extends ChangeNotifier {
       if (customer == null) 'buyer_name': buyerName,
       if (customer == null) 'buyer_phone': buyerPhone,
       'notes': cartNotes.trim().isEmpty ? null : cartNotes.trim(),
-      'items': [
-        for (final l in cart)
-          {'product_id': l.product.id, 'unit_id': l.unitId, 'quantity': l.quantity, if (user!.can('discount')) 'discount': l.discount},
-      ],
+      'items': _cartItems,
     });
     clearCart();
     return q;
@@ -256,5 +395,24 @@ class AppState extends ChangeNotifier {
     themeMode = m;
     _prefs.setString('theme', m.name);
     notifyListeners();
+  }
+
+  // ── اللغة: العربية أو الإنجليزية، والخادم يرد بها (X-Locale) ──
+  Locale locale = const Locale('ar');
+
+  void _applyLocale(String code) {
+    locale = Locale(code == 'en' ? 'en' : 'ar');
+    L10n.code = locale.languageCode;
+    api.locale = locale.languageCode;
+  }
+
+  Future<void> setLocale(String code) async {
+    _applyLocale(code);
+    await _prefs.setString('locale', locale.languageCode);
+    notifyListeners();
+    if (signedIn) {
+      await loadMerchant();
+      notifyListeners();
+    }
   }
 }

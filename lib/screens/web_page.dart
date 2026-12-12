@@ -1,0 +1,117 @@
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'package:webview_flutter/webview_flutter.dart';
+
+import '../api.dart';
+import '../l10n.dart';
+import '../state.dart';
+import '../widgets.dart';
+
+/// صفحة من الموقع داخل التطبيق (TAS-3384): رابط لمرة واحدة من POST /merchant/web-session يفتحها بجلسة المستخدم نفسه،
+/// والصفحة بلا قائمة الموقع ولا رأسه، فالتنقل من شريط التطبيق. الروابط الخارجية تُفتح في المتصفح.
+/// يفتح صفحة الموقع: داخل التطبيق على الجوال، وفي تبويب جديد في نسخة الويب (هي نفسها على الموقع)
+Future<void> openWebPage(BuildContext context, String title, String url) async {
+  if (kIsWeb) {
+    await launchUrl(Uri.parse(url), webOnlyWindowName: '_blank');
+    return;
+  }
+  await Navigator.of(context).push(
+    CupertinoPageRoute(
+      builder: (_) => WebPageScreen(title: title, url: url),
+    ),
+  );
+}
+
+class WebPageScreen extends StatefulWidget {
+  const WebPageScreen({super.key, required this.title, required this.url});
+
+  final String title;
+  final String url;
+
+  @override
+  State<WebPageScreen> createState() => _WebPageScreenState();
+}
+
+class _WebPageScreenState extends State<WebPageScreen> {
+  late final WebViewController _web;
+  late final String _host = Uri.parse(context.read<AppState>().server).host;
+  double _progress = 0;
+  String? _error;
+  bool _canBack = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _web = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setNavigationDelegate(
+        NavigationDelegate(
+          onProgress: (p) => mounted ? setState(() => _progress = p / 100) : null,
+          onPageFinished: (_) async {
+            final back = await _web.canGoBack();
+            if (mounted) setState(() => _canBack = back);
+          },
+          onNavigationRequest: (r) {
+            final u = Uri.tryParse(r.url);
+            if (u == null || u.host.isEmpty || u.host == _host || u.scheme == 'about' || u.scheme == 'data' || u.scheme == 'blob') return NavigationDecision.navigate;
+            launchUrl(u, mode: LaunchMode.externalApplication);
+            return NavigationDecision.prevent;
+          },
+          onWebResourceError: (e) {
+            if (e.isForMainFrame ?? true) setState(() => _error = tr('تعذّر فتح الصفحة. تأكد من الاتصال ثم أعد المحاولة.'));
+          },
+        ),
+      );
+    _open();
+  }
+
+  Future<void> _open() async {
+    setState(() => _error = null);
+    try {
+      final r = await context.read<AppState>().api.post('/merchant/web-session', {'url': widget.url});
+      await _web.loadRequest(Uri.parse('${r['url']}'));
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    return PopScope(
+      canPop: !_canBack,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (!didPop && await _web.canGoBack()) await _web.goBack();
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(widget.title),
+          centerTitle: true,
+          actions: [
+            IconButton(tooltip: tr('تحديث'), icon: const Icon(CupertinoIcons.arrow_clockwise), onPressed: () => _web.reload()),
+            IconButton(
+              tooltip: tr('فتح في المتصفح'),
+              icon: const Icon(CupertinoIcons.compass),
+              onPressed: () => launchUrl(Uri.parse(widget.url), mode: LaunchMode.externalApplication),
+            ),
+          ],
+          bottom: PreferredSize(
+            preferredSize: const Size.fromHeight(2),
+            child: _progress > 0 && _progress < 1 ? LinearProgressIndicator(value: _progress, minHeight: 2, backgroundColor: c.surface) : const SizedBox(height: 2),
+          ),
+        ),
+        body: _error != null
+            ? EmptyState(
+                icon: CupertinoIcons.wifi_exclamationmark,
+                title: tr('تعذّر فتح الصفحة'),
+                subtitle: _error,
+                action: FilledButton(onPressed: _open, child: Text(tr('إعادة المحاولة'))),
+              )
+            : SafeArea(top: false, child: WebViewWidget(controller: _web)),
+      ),
+    );
+  }
+}

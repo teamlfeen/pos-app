@@ -3,12 +3,16 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../adaptive.dart';
 import '../api.dart';
 import '../models.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import '../l10n.dart';
+import 'checkout.dart';
 import 'home.dart';
+import 'pos_invoices.dart';
 import 'quote.dart';
 import 'requests.dart';
 
@@ -36,7 +40,7 @@ class _CartScreenState extends State<CartScreen> {
       final req = await app.submit();
       _notes.clear();
       if (!mounted) return;
-      toast(context, 'أُرسل الطلب ${req.number} للصندوق');
+      toast(context, trf('أُرسل الطلب :n للصندوق', {'n': req.number}));
       HomeShell.goTo(context, 2);
       Navigator.push(context, MaterialPageRoute(builder: (_) => RequestDetailScreen(requestKey: req.key, initial: req)));
     } on ApiException catch (e) {
@@ -53,36 +57,36 @@ class _CartScreenState extends State<CartScreen> {
     if (app.cart.isEmpty) {
       if (_notes.text.isNotEmpty) _notes.clear();
       return Scaffold(
-        appBar: AppBar(title: const Text('السلة')),
+        appBar: AppBar(title: Text(tr('السلة'))),
         body: EmptyState(
           icon: Icons.shopping_bag_outlined,
-          title: 'السلة فاضية',
-          subtitle: 'أضف أصناف من شاشة البيع أو امسح الباركود.',
-          action: FilledButton.icon(onPressed: () => HomeShell.goTo(context, 0), icon: const Icon(Icons.storefront_rounded), label: const Text('ابدأ البيع')),
+          title: tr('السلة فارغة'),
+          subtitle: tr('أضف أصنافًا من شاشة البيع أو امسح الباركود.'),
+          action: isWide(context) ? null : FilledButton.icon(onPressed: () => HomeShell.goTo(context, 0), icon: const Icon(Icons.storefront_rounded), label: Text(tr('ابدأ البيع'))),
         ),
       );
     }
     return Scaffold(
       appBar: AppBar(
-        title: Text('السلة (${app.cartCount})'),
+        title: Text(trf('السلة (:n)', {'n': app.cartCount})),
         actions: [
           TextButton.icon(
             onPressed: () async {
               final ok = await showDialog<bool>(
                 context: context,
                 builder: (ctx) => AlertDialog(
-                  title: const Text('تفريغ السلة؟'),
-                  content: const Text('سيتم حذف كل الأصناف والعميل والملاحظة.'),
+                  title: Text(tr('تفريغ السلة؟')),
+                  content: Text(tr('سيتم حذف كل الأصناف والعميل والملاحظة.')),
                   actions: [
-                    TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('رجوع')),
-                    FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('تفريغ')),
+                    TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('رجوع'))),
+                    FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('تفريغ'))),
                   ],
                 ),
               );
               if (ok == true) app.clearCart();
             },
             icon: const Icon(Icons.delete_sweep_outlined),
-            label: const Text('تفريغ'),
+            label: Text(tr('تفريغ')),
           ),
         ],
       ),
@@ -97,7 +101,7 @@ class _CartScreenState extends State<CartScreen> {
           maxLength: 500,
           minLines: 1,
           maxLines: 3,
-          decoration: const InputDecoration(labelText: 'ملاحظة للكاشير', hintText: 'مثلاً: العميل ينتظر عند الصندوق', prefixIcon: Icon(Icons.sticky_note_2_outlined)),
+          decoration: InputDecoration(labelText: tr('ملاحظة للكاشير'), hintText: tr('مثلاً: العميل ينتظر عند الصندوق'), prefixIcon: const Icon(Icons.sticky_note_2_outlined)),
         ),
       ]),
       bottomNavigationBar: SafeArea(
@@ -105,19 +109,41 @@ class _CartScreenState extends State<CartScreen> {
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
           decoration: BoxDecoration(color: c.surface, border: Border(top: BorderSide(color: c.outline))),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            InfoRow('الضريبة (تقديرية)', money(app.cartVat)),
-            InfoRow('الإجمالي التقديري', money(app.cartTotal), bold: true),
+            InfoRow(tr('الضريبة (تقديرية)'), money(app.cartVat)),
+            InfoRow(tr('الإجمالي التقديري'), money(app.cartTotal), bold: true),
             const SizedBox(height: 4),
-            Text('إلى ${app.register!.name} · ${app.register!.branch.name}${app.register!.isOpen ? '' : ' (الصندوق مغلق حالياً)'}',
+            Text(trf('إلى :register · :branch', {'register': app.register!.name, 'branch': app.register!.branch.name}) + (app.register!.isOpen ? '' : ' (${tr('الصندوق مغلق حالياً')})'),
                 style: TextStyle(color: c.onSurfaceVariant, fontSize: 12.5)),
             const SizedBox(height: 10),
+            // جهاز الكاشير (TAS-3284): من له صلاحية البيع يصدر الفاتورة من الجهاز مباشرة على وردية الصندوق
+            if (app.canSell) ...[
+              SizedBox(
+                width: double.infinity,
+                child: app.register!.isOpen
+                    ? FilledButton.icon(
+                        onPressed: _sending ? null : () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CheckoutScreen())),
+                        icon: const Icon(Icons.point_of_sale_rounded),
+                        label: Text(tr('الدفع وإصدار الفاتورة')),
+                      )
+                    : OutlinedButton.icon(
+                        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PosInvoicesScreen())),
+                        icon: const Icon(Icons.lock_open_rounded),
+                        label: Text(tr('افتح الوردية للبيع من الجهاز')),
+                      ),
+              ),
+              const SizedBox(height: 8),
+            ],
             SizedBox(
               width: double.infinity,
-              child: FilledButton.icon(
-                onPressed: _sending || !(app.user?.can('request-invoice') ?? false) ? null : _send,
-                icon: _sending ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2.2)) : const Icon(Icons.send_rounded),
-                label: Text(app.user?.can('request-invoice') ?? false ? 'إرسال طلب الفاتورة للصندوق' : 'ما عندك صلاحية طلب فاتورة'),
-              ),
+              // مع البيع من الجهاز يصير طلب الفاتورة زرًا ثانويًا
+              child: Builder(builder: (_) {
+                final onPressed = _sending || !(app.user?.can('request-invoice') ?? false) ? null : _send;
+                final icon = _sending ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2.2)) : const Icon(Icons.send_rounded);
+                final label = Text(app.user?.can('request-invoice') ?? false ? tr('إرسال طلب الفاتورة للصندوق') : tr('ما عندك صلاحية طلب فاتورة'));
+                return app.canSell
+                    ? OutlinedButton.icon(onPressed: onPressed, icon: icon, label: label)
+                    : FilledButton.icon(onPressed: onPressed, icon: icon, label: label);
+              }),
             ),
             if (app.user?.can('quote') ?? false) ...[
               const SizedBox(height: 8),
@@ -132,7 +158,7 @@ class _CartScreenState extends State<CartScreen> {
                           if (mounted) setState(() => _sending = false);
                         },
                   icon: const Icon(Icons.request_quote_outlined),
-                  label: const Text('عرض سعر للعميل (رابط وواتساب)'),
+                  label: Text(tr('عرض سعر للعميل (رابط وواتساب)')),
                 ),
               ),
             ],
@@ -165,15 +191,15 @@ class _LineCard extends StatelessWidget {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(p.name, style: const TextStyle(fontWeight: FontWeight.w700, height: 1.35)),
                 const SizedBox(height: 2),
-                Text('${money(l.price)} / ${l.unit.name}${p.vatRate > 0 ? '' : ' · بدون ضريبة'}', style: TextStyle(color: c.onSurfaceVariant, fontSize: 12.5)),
+                Text('${money(l.price)} / ${l.unit.name}${p.vatRate > 0 ? '' : ' · ${tr('بدون ضريبة')}'}', style: TextStyle(color: c.onSurfaceVariant, fontSize: 12.5)),
                 if (short)
                   Padding(
                     padding: const EdgeInsets.only(top: 2),
-                    child: Text('المتوفر في المعرض ${qty(p.stock!)} ${p.unit} فقط', style: TextStyle(color: c.error, fontSize: 12.5, fontWeight: FontWeight.w700)),
+                    child: Text(trf('المتوفر في المعرض :n :unit فقط', {'n': qty(p.stock!), 'unit': p.unit}), style: TextStyle(color: c.error, fontSize: 12.5, fontWeight: FontWeight.w700)),
                   ),
               ]),
             ),
-            IconButton(tooltip: 'حذف', onPressed: () => app.remove(l), icon: const Icon(Icons.close_rounded, size: 20), visualDensity: VisualDensity.compact),
+            IconButton(tooltip: tr('حذف'), onPressed: () => app.remove(l), icon: const Icon(Icons.close_rounded, size: 20), visualDensity: VisualDensity.compact),
           ]),
           const SizedBox(height: 8),
           Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
@@ -204,9 +230,9 @@ class _LineCard extends StatelessWidget {
             if (canDiscount)
               _Pill(
                 icon: Icons.sell_outlined,
-                label: l.discount > 0 ? 'خصم ${money(l.discount)}' : 'خصم',
+                label: l.discount > 0 ? trf('خصم :v', {'v': money(l.discount)}) : tr('خصم'),
                 onTap: () async {
-                  final v = await _askNumber(context, 'خصم على السطر (ر.س)', l.discount);
+                  final v = await _askNumber(context, tr('خصم على السطر (ر.س)'), l.discount);
                   if (v != null) app.setDiscount(l, v);
                 },
               ),
@@ -231,14 +257,14 @@ class _Stepper extends StatelessWidget {
       decoration: BoxDecoration(border: Border.all(color: c.outline), borderRadius: BorderRadius.circular(999)),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         IconButton(
-          tooltip: 'إنقاص',
+          tooltip: tr('إنقاص'),
           visualDensity: VisualDensity.compact,
           onPressed: () => app.setQty(l, l.quantity - 1),
           icon: Icon(l.quantity <= 1 ? Icons.delete_outline_rounded : Icons.remove_rounded, size: 19),
         ),
         InkWell(
           onTap: () async {
-            final v = await _askNumber(context, 'الكمية (${l.unit.name})', l.quantity);
+            final v = await _askNumber(context, trf('الكمية (:unit)', {'unit': l.unit.name}), l.quantity);
             if (v != null) app.setQty(l, v);
           },
           child: ConstrainedBox(
@@ -246,7 +272,7 @@ class _Stepper extends StatelessWidget {
             child: Text(qty(l.quantity), textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5)),
           ),
         ),
-        IconButton(tooltip: 'زيادة', visualDensity: VisualDensity.compact, onPressed: () => app.setQty(l, l.quantity + 1), icon: const Icon(Icons.add_rounded, size: 19)),
+        IconButton(tooltip: tr('زيادة'), visualDensity: VisualDensity.compact, onPressed: () => app.setQty(l, l.quantity + 1), icon: const Icon(Icons.add_rounded, size: 19)),
       ]),
     );
   }
@@ -293,8 +319,8 @@ Future<double?> _askNumber(BuildContext context, String title, double initial) a
         onSubmitted: (s) => Navigator.pop(ctx, double.tryParse(s.trim()) ?? 0),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
-        FilledButton(onPressed: () => Navigator.pop(ctx, double.tryParse(ctrl.text.trim()) ?? 0), child: const Text('حفظ')),
+        TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('إلغاء'))),
+        FilledButton(onPressed: () => Navigator.pop(ctx, double.tryParse(ctrl.text.trim()) ?? 0), child: Text(tr('حفظ'))),
       ],
     ),
   );
@@ -313,11 +339,11 @@ class _CustomerField extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: ListTile(
         leading: CircleAvatar(backgroundColor: c.surfaceContainerHigh, foregroundColor: c.onSurface, child: const Icon(Icons.person_outline_rounded)),
-        title: Text(cust?.name ?? 'عميل نقدي', style: const TextStyle(fontWeight: FontWeight.w700)),
+        title: Text(cust?.name ?? tr('عميل نقدي'), style: const TextStyle(fontWeight: FontWeight.w700)),
         subtitle: Text(cust == null
-            ? 'اضغط لاختيار عميل مسجل أو شركة'
-            : [if (cust.priceList != null) 'أسعار ${cust.priceList}', cust.phone, if (cust.vatNumber != null) 'ض: ${cust.vatNumber}', if (cust.loyaltyPoints > 0) '${cust.loyaltyPoints} نقطة ولاء'].whereType<String>().join(' · ')),
-        trailing: cust == null ? const Icon(Icons.chevron_right_rounded) : IconButton(tooltip: 'إزالة العميل', onPressed: () => app.setCustomer(null), icon: const Icon(Icons.close_rounded)),
+            ? tr('اضغط لاختيار عميل مسجل أو شركة')
+            : [if (cust.priceList != null) trf('أسعار :list', {'list': cust.priceList!}), cust.phone, if (cust.vatNumber != null) trf('ض: :vat', {'vat': cust.vatNumber!}), if (cust.loyaltyPoints > 0) trf(':n نقطة ولاء', {'n': cust.loyaltyPoints})].whereType<String>().join(' · ')),
+        trailing: cust == null ? const Icon(Icons.chevron_right_rounded) : IconButton(tooltip: tr('إزالة العميل'), onPressed: () => app.setCustomer(null), icon: const Icon(Icons.close_rounded)),
         onTap: () async {
           final picked = await showModalBottomSheet<Customer>(context: context, isScrollControlled: true, builder: (_) => const _CustomerPicker());
           if (picked != null) app.setCustomer(picked);
@@ -375,13 +401,13 @@ class _CustomerPickerState extends State<_CustomerPicker> {
                 _debounce?.cancel();
                 _debounce = Timer(const Duration(milliseconds: 300), () => _load(v.trim()));
               },
-              decoration: const InputDecoration(hintText: 'الاسم أو الجوال أو الرقم الضريبي', prefixIcon: Icon(Icons.search_rounded)),
+              decoration: InputDecoration(hintText: tr('الاسم أو الجوال أو الرقم الضريبي'), prefixIcon: const Icon(Icons.search_rounded)),
             ),
           ),
           if (_loading) const LinearProgressIndicator(minHeight: 2),
           Expanded(
             child: _list.isEmpty && !_loading
-                ? const EmptyState(icon: Icons.person_search_outlined, title: 'لا يوجد عميل بهذا البحث')
+                ? EmptyState(icon: Icons.person_search_outlined, title: tr('لا يوجد عميل بهذا البحث'))
                 : ListView.separated(
                     itemCount: _list.length,
                     separatorBuilder: (_, _) => const Divider(indent: 16, endIndent: 16),
@@ -389,7 +415,7 @@ class _CustomerPickerState extends State<_CustomerPicker> {
                       final cu = _list[i];
                       return ListTile(
                         title: Text(cu.name),
-                        subtitle: Text([if (cu.priceList != null) 'قائمة ${cu.priceList}', cu.phone, if (cu.vatNumber != null) 'ض: ${cu.vatNumber}', if (cu.loyaltyPoints > 0) '${cu.loyaltyPoints} نقطة'].whereType<String>().join(' · ')),
+                        subtitle: Text([if (cu.priceList != null) trf('قائمة :list', {'list': cu.priceList!}), cu.phone, if (cu.vatNumber != null) trf('ض: :vat', {'vat': cu.vatNumber!}), if (cu.loyaltyPoints > 0) trf(':n نقطة', {'n': cu.loyaltyPoints})].whereType<String>().join(' · ')),
                         onTap: () => Navigator.pop(context, cu),
                       );
                     },

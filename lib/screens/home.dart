@@ -1,15 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../adaptive.dart';
 import '../state.dart';
+import '../widgets.dart';
 import 'account.dart';
 import 'cart.dart';
 import 'catalog.dart';
 import 'notifications.dart';
 import 'requests.dart';
 import 'tables.dart';
+import 'work_orders.dart';
+import '../l10n.dart';
 
-/// التنقل الرئيسي: البيع ← السلة ← طلباتي ← حسابي، و«الطاولات» أولًا إذا كان الصندوق بوضع المطعم (رقم التبويب 4)
+/// التنقل الرئيسي: البيع ← السلة ← طلباتي ← حسابي، و«الطاولات» أولًا إذا كان الصندوق بوضع المطعم (رقم التبويب 4).
+/// على الشاشة العريضة: شريط جانبي، والسلة بجانب البيع، و«الاستلام» (أوامر الشغل، رقم 5) إذا كانت الورشة مفعّلة
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
 
@@ -23,7 +28,7 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   int _tab = 0;
   final _requestsKey = GlobalKey<RequestsScreenState>();
-  final _messengers = List.generate(5, (_) => GlobalKey<ScaffoldMessengerState>());
+  final _messengers = List.generate(6, (_) => GlobalKey<ScaffoldMessengerState>());
   late final AppState _app = context.read<AppState>();
 
   static _HomeShellState? _current;
@@ -32,6 +37,7 @@ class _HomeShellState extends State<HomeShell> {
   void initState() {
     super.initState();
     _current = this;
+    if (_app.user?.intakeOnly ?? false) _tab = 5;
     _app.addListener(_onApp);
   }
 
@@ -56,7 +62,7 @@ class _HomeShellState extends State<HomeShell> {
           Text(n.body, maxLines: 2, overflow: TextOverflow.ellipsis),
         ]),
         duration: const Duration(seconds: 6),
-        action: SnackBarAction(label: 'عرض', onPressed: () => openNoteTarget(context, n)),
+        action: SnackBarAction(label: tr('عرض'), onPressed: () => openNoteTarget(context, n)),
       ));
   }
 
@@ -70,46 +76,79 @@ class _HomeShellState extends State<HomeShell> {
     final count = context.select<AppState, int>((a) => a.cartCount);
     final unread = context.select<AppState, int>((a) => a.unread);
     final restaurant = context.select<AppState, bool>((a) => a.register?.restaurant ?? false);
-    // ترتيب العرض ← رقم التبويب (الأرقام ثابتة لـ goTo)
-    final order = restaurant ? const [4, 0, 1, 2, 3] : const [0, 1, 2, 3];
-    if (!order.contains(_tab)) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? setState(() => _tab = 0) : null);
+    final workshop = context.select<AppState, bool>((a) => a.user?.workOrders ?? false);
+    final intakeOnly = context.select<AppState, bool>((a) => a.user?.intakeOnly ?? false);
+    final wide = isWide(context);
+    final c = Theme.of(context).colorScheme;
+    // ترتيب العرض ← رقم التبويب (الأرقام ثابتة لـ goTo). على الشاشة العريضة السلة بجانب البيع، و«الاستلام» في الشريط.
+    // موظف الاستقبال وحده (TAS-3286): الاستلام وحسابي فقط، ويبدأ بالاستلام
+    final order = intakeOnly ? [5, 3] : [if (restaurant) 4, 0, if (!wide) 1, 2, if (wide && workshop) 5, 3];
+    final shown = _tab == 1 && wide ? 0 : _tab;
+    if (!order.contains(shown)) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? setState(() => _tab = order.first) : null);
+    Widget badge(int n, IconData icon, {bool selected = false}) => Badge(
+          isLabelVisible: n > 0,
+          // فوق مؤشر الحبر: الشارة بلون معكوس حتى تبان
+          backgroundColor: selected ? c.onPrimary : null,
+          textColor: selected ? c.primary : null,
+          label: Text('$n'),
+          child: Icon(icon),
+        );
+    final items = <int, (Widget, Widget, String)>{
+      4: (const Icon(Icons.table_restaurant_outlined), const Icon(Icons.table_restaurant_rounded), tr('الطاولات')),
+      0: (const Icon(Icons.storefront_outlined), const Icon(Icons.storefront_rounded), tr('البيع')),
+      1: (badge(count, Icons.shopping_bag_outlined), badge(count, Icons.shopping_bag_rounded, selected: true), tr('السلة')),
+      2: (const Icon(Icons.receipt_long_outlined), const Icon(Icons.receipt_long_rounded), tr('طلباتي')),
+      5: (const Icon(Icons.assignment_outlined), const Icon(Icons.assignment_rounded), tr('الاستلام')),
+      3: (badge(unread, Icons.person_outline_rounded), badge(unread, Icons.person_rounded, selected: true), tr('حسابي')),
+    };
+    final tabs = [
+      // السلة برسائلها الخاصة، وإلا ظهر التنبيه في الجهتين
+      intakeOnly
+          ? const SizedBox()
+          : wide
+              ? const Row(children: [Expanded(child: CatalogScreen()), VerticalDivider(width: 1), SizedBox(width: 400, child: ScaffoldMessenger(child: CartScreen()))])
+              : const CatalogScreen(),
+      wide || intakeOnly ? const SizedBox() : const CartScreen(),
+      intakeOnly ? const SizedBox() : MasterDetail(master: RequestsScreen(key: _requestsKey), icon: Icons.receipt_long_outlined, hint: 'اختر طلبًا لعرض أصنافه وحالته.'),
+      const AccountScreen(),
+      restaurant ? const TablesScreen() : const SizedBox(),
+      (wide || intakeOnly) && workshop
+          ? const MasterDetail(master: WorkOrdersScreen(), icon: Icons.assignment_outlined, hint: 'اختر أمر شغل لعرض الفحص والصور والتوقيع.')
+          : const SizedBox(),
+    ];
+    // لكل تبويب رسائله الخاصة: التنبيه يطلع فوق زر السلة العائم بدل ما يغطيه
+    final body = IndexedStack(index: shown, children: [for (final (i, tab) in tabs.indexed) ScaffoldMessenger(key: _messengers[i], child: tab)]);
+    final selected = order.contains(shown) ? order.indexOf(shown) : 0;
+    if (!wide) {
+      return Scaffold(
+        body: body,
+        bottomNavigationBar: NavigationBar(
+          selectedIndex: selected,
+          onDestinationSelected: (i) => setTab(order[i]),
+          destinations: [for (final t in order) NavigationDestination(icon: items[t]!.$1, selectedIcon: items[t]!.$2, label: items[t]!.$3)],
+        ),
+      );
+    }
+    // الجهاز اللوحي والشاشات العريضة: شريط تنقل جانبي (بأسماء كاملة على الشاشات الكبيرة جدًا)
+    final extended = MediaQuery.sizeOf(context).width >= 1280;
     return Scaffold(
-      // لكل تبويب رسائله الخاصة: التنبيه يطلع فوق زر السلة العائم بدل ما يغطيه
-      body: IndexedStack(index: _tab, children: [
-        for (final (i, tab) in [const CatalogScreen(), const CartScreen(), RequestsScreen(key: _requestsKey), const AccountScreen(), restaurant ? const TablesScreen() : const SizedBox()].indexed) ScaffoldMessenger(key: _messengers[i], child: tab),
+      body: Row(children: [
+        SafeArea(
+          right: false,
+          left: false,
+          child: NavigationRail(
+            extended: extended,
+            minExtendedWidth: 200,
+            labelType: extended ? NavigationRailLabelType.none : NavigationRailLabelType.all,
+            leading: Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: BrandMark(size: extended ? 40 : 36)),
+            selectedIndex: selected,
+            onDestinationSelected: (i) => setTab(order[i]),
+            destinations: [for (final t in order) NavigationRailDestination(icon: items[t]!.$1, selectedIcon: items[t]!.$2, label: Text(items[t]!.$3))],
+          ),
+        ),
+        const VerticalDivider(width: 1),
+        Expanded(child: body),
       ]),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: order.contains(_tab) ? order.indexOf(_tab) : 0,
-        onDestinationSelected: (i) => setTab(order[i]),
-        destinations: [
-          if (restaurant) const NavigationDestination(icon: Icon(Icons.table_restaurant_outlined), selectedIcon: Icon(Icons.table_restaurant_rounded), label: 'الطاولات'),
-          const NavigationDestination(icon: Icon(Icons.storefront_outlined), selectedIcon: Icon(Icons.storefront_rounded), label: 'البيع'),
-          NavigationDestination(
-            icon: Badge(isLabelVisible: count > 0, label: Text('$count'), child: const Icon(Icons.shopping_bag_outlined)),
-            // فوق مؤشر الحبر: الشارة بلون معكوس حتى تبان
-            selectedIcon: Badge(
-              isLabelVisible: count > 0,
-              backgroundColor: Theme.of(context).colorScheme.onPrimary,
-              textColor: Theme.of(context).colorScheme.primary,
-              label: Text('$count'),
-              child: const Icon(Icons.shopping_bag_rounded),
-            ),
-            label: 'السلة',
-          ),
-          const NavigationDestination(icon: Icon(Icons.receipt_long_outlined), selectedIcon: Icon(Icons.receipt_long_rounded), label: 'طلباتي'),
-          NavigationDestination(
-            icon: Badge(isLabelVisible: unread > 0, label: Text('$unread'), child: const Icon(Icons.person_outline_rounded)),
-            selectedIcon: Badge(
-              isLabelVisible: unread > 0,
-              backgroundColor: Theme.of(context).colorScheme.onPrimary,
-              textColor: Theme.of(context).colorScheme.primary,
-              label: Text('$unread'),
-              child: const Icon(Icons.person_rounded),
-            ),
-            label: 'حسابي',
-          ),
-        ],
-      ),
     );
   }
 }

@@ -1,3 +1,5 @@
+import 'l10n.dart';
+
 double _d(dynamic v) => v == null ? 0 : (v is num ? v.toDouble() : double.tryParse('$v') ?? 0);
 
 class Paged<T> {
@@ -31,11 +33,13 @@ class User {
     required this.establishment,
     required this.pricesIncludeVat,
     required this.vatNumber,
+    this.workshop = false,
+    this.courier = false,
     required this.branches,
   });
 
   factory User.fromJson(Map<String, dynamic> j) {
-    final est = (j['establishment'] ?? {}) as Map<String, dynamic>;
+    final est = (j['establishment'] ?? <String, dynamic>{}) as Map<String, dynamic>;
     return User(
       id: j['id'],
       name: '${j['name']}',
@@ -45,6 +49,8 @@ class User {
       establishment: '${est['name'] ?? ''}',
       pricesIncludeVat: est['prices_include_vat'] == true,
       vatNumber: est['vat_number']?.toString(),
+      workshop: est['workshop'] == true,
+      courier: est['courier'] == true,
       branches: ((j['branches'] ?? []) as List).map((e) => Branch.fromJson(e)).toList(),
     );
   }
@@ -57,16 +63,27 @@ class User {
   final String establishment;
   final bool pricesIncludeVat;
   final String? vatNumber;
+  /// إضافة الورشة مفعّلة: يظهر «استلام السيارات» لموظف المعاينة
+  final bool workshop;
+  /// إضافة شركة الشحن مفعّلة: تظهر «الشحنات» للمندوب وموظف المحطة (TAS-3370)
+  final bool courier;
   final List<Branch> branches;
 
   bool can(String p) => permissions.contains(p);
+
+  /// يفتح أوامر الشغل في التطبيق: البائع، أو مرسل طلبات الفاتورة، أو موظف الاستقبال (TAS-3286)
+  bool get workOrders => workshop && (can('sell') || can('request-invoice') || can('intake'));
+
+  /// موظف استقبال فقط: يبدأ التطبيق بالاستلام بلا صندوق ولا بيع
+  bool get intakeOnly => workshop && can('intake') && !can('sell') && !can('request-invoice');
 }
 
 class Register {
-  Register({required this.id, required this.code, required this.name, required this.branch, required this.location, required this.isOpen, this.restaurant = false});
+  Register({required this.id, this.key = '', required this.code, required this.name, required this.branch, required this.location, required this.isOpen, this.restaurant = false});
 
   factory Register.fromJson(Map<String, dynamic> j) => Register(
         id: j['id'],
+        key: '${j['key'] ?? ''}',
         code: '${j['code'] ?? ''}',
         name: '${j['name']}',
         branch: Branch.fromJson(j['branch']),
@@ -76,6 +93,9 @@ class Register {
       );
 
   final int id;
+
+  /// المعرّف العام (روابط الطباعة على الجهاز)
+  final String key;
   final String code;
   final String name;
   final Branch branch;
@@ -288,10 +308,13 @@ class RequestItem {
 }
 
 class IssuedInvoice {
-  IssuedInvoice(this.id, this.number, this.total, this.vat, this.publicUrl, this.pdfUrl);
+  IssuedInvoice(this.id, this.number, this.total, this.vat, this.publicUrl, this.pdfUrl, {this.key = ''});
 
   factory IssuedInvoice.fromJson(Map<String, dynamic> j) =>
-      IssuedInvoice(j['id'], '${j['number']}', _d(j['total']), _d(j['vat']), '${j['public_url']}', '${j['pdf_url']}');
+      IssuedInvoice(j['id'], '${j['number']}', _d(j['total']), _d(j['vat']), '${j['public_url']}', '${j['pdf_url']}', key: '${j['key'] ?? ''}');
+
+  /// المعرّف العام: طباعة الإيصال على طابعة الجهاز (TAS-3284)
+  final String key;
 
   final int id;
   final String number;
@@ -394,7 +417,7 @@ class AttendanceStatus {
   final double? leaveBalance;
 }
 
-String minutesLabel(int m) => m < 60 ? '$m د' : '${m ~/ 60} س${m % 60 > 0 ? ' ${m % 60} د' : ''}';
+String minutesLabel(int m) => m < 60 ? trf(':m د', {'m': m}) : '${trf(':h س', {'h': m ~/ 60})}${m % 60 > 0 ? ' ${trf(':m د', {'m': m % 60})}' : ''}';
 
 /// عرض سعر أُرسل للعميل من التطبيق
 class Quote {

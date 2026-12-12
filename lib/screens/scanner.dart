@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../state.dart';
 import '../theme.dart';
 import 'catalog.dart';
+import '../l10n.dart';
 
 /// مسح متواصل: كل باركود يضاف للسلة، ونفس الكود يتجاهل لثانيتين (حتى ما يتكرر من نفس اللقطة)
 class ScannerScreen extends StatefulWidget {
@@ -48,10 +49,10 @@ class _ScannerScreenState extends State<ScannerScreen> {
       appBar: AppBar(
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
-        title: const Text('مسح الباركود', style: TextStyle(color: Colors.white)),
+        title: Text(tr('مسح الباركود'), style: TextStyle(color: Colors.white)),
         actions: [
-          IconButton(tooltip: 'الفلاش', onPressed: _controller.toggleTorch, icon: const Icon(Icons.flash_on_rounded)),
-          IconButton(tooltip: 'تبديل الكاميرا', onPressed: _controller.switchCamera, icon: const Icon(Icons.cameraswitch_rounded)),
+          IconButton(tooltip: tr('الفلاش'), onPressed: _controller.toggleTorch, icon: const Icon(Icons.flash_on_rounded)),
+          IconButton(tooltip: tr('تبديل الكاميرا'), onPressed: _controller.switchCamera, icon: const Icon(Icons.cameraswitch_rounded)),
         ],
       ),
       body: Stack(children: [
@@ -65,7 +66,7 @@ class _ScannerScreenState extends State<ScannerScreen> {
             errorBuilder: (context, error) => Center(
               child: Padding(
                 padding: const EdgeInsets.all(32),
-                child: Text('الكاميرا غير متاحة على هذا الجهاز.\nاكتب الباركود يدوياً تحت.',
+                child: Text(tr('الكاميرا غير متاحة على هذا الجهاز.\nاكتب الباركود يدوياً تحت.'),
                     textAlign: TextAlign.center, style: TextStyle(color: Colors.white.withValues(alpha: .85), height: 1.7)),
               ),
             ),
@@ -88,7 +89,7 @@ class _ScannerScreenState extends State<ScannerScreen> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                 decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(999)),
-                child: Text('أُضيف $_added · السلة ${app.cartCount} أصناف · ${money(app.cartTotal)}',
+                child: Text(trf('أُضيف :added · السلة :n أصناف · :total', {'added': _added, 'n': app.cartCount, 'total': money(app.cartTotal)}),
                     style: const TextStyle(color: Colors.black, fontWeight: FontWeight.w700)),
               ),
               const SizedBox(height: 12),
@@ -103,11 +104,11 @@ class _ScannerScreenState extends State<ScannerScreen> {
                         _handle(v);
                         _manual.clear();
                       },
-                      decoration: const InputDecoration(hintText: 'أو اكتب الباركود', prefixIcon: Icon(Icons.keyboard_rounded)),
+                      decoration: InputDecoration(hintText: tr('أو اكتب الباركود'), prefixIcon: Icon(Icons.keyboard_rounded)),
                     ),
                   ),
                   const SizedBox(width: 8),
-                  FilledButton(onPressed: () => Navigator.pop(context), child: const Text('تم')),
+                  FilledButton(onPressed: () => Navigator.pop(context), child: Text(tr('تم'))),
                 ]),
               ),
             ]),

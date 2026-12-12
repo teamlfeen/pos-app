@@ -2,8 +2,14 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>ليرى المستلم موقع المندوب أثناء جولة التوصيل، ولتسجيل موقع التسليم</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>للطباعة على طابعة الإيصالات المتصلة بشبكة المتجر</string>
 	<key>NSCameraUsageDescription</key>
 	<string>لمسح باركود الأصناف وإضافتها للسلة</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>لإرفاق إيصال التحويل أو صورة الشيك مع الدفعة</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>
@@ -14,7 +20,14 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>سبيل الموظف</string>
+	<string>لفين plus</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>ar</string>
+		<string>en</string>
+	</array>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>

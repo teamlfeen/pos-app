@@ -1,9 +1,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- سيرفر الكاشير على الشبكة المحلية غالباً http -->
     <application
-        android:label="سبيل الموظف"
+        android:label="لفين plus"
         android:usesCleartextTraffic="true"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
@@ -45,5 +47,18 @@
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
         </intent>
+        <!-- طابعة الجهاز المدمجة (TAS-3284): خدمة Sunmi (والأجهزة المتوافقة معها)، وخدمات الطباعة في أندرويد، وخدمات الطابعات المعروفة -->
+        <intent>
+            <action android:name="woyou.aidlservice.jiuiv5.IWoyouService"/>
+        </intent>
+        <intent>
+            <action android:name="android.printservice.PrintService"/>
+        </intent>
+        <package android:name="woyou.aidlservice.jiuiv5"/>
+        <package android:name="com.imin.printerservice"/>
+        <package android:name="net.nyx.printerservice"/>
+        <package android:name="recieptservice.com.recieptservice"/>
+        <package android:name="com.senraise.printer"/>
+        <package android:name="com.iposprinter.iposprinterservice"/>
     </queries>
 </manifest>

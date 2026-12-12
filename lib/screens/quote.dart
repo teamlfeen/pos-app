@@ -6,9 +6,12 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../api.dart';
 import '../models.dart';
+import '../printing.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import '../l10n.dart';
+import 'checkout.dart' show printWithFeedback;
 
 /// يجهّز عرض سعر من السلة: لو ما فيه عميل مسجل يطلب الاسم والجوال، ثم يفتح شاشة المشاركة
 Future<void> startQuote(BuildContext context) async {
@@ -47,25 +50,25 @@ class _BuyerDialogState extends State<_BuyerDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-        title: const Text('عرض سعر لعميل'),
+        title: Text(tr('عرض سعر لعميل')),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
-          TextField(controller: _name, autofocus: true, decoration: const InputDecoration(labelText: 'اسم العميل', prefixIcon: Icon(Icons.person_outline_rounded))),
+          TextField(controller: _name, autofocus: true, decoration: InputDecoration(labelText: tr('اسم العميل'), prefixIcon: Icon(Icons.person_outline_rounded))),
           const SizedBox(height: 10),
           TextField(
             controller: _phone,
             keyboardType: TextInputType.phone,
             textDirection: TextDirection.ltr,
-            decoration: const InputDecoration(labelText: 'الجوال (لإرسال الرابط واتساب)', hintText: '05xxxxxxxx', prefixIcon: Icon(Icons.phone_iphone_rounded)),
+            decoration: InputDecoration(labelText: tr('الجوال (لإرسال الرابط واتساب)'), hintText: '05xxxxxxxx', prefixIcon: Icon(Icons.phone_iphone_rounded)),
           ),
         ]),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
+          TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('إلغاء'))),
           FilledButton(
             onPressed: () {
-              if (_name.text.trim().isEmpty) return toast(context, 'اكتب اسم العميل');
+              if (_name.text.trim().isEmpty) return toast(context, tr('اكتب اسم العميل'));
               Navigator.pop(context, (_name.text.trim(), _phone.text.trim()));
             },
-            child: const Text('إنشاء العرض'),
+            child: Text(tr('إنشاء العرض')),
           ),
         ],
       );
@@ -85,7 +88,7 @@ class QuoteScreen extends StatelessWidget {
   }
 
   Future<void> _open(BuildContext context, String url) async {
-    if (!await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication) && context.mounted) toast(context, 'تعذّر فتح الرابط');
+    if (!await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication) && context.mounted) toast(context, tr('تعذّر فتح الرابط'));
   }
 
   String? _whatsapp(String link) {
@@ -102,7 +105,7 @@ class QuoteScreen extends StatelessWidget {
     final link = _fix(context, quote.publicUrl ?? '');
     final wa = _whatsapp(link);
     return Scaffold(
-      appBar: AppBar(title: const Text('عرض السعر')),
+      appBar: AppBar(title: Text(tr('عرض السعر'))),
       body: ListView(padding: const EdgeInsets.all(16), children: [
         Card(
           child: Padding(
@@ -116,9 +119,9 @@ class QuoteScreen extends StatelessWidget {
                 Text(money(quote.total), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
               ]),
               const SizedBox(height: 6),
-              InfoRow('العميل', quote.customerName),
-              if (quote.validUntil != null) InfoRow('صالح حتى', '\u2066${quote.validUntil!}\u2069'),
-              InfoRow('الحالة', quote.statusLabel),
+              InfoRow(tr('العميل'), quote.customerName),
+              if (quote.validUntil != null) InfoRow(tr('صالح حتى'), '\u2066${quote.validUntil!}\u2069'),
+              InfoRow(tr('الحالة'), quote.statusLabel),
               const SizedBox(height: 14),
               Container(
                 padding: const EdgeInsets.all(10),
@@ -126,14 +129,14 @@ class QuoteScreen extends StatelessWidget {
                 child: QrImageView(data: link, size: 190, backgroundColor: Colors.white, padding: EdgeInsets.zero),
               ),
               const SizedBox(height: 8),
-              Text('العميل يمسح الباركود ويوافق على العرض من جواله', style: TextStyle(color: c.onSurfaceVariant, fontSize: 12.5), textAlign: TextAlign.center),
+              Text(tr('العميل يمسح الباركود ويوافق على العرض من جواله'), style: TextStyle(color: c.onSurfaceVariant, fontSize: 12.5), textAlign: TextAlign.center),
               const SizedBox(height: 14),
               SizedBox(
                 width: double.infinity,
                 child: FilledButton.icon(
                   onPressed: wa == null ? null : () => _open(context, wa),
                   icon: const Icon(Icons.chat_rounded, size: 19),
-                  label: Text(wa == null ? 'ما فيه جوال للعميل' : 'إرسال واتساب'),
+                  label: Text(wa == null ? tr('ما فيه جوال للعميل') : tr('إرسال واتساب')),
                 ),
               ),
               const SizedBox(height: 8),
@@ -144,18 +147,29 @@ class QuoteScreen extends StatelessWidget {
                   child: OutlinedButton.icon(
                     onPressed: () {
                       Clipboard.setData(ClipboardData(text: link));
-                      toast(context, 'نُسخ رابط العرض');
+                      toast(context, tr('نُسخ رابط العرض'));
                     },
                     icon: const Icon(Icons.copy_rounded, size: 19),
-                    label: const Text('نسخ الرابط'),
+                    label: Text(tr('نسخ الرابط')),
                   ),
                 ),
               ]),
+              if (DevicePrinter.osPrint && quote.pdfUrl != null) ...[
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: () => printWithFeedback(context, () => OsPrint.printPdf(_fix(context, quote.pdfUrl!), name: quote.number)),
+                    icon: const Icon(Icons.print_outlined, size: 19),
+                    label: Text(tr('طباعة')),
+                  ),
+                ),
+              ],
             ]),
           ),
         ),
         const SizedBox(height: 8),
-        Text('لما يوافق العميل يتأكد العرض أمر بيع من شاشة «عروض الأسعار» في النظام، ويتحول لفاتورة عند الاستلام.',
+        Text(tr('لما يوافق العميل يتأكد العرض أمر بيع من شاشة «عروض الأسعار» في النظام، ويتحول لفاتورة عند الاستلام.'),
             style: TextStyle(color: c.onSurfaceVariant, fontSize: 12.5), textAlign: TextAlign.center),
       ]),
     );

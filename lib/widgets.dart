@@ -13,7 +13,8 @@ class BrandMark extends StatelessWidget {
       height: size,
       alignment: Alignment.center,
       decoration: BoxDecoration(color: c.primary, borderRadius: BorderRadius.circular(size * .28)),
-      child: Text('س', style: TextStyle(color: c.onPrimary, fontSize: size * .5, fontWeight: FontWeight.w700, height: 1.1)),
+      // علامة لفين (TAS-3096) بلون النص فوق الخلفية، فتنقلب مع الوضع الداكن
+      child: Image.asset('assets/brand/mark.png', width: size * .6, height: size * .6, color: c.onPrimary, semanticLabel: 'لفين'),
     );
   }
 }
@@ -87,8 +88,9 @@ class InfoRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(children: [
         Text(label, style: TextStyle(color: bold ? c.onSurface : c.onSurfaceVariant, fontWeight: bold ? FontWeight.w700 : null)),
-        const Spacer(),
-        Flexible(
+        // القيمة تأخذ كل ما بقي من السطر (Spacer مع Flexible كانا يقسمانه نصفين فيلتف IMEI والأسماء الطويلة)
+        const SizedBox(width: 16),
+        Expanded(
           child: Text(value, textAlign: TextAlign.end, style: TextStyle(fontWeight: bold ? FontWeight.w700 : FontWeight.w600, fontSize: bold ? 17 : null)),
         ),
       ]),

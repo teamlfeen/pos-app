@@ -1,13 +1,16 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../adaptive.dart';
 import '../api.dart';
 import '../models.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import '../l10n.dart';
 import 'home.dart';
 import 'registers.dart';
 import 'notifications.dart';
@@ -43,6 +46,29 @@ class _CatalogScreenState extends State<CatalogScreen> {
     _scroll.addListener(() {
       if (_hasMore && !_loading && _scroll.position.extentAfter < 400) _load(more: true);
     });
+    HardwareKeyboard.instance.addHandler(_onKey);
+  }
+
+  // الماسح المدمج (أجهزة Sunmi وأمثالها، TAS-3284) يكتب الرمز كلوحة مفاتيح ثم Enter: يُضاف الصنف ولو لم يكن حقل البحث في التركيز.
+  // أحرف متتابعة بسرعة الماسح فقط (أقل من 60 ملي ثانية بينها)، فلا تُلتقط كتابة الموظف
+  final _wedge = StringBuffer();
+  DateTime _wedgeAt = DateTime(0);
+
+  bool _onKey(KeyEvent e) {
+    if (e is! KeyDownEvent || !mounted || ModalRoute.of(context)?.isCurrent != true) return false;
+    if (FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<EditableText>() != null) return false;
+    final now = DateTime.now();
+    if (now.difference(_wedgeAt).inMilliseconds > 60) _wedge.clear();
+    _wedgeAt = now;
+    if (e.logicalKey == LogicalKeyboardKey.enter || e.logicalKey == LogicalKeyboardKey.numpadEnter) {
+      final code = _wedge.toString().trim();
+      _wedge.clear();
+      if (code.length >= 4 && context.read<AppState>().register != null) addByBarcode(context, code);
+      return code.length >= 4;
+    }
+    final ch = e.character;
+    if (ch != null && ch.length == 1 && RegExp(r'[0-9A-Za-z_-]').hasMatch(ch)) _wedge.write(ch);
+    return false;
   }
 
   @override
@@ -62,6 +88,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onKey);
     _debounce?.cancel();
     _search.dispose();
     _scroll.dispose();
@@ -144,7 +171,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
         ),
         actions: [
           const NotesBell(),
-          IconButton.filledTonal(tooltip: 'مسح باركود', onPressed: _scan, icon: const Icon(Icons.qr_code_scanner_rounded)),
+          IconButton.filledTonal(tooltip: tr('مسح باركود'), onPressed: _scan, icon: const Icon(Icons.qr_code_scanner_rounded)),
           const SizedBox(width: 8),
         ],
       ),
@@ -157,12 +184,12 @@ class _CatalogScreenState extends State<CatalogScreen> {
             onSubmitted: _onSubmit,
             textInputAction: TextInputAction.search,
             decoration: InputDecoration(
-              hintText: 'ابحث بالاسم أو الرمز أو الباركود',
+              hintText: tr('ابحث بالاسم أو الرمز أو الباركود'),
               prefixIcon: const Icon(Icons.search_rounded),
               suffixIcon: _search.text.isEmpty
                   ? null
                   : IconButton(
-                      tooltip: 'مسح',
+                      tooltip: tr('مسح'),
                       icon: const Icon(Icons.close_rounded),
                       onPressed: () {
                         _search.clear();
@@ -178,7 +205,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 16),
               children: [
-                _CategoryChip('الكل', _category == null, () => _pickCategory(null)),
+                _CategoryChip(tr('الكل'), _category == null, () => _pickCategory(null)),
                 for (final cat in _categories) _CategoryChip(cat.name, _category == cat.id, () => _pickCategory(cat.id)),
               ],
             ),
@@ -186,7 +213,8 @@ class _CatalogScreenState extends State<CatalogScreen> {
         if (_loading && _items.isEmpty) const LinearProgressIndicator(minHeight: 2),
         Expanded(child: _body(c)),
       ]),
-      floatingActionButton: app.cartCount == 0
+      // على الشاشة العريضة السلة ظاهرة بجانب الأصناف
+      floatingActionButton: app.cartCount == 0 || isWide(context)
           ? null
           : FloatingActionButton.extended(
               onPressed: () => HomeShell.goTo(context, 1),
@@ -203,27 +231,41 @@ class _CatalogScreenState extends State<CatalogScreen> {
 
   Widget _body(ColorScheme c) {
     if (_error != null && _items.isEmpty) {
-      return EmptyState(icon: Icons.wifi_off_rounded, title: _error!, action: OutlinedButton(onPressed: _load, child: const Text('إعادة المحاولة')));
+      return EmptyState(icon: Icons.wifi_off_rounded, title: _error!, action: OutlinedButton(onPressed: _load, child: Text(tr('إعادة المحاولة'))));
     }
     if (!_loading && _items.isEmpty) {
       return EmptyState(
         icon: Icons.inventory_2_outlined,
-        title: 'لا توجد أصناف',
-        subtitle: _search.text.isEmpty ? null : 'جرّب كلمة أخرى أو امسح الباركود.',
+        title: tr('لا توجد أصناف'),
+        subtitle: _search.text.isEmpty ? null : tr('جرّب كلمة أخرى أو امسح الباركود.'),
       );
     }
-    return RefreshIndicator(
-      onRefresh: _load,
-      child: ListView.separated(
-        controller: _scroll,
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
-        itemCount: _items.length + (_hasMore ? 1 : 0),
-        separatorBuilder: (_, _) => const SizedBox(height: 10),
-        itemBuilder: (context, i) => i == _items.length
-            ? const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator(strokeWidth: 2.4)))
-            : ProductTile(_items[i]),
-      ),
-    );
+    // الشاشة العريضة: عمود لكل 300 نقطة تقريبًا، وكل صف بارتفاع أطول بطاقة فيه
+    return LayoutBuilder(builder: (context, box) {
+      final cols = ((box.maxWidth - 32) / 300).floor().clamp(1, 4);
+      final rows = (_items.length / cols).ceil();
+      return RefreshIndicator(
+        onRefresh: _load,
+        child: ListView.separated(
+          controller: _scroll,
+          padding: EdgeInsets.fromLTRB(16, 4, 16, isWide(context) ? 24 : 96),
+          itemCount: rows + (_hasMore ? 1 : 0),
+          separatorBuilder: (_, _) => const SizedBox(height: 10),
+          itemBuilder: (context, r) {
+            if (r == rows) return const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator(strokeWidth: 2.4)));
+            if (cols == 1) return ProductTile(_items[r]);
+            return IntrinsicHeight(
+              child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                for (var k = 0; k < cols; k++) ...[
+                  if (k > 0) const SizedBox(width: 10),
+                  Expanded(child: r * cols + k < _items.length ? ProductTile(_items[r * cols + k]) : const SizedBox()),
+                ],
+              ]),
+            );
+          },
+        ),
+      );
+    });
   }
 }
 
@@ -282,16 +324,16 @@ class ProductTile extends StatelessWidget {
                 if (p.isBundle)
                   Padding(
                     padding: const EdgeInsets.only(top: 2),
-                    child: Text('طقم: ${p.bundle.map((b) => '${qty(b.quantity)} × ${b.name}').join(' + ')}',
+                    child: Text(trf('طقم: :items', {'items': p.bundle.map((b) => '${qty(b.quantity)} × ${b.name}').join(' + ')}),
                         maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, height: 1.35, color: c.onSurfaceVariant)),
                   ),
                 const SizedBox(height: 4),
                 Wrap(spacing: 8, runSpacing: 2, crossAxisAlignment: WrapCrossAlignment.center, children: [
                   Text(p.sku, style: TextStyle(color: c.onSurfaceVariant, fontSize: 12)),
                   if (p.stock != null)
-                    Text(out ? (p.isBundle ? 'المكونات غير متوفرة' : 'نفد من المعرض') : 'متوفر ${qty(p.stock!)} ${p.isBundle ? 'طقم' : p.unit}',
+                    Text(out ? (p.isBundle ? tr('المكونات غير متوفرة') : tr('نفد من المعرض')) : trf('متوفر :n :unit', {'n': qty(p.stock!), 'unit': p.isBundle ? tr('طقم') : p.unit}),
                         style: TextStyle(fontSize: 12, color: out ? c.error : c.onSurfaceVariant, fontWeight: out ? FontWeight.w700 : null)),
-                  if (p.stock == null) Text('خدمة', style: TextStyle(fontSize: 12, color: c.onSurfaceVariant)),
+                  if (p.stock == null) Text(tr('خدمة'), style: TextStyle(fontSize: 12, color: c.onSurfaceVariant)),
                   if (p.units.isNotEmpty)
                     Text('+ ${p.units.map((u) => u.name).join('، ')}', style: TextStyle(fontSize: 12, color: c.onSurfaceVariant)),
                 ]),
@@ -318,7 +360,7 @@ class ProductTile extends StatelessWidget {
   void _add(BuildContext context) {
     if (p.units.isNotEmpty) return _chooseUnit(context);
     context.read<AppState>().add(p);
-    toast(context, 'أُضيف ${p.name}');
+    toast(context, trf('أُضيف :name', {'name': p.name}));
   }
 
   void _chooseUnit(BuildContext context) {
@@ -331,7 +373,7 @@ class ProductTile extends StatelessWidget {
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Text(p.name, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
             const SizedBox(height: 4),
-            Text('اختر الوحدة', style: TextStyle(color: Theme.of(ctx).colorScheme.onSurfaceVariant)),
+            Text(tr('اختر الوحدة'), style: TextStyle(color: Theme.of(ctx).colorScheme.onSurfaceVariant)),
             const SizedBox(height: 12),
             for (final u in p.allUnits)
               Padding(
@@ -340,7 +382,7 @@ class ProductTile extends StatelessWidget {
                   onPressed: () {
                     app.add(p, unitId: u.id);
                     Navigator.pop(ctx);
-                    toast(context, 'أُضيف ${p.name} (${u.name})');
+                    toast(context, trf('أُضيف :name (:unit)', {'name': p.name, 'unit': u.name}));
                   },
                   child: Row(children: [
                     Text(u.name, style: const TextStyle(fontWeight: FontWeight.w700)),
@@ -383,15 +425,15 @@ class _GroupTile extends StatelessWidget {
                 Text(g.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, height: 1.35)),
                 const SizedBox(height: 4),
                 Wrap(spacing: 8, runSpacing: 2, children: [
-                  Text('${g.count} متغير', style: TextStyle(color: c.onSurfaceVariant, fontSize: 12)),
-                  Text(out ? 'نفد من المعرض' : 'متوفر ${qty(g.stock)}',
+                  Text(trf(':n متغير', {'n': g.count}), style: TextStyle(color: c.onSurfaceVariant, fontSize: 12)),
+                  Text(out ? tr('نفد من المعرض') : trf('متوفر :n', {'n': qty(g.stock)}),
                       style: TextStyle(fontSize: 12, color: out ? c.error : c.onSurfaceVariant, fontWeight: out ? FontWeight.w700 : null)),
                 ]),
               ]),
             ),
             const SizedBox(width: 8),
             Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-              Text(g.priceMin == g.priceMax ? money(g.priceMin) : 'من ${money(g.priceMin)}', style: const TextStyle(fontWeight: FontWeight.w700)),
+              Text(g.priceMin == g.priceMax ? money(g.priceMin) : trf('من :v', {'v': money(g.priceMin)}), style: const TextStyle(fontWeight: FontWeight.w700)),
               const SizedBox(height: 6),
               inCart > 0
                   ? Container(
@@ -466,7 +508,7 @@ class _VariantSheetState extends State<_VariantSheet> {
             : Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 Text(set.name, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
                 const SizedBox(height: 2),
-                Text('اختر ${set.options.map((o) => o.name).join(' و')}', style: TextStyle(color: c.onSurfaceVariant)),
+                Text(trf('اختر :options', {'options': set.options.map((o) => o.name).join(tr(' و'))}), style: TextStyle(color: c.onSurfaceVariant)),
                 for (final o in set.options) ...[
                   const SizedBox(height: 14),
                   Text(o.name, style: const TextStyle(fontWeight: FontWeight.w700)),
@@ -486,14 +528,14 @@ class _VariantSheetState extends State<_VariantSheet> {
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(color: c.surfaceContainerHigh, borderRadius: BorderRadius.circular(14)),
                   child: v == null
-                      ? Text('اختر ${set.options.where((o) => _picked[o.name] == null).map((o) => o.name).join(' و')} لعرض السعر والرصيد',
+                      ? Text(trf('اختر :options لعرض السعر والرصيد', {'options': set.options.where((o) => _picked[o.name] == null).map((o) => o.name).join(tr(' و'))}),
                           style: TextStyle(color: c.onSurfaceVariant))
                       : Row(children: [
                           Expanded(
                             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                               Text(v.variantLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
                               const SizedBox(height: 2),
-                              Text('${v.sku}  ·  ${v.stock == null ? 'خدمة' : v.stock! <= 0 ? 'نفد من المعرض' : 'متوفر ${qty(v.stock!)} ${v.unit}'}',
+                              Text('${v.sku}  ·  ${v.stock == null ? tr('خدمة') : v.stock! <= 0 ? tr('نفد من المعرض') : trf('متوفر :n :unit', {'n': qty(v.stock!), 'unit': v.unit})}',
                                   style: TextStyle(fontSize: 12, color: v.stock != null && v.stock! <= 0 ? c.error : c.onSurfaceVariant)),
                             ]),
                           ),
@@ -502,9 +544,9 @@ class _VariantSheetState extends State<_VariantSheet> {
                 ),
                 const SizedBox(height: 12),
                 Row(children: [
-                  IconButton.outlined(tooltip: 'إنقاص', onPressed: _qty > 1 ? () => setState(() => _qty--) : null, icon: const Icon(Icons.remove_rounded)),
+                  IconButton.outlined(tooltip: tr('إنقاص'), onPressed: _qty > 1 ? () => setState(() => _qty--) : null, icon: const Icon(Icons.remove_rounded)),
                   SizedBox(width: 44, child: Text('$_qty', textAlign: TextAlign.center, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700))),
-                  IconButton.outlined(tooltip: 'زيادة', onPressed: () => setState(() => _qty++), icon: const Icon(Icons.add_rounded)),
+                  IconButton.outlined(tooltip: tr('زيادة'), onPressed: () => setState(() => _qty++), icon: const Icon(Icons.add_rounded)),
                   const SizedBox(width: 12),
                   Expanded(
                     child: FilledButton.icon(
@@ -513,10 +555,10 @@ class _VariantSheetState extends State<_VariantSheet> {
                           : () {
                               context.read<AppState>().add(v, qty: _qty.toDouble());
                               Navigator.pop(context);
-                              toast(context, 'أُضيف ${v.name}${out ? ' — الرصيد أقل من الكمية' : ''}');
+                              toast(context, trf('أُضيف :name', {'name': v.name}) + (out ? tr(' — الرصيد أقل من الكمية') : ''));
                             },
                       icon: const Icon(Icons.add_shopping_cart_rounded),
-                      label: Text(v == null ? 'أضف للسلة' : 'أضف · ${money(v.price * _qty)}'),
+                      label: Text(v == null ? tr('أضف للسلة') : trf('أضف · :v', {'v': money(v.price * _qty)})),
                     ),
                   ),
                 ]),
@@ -544,7 +586,7 @@ class _ValueChip extends StatelessWidget {
             fontWeight: selected ? FontWeight.w700 : null,
             decoration: available || selected ? null : TextDecoration.lineThrough,
           )),
-      tooltip: available ? null : 'غير متوفر مع الاختيار الحالي',
+      tooltip: available ? null : tr('غير متوفر مع الاختيار الحالي'),
       selected: selected,
       showCheckmark: false,
       onSelected: (_) => onTap(),
@@ -558,10 +600,10 @@ Future<bool> addByBarcode(BuildContext context, String code, {bool quietMiss = f
   try {
     final (p, unitId) = await app.api.barcode(code, app.register!.id, partyId: app.customer?.id);
     app.add(p, unitId: unitId);
-    if (context.mounted) toast(context, 'أُضيف ${p.name}${unitId != null ? ' (${p.unitById(unitId).name})' : ''}');
+    if (context.mounted) toast(context, unitId != null ? trf('أُضيف :name (:unit)', {'name': p.name, 'unit': p.unitById(unitId).name}) : trf('أُضيف :name', {'name': p.name}));
     return true;
   } on ApiException catch (e) {
-    if (context.mounted && !(quietMiss && e.status == 404)) toast(context, e.status == 404 ? 'الباركود $code غير معروف' : e.message);
+    if (context.mounted && !(quietMiss && e.status == 404)) toast(context, e.status == 404 ? trf('الباركود :code غير معروف', {'code': code}) : e.message);
     return false;
   }
 }

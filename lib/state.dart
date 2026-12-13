@@ -14,6 +14,9 @@ import 'printing.dart';
 /// خادم التطبيق: pos.lfeen.com، ويُغيَّر عند البناء فقط (--dart-define=LFEEN_SERVER=<الرابط>). لا يختاره المستخدم (طلب حسن 10/12)
 const kDefaultServer = String.fromEnvironment('LFEEN_SERVER', defaultValue: 'https://pos.lfeen.com');
 
+/// نسخة «شاشة العميل» من التطبيق (TAS-3445، ‏pos.lfeen.com/cs.apk): تبدأ في وضع شاشة العميل مباشرة بلا شاشة دخول
+const kCsBuild = bool.fromEnvironment('LFEEN_CS');
+
 /// شاشة عميل مربوطة: /screen/<48 حرفًا ورقمًا> (TAS-3445)
 bool isCustomerScreenPath(String path) => RegExp(r'^/screen/[A-Za-z0-9]{48}$').hasMatch(path);
 
@@ -57,6 +60,8 @@ class AppState extends ChangeNotifier {
     themeMode = ThemeMode.values.byName(_prefs.getString('theme') ?? 'system');
     _applyLocale(_prefs.getString('locale') ?? 'ar');
     sellMode = _prefs.getBool('sellMode') ?? false;
+    // نسخة شاشة العميل: الوضع مفعّل من أول تشغيل، ومحفوظ فيقرؤه مستقبل التشغيل في أندرويد
+    if (kCsBuild && _prefs.getBool('csMode') == null) _prefs.setBool('csMode', true);
     printer.addListener(notifyListeners); // حالة الطابعة (مشغولة، مفعّلة) تُحدّث الشاشات
   }
 
@@ -116,6 +121,13 @@ class AppState extends ChangeNotifier {
     } else if (u.path == '/cs') {
       _prefs.remove('csUrl');
     }
+  }
+
+  /// أول فتح لنسخة شاشة العميل: يُطلب إعداد الفتح بعد التشغيل مرة واحدة (في نسخة التطبيق الكامل يُطلب عند اختيار الوضع)
+  bool takeCustomerDisplaySetup() {
+    if (!kCsBuild || (_prefs.getBool('csSetup') ?? false)) return false;
+    _prefs.setBool('csSetup', true);
+    return true;
   }
 
   Future<void> setCustomerDisplay(bool on) async {

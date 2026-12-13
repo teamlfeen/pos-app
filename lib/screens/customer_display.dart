@@ -32,7 +32,8 @@ class _CustomerDisplayScreenState extends State<CustomerDisplayScreen> {
     super.initState();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     _kiosk('keepOn', true);
-    _kiosk('alias', true); // يبقى التطبيق خيارًا للشاشة الرئيسية ولو أعاد تحديثٌ ضبطه
+    // نسخة شاشة العميل تطلب في أول فتح إذن الظهور واختيار الشاشة الرئيسية، وبعدها يبقى التطبيق خيارًا للشاشة الرئيسية ولو أعاد تحديثٌ ضبطه
+    _kiosk(_app.takeCustomerDisplaySetup() ? 'home' : 'alias', true);
     _web = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setBackgroundColor(Colors.black)

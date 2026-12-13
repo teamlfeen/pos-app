@@ -425,7 +425,7 @@ class _GroupTile extends StatelessWidget {
                 Text(g.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, height: 1.35)),
                 const SizedBox(height: 4),
                 Wrap(spacing: 8, runSpacing: 2, children: [
-                  Text(trf(':n متغير', {'n': g.count}), style: TextStyle(color: c.onSurfaceVariant, fontSize: 12)),
+                  Text(g.count == 2 ? tr('متغيران') : trf(g.count >= 3 && g.count <= 10 ? ':n متغيرات' : ':n متغير', {'n': g.count}), style: TextStyle(color: c.onSurfaceVariant, fontSize: 12)),
                   if (g.stock != null)
                     Text(out ? tr('نفد من المعرض') : trf('متوفر :n', {'n': qty(g.stock!)}),
                         style: TextStyle(fontSize: 12, color: out ? c.error : c.onSurfaceVariant, fontWeight: out ? FontWeight.w700 : null)),

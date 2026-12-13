@@ -18,6 +18,8 @@ const kEnSelling = <String, String>{
   'اختر الوحدة': 'Choose the unit',
   'أُضيف :name (:unit)': 'Added :name (:unit)',
   ':n متغير': ':n variants',
+  ':n متغيرات': ':n variants',
+  'متغيران': '2 variants',
   'متوفر :n': ':n available',
   'من :v': 'From :v',
   'اختر :options': 'Choose :options',

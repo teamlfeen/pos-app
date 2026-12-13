@@ -4,6 +4,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'screens/customer_display.dart';
 import 'screens/home.dart';
 import 'screens/login.dart';
 import 'screens/merchant.dart';
@@ -36,6 +37,9 @@ class SabeelStaffApp extends StatelessWidget {
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       home: app.booting
           ? const _Splash()
+          // جهاز مخصص شاشةً للعميل (TAS-3445): يفتح عليها مباشرة بلا دخول موظف
+          : app.customerDisplay
+              ? const CustomerDisplayScreen()
           : !app.signedIn
               ? const LoginScreen()
               // المالك ومن له التقارير: لوحة التاجر، والبيع من «المزيد» (TAS-3384)

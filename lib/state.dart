@@ -14,6 +14,16 @@ import 'printing.dart';
 /// خادم التطبيق: pos.lfeen.com، ويُغيَّر عند البناء فقط (--dart-define=LFEEN_SERVER=<الرابط>). لا يختاره المستخدم (طلب حسن 10/12)
 const kDefaultServer = String.fromEnvironment('LFEEN_SERVER', defaultValue: 'https://pos.lfeen.com');
 
+/// شاشة عميل مربوطة: /screen/<48 حرفًا ورقمًا> (TAS-3445)
+bool isCustomerScreenPath(String path) => RegExp(r'^/screen/[A-Za-z0-9]{48}$').hasMatch(path);
+
+/// بداية شاشة العميل: الشاشة المحفوظة إن كانت على الخادم نفسه، وإلا /cs لعرض كود الربط
+String customerDisplayStart(String server, String? saved) {
+  final base = server.endsWith('/') ? server.substring(0, server.length - 1) : server;
+  final u = saved == null ? null : Uri.tryParse(saved);
+  return u != null && u.host == Uri.parse(base).host && isCustomerScreenPath(u.path) ? saved! : '$base/cs';
+}
+
 /// إصدار التطبيق الظاهر للمستخدم ويُرسل مع بيانات الجهاز (يطابق version في pubspec.yaml)
 const kAppVersion = String.fromEnvironment('APP_VERSION', defaultValue: '1.6.0');
 
@@ -88,6 +98,30 @@ class AppState extends ChangeNotifier {
   void setSellMode(bool on) {
     sellMode = on;
     _prefs.setBool('sellMode', on);
+    notifyListeners();
+  }
+
+  // ── وضع شاشة العميل (TAS-3445): الجهاز شاشة للعميل بلا دخول موظف، ويفتح عليها في كل تشغيل ──
+  bool get customerDisplay => _prefs.getBool('csMode') ?? false;
+
+  /// الصفحة التي تفتحها الشاشة: آخر شاشة مربوطة على هذا الخادم، وإلا صفحة الربط بالكود
+  String get customerDisplayUrl => customerDisplayStart(server, _prefs.getString('csUrl'));
+
+  /// تُحفظ الشاشة المربوطة فتعود إليها مباشرة بعد إعادة التشغيل، وصفحة الربط (بعد فك الربط) تمسحها
+  void rememberCustomerDisplay(String url) {
+    final u = Uri.tryParse(url);
+    if (u == null || Uri.parse(server).host != u.host) return;
+    if (isCustomerScreenPath(u.path)) {
+      _prefs.setString('csUrl', url);
+    } else if (u.path == '/cs') {
+      _prefs.remove('csUrl');
+    }
+  }
+
+  Future<void> setCustomerDisplay(bool on) async {
+    // مستقبل التشغيل في أندرويد (BootReceiver) يقرأ csMode من ملف التفضيلات نفسه (flutter.csMode)
+    await _prefs.setBool('csMode', on);
+    if (!on) await _prefs.remove('csUrl');
     notifyListeners();
   }
 

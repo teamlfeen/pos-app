@@ -312,4 +312,13 @@ const kEnGeneral = <String, String>{
   'طباعة': 'Print',
   'طباعة الكشف': 'Print statement',
   'كشف حساب': 'Account statement',
+  // وضع شاشة العميل (TAS-3445)
+  'استخدام هذا الجهاز شاشةً للعميل': 'Use this device as a customer display',
+  'شاشة العميل على هذا الجهاز': 'Customer display on this device',
+  'يعرض الجهاز كود الربط، فتربطه من نقطة البيع ← شاشة العميل، ثم يعرض سلة العميل وإجماليها بملء الشاشة. ويفتح عليها في كل تشغيل، وتبقى الشاشة مضاءة. للخروج اضغط مطوّلًا على الزاوية العلوية.': 'The device shows a pairing code. Pair it from the POS → Customer display, and it then shows the customer\'s cart and total in full screen. It opens on it every time it starts, and the screen stays on. To leave, long-press the top corner.',
+  'متابعة': 'Continue',
+  'الخروج من وضع شاشة العميل؟': 'Leave customer display mode?',
+  'يعود الجهاز إلى شاشة دخول الموظف، ولا يفتح على شاشة العميل بعد التشغيل.': 'The device returns to the staff sign-in screen and no longer opens on the customer display when it starts.',
+  'خروج من الوضع': 'Leave',
+  'جارٍ إعادة الاتصال…': 'Reconnecting…',
 };

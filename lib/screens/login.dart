@@ -1,12 +1,14 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../api.dart';
 import '../state.dart';
 import '../widgets.dart';
 import '../l10n.dart';
+import 'customer_display.dart' show kKiosk;
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -152,6 +154,31 @@ class _LoginScreenState extends State<LoginScreen> {
     ];
   }
 
+  Future<void> _customerDisplay() async {
+    final app = context.read<AppState>();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(tr('شاشة العميل على هذا الجهاز')),
+        content: Text(tr('يعرض الجهاز كود الربط، فتربطه من نقطة البيع ← شاشة العميل، ثم يعرض سلة العميل وإجماليها بملء الشاشة. ويفتح عليها في كل تشغيل، وتبقى الشاشة مضاءة. للخروج اضغط مطوّلًا على الزاوية العلوية.')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('إلغاء'))),
+          FilledButton(key: const Key('csModeOk'), onPressed: () => Navigator.pop(c, true), child: Text(tr('متابعة'))),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    // أندرويد: يصير التطبيق خيارًا للشاشة الرئيسية، فيفتح بعد تشغيل الجهاز ولا يُخرج منه بزر الرئيسية
+    try {
+      await kKiosk.invokeMethod('home', true);
+    } on MissingPluginException {
+      // الآيباد ونسخة الويب: وضع التطبيق الواحد من Apple Configurator (الدليل في /cs)
+    } on PlatformException {
+      // جهاز لا يدعمها
+    }
+    await app.setCustomerDisplay(true);
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = Theme.of(context).colorScheme;
@@ -230,6 +257,14 @@ class _LoginScreenState extends State<LoginScreen> {
                       FilledButton(
                         onPressed: _busy ? null : _submit,
                         child: _busy ? const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2.4)) : Text(_byEmail ? tr('دخول') : tr('إرسال رمز الدخول')),
+                      ),
+                      const SizedBox(height: 28),
+                      // جهاز ثابت أمام العميل (TAS-3445): يصير شاشة عميل بلا دخول، ويفتح عليها في كل تشغيل
+                      OutlinedButton.icon(
+                        key: const Key('csMode'),
+                        onPressed: _busy ? null : _customerDisplay,
+                        icon: const Icon(Icons.tv_rounded),
+                        label: Text(tr('استخدام هذا الجهاز شاشةً للعميل')),
                       ),
                     ],
                   ],

@@ -1,6 +1,13 @@
 package sa.sabeel.sabeel_staff
 
+import android.content.ComponentName
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
+import android.view.WindowManager
 import android.webkit.WebView
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -35,6 +42,44 @@ class MainActivity : FlutterActivity() {
                 )
             } else {
                 result.notImplemented()
+            }
+        }
+        // وضع شاشة العميل (TAS-3445): الشاشة مضاءة ما دام الوضع مفتوحًا، والتطبيق خيار «الشاشة الرئيسية»
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "lfeen/kiosk").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "keepOn" -> {
+                    val on = call.arguments == true
+                    if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    // الشاشة تمتد تحت فتحة الكاميرا بملء الشاشة، فلا يبقى شريط أسود أعلاها
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        window.attributes = window.attributes.apply {
+                            layoutInDisplayCutoutMode = if (on) WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                            else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+                        }
+                    }
+                    result.success(null)
+                }
+                // home: يفعّل الخيار ويفتح إعداد «تطبيق الشاشة الرئيسية» ليختاره المستخدم، وalias: يفعّله فقط (بعد تحديث التطبيق)
+                "home", "alias" -> {
+                    val on = call.arguments == true
+                    packageManager.setComponentEnabledSetting(
+                        ComponentName(this, "$packageName.CustomerDisplayHome"),
+                        if (on) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                        PackageManager.DONT_KILL_APP,
+                    )
+                    // يختار المستخدم «لفين plus» شاشةً رئيسية مرة واحدة، فيفتح عليها بعد كل تشغيل
+                    if (on && call.method == "home") {
+                        // تُفتح صفحتان فوق بعضهما: «الظهور فوق التطبيقات» أولًا (أندرويد 10+ لا يسمح بالفتح بعد التشغيل من دونه)،
+                        // وبزر الرجوع اختيار «لفين plus» تطبيقًا للشاشة الرئيسية
+                        runCatching { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+                            runCatching { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) }
+                        }
+                    }
+                    result.success(null)
+                }
+                else -> result.notImplemented()
             }
         }
     }

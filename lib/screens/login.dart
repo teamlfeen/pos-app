@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -258,14 +259,17 @@ class _LoginScreenState extends State<LoginScreen> {
                         onPressed: _busy ? null : _submit,
                         child: _busy ? const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2.4)) : Text(_byEmail ? tr('دخول') : tr('إرسال رمز الدخول')),
                       ),
-                      const SizedBox(height: 28),
-                      // جهاز ثابت أمام العميل (TAS-3445): يصير شاشة عميل بلا دخول، ويفتح عليها في كل تشغيل
-                      OutlinedButton.icon(
-                        key: const Key('csMode'),
-                        onPressed: _busy ? null : _customerDisplay,
-                        icon: const Icon(Icons.tv_rounded),
-                        label: Text(tr('استخدام هذا الجهاز شاشةً للعميل')),
-                      ),
+                      // جهاز ثابت أمام العميل (TAS-3445): يصير شاشة عميل بلا دخول، ويفتح عليها في كل تشغيل.
+                      // ليس في نسخة الويب: شاشة العميل في المتصفح هي /cs نفسها
+                      if (!kIsWeb) ...[
+                        const SizedBox(height: 28),
+                        OutlinedButton.icon(
+                          key: const Key('csMode'),
+                          onPressed: _busy ? null : _customerDisplay,
+                          icon: const Icon(Icons.tv_rounded),
+                          label: Text(tr('استخدام هذا الجهاز شاشةً للعميل')),
+                        ),
+                      ],
                     ],
                   ],
                 ),

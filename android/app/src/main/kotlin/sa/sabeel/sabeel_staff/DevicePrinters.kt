@@ -25,9 +25,12 @@ object DevicePrinters {
         val sunmi = pm.queryIntentServices(Intent("woyou.aidlservice.jiuiv5.IWoyouService").setPackage(SUNMI), 0).isNotEmpty()
         val known = KNOWN.filter { pkg -> runCatching { pm.getPackageInfo(pkg, 0) }.isSuccess }
         val printServices = pm.queryIntentServices(Intent("android.printservice.PrintService"), 0).map { it.serviceInfo.packageName }.distinct()
+        val web = WebViewInfo.info(context)
         return mapOf(
             "manufacturer" to Build.MANUFACTURER, "brand" to Build.BRAND, "model" to Build.MODEL, "device" to Build.DEVICE,
             "android" to Build.VERSION.RELEASE, "sunmi_service" to sunmi, "printer_packages" to known, "print_services" to printServices,
+            // محرك الويب مع بيانات الجهاز (TAS-3482): يراه التاجر والمنصة في الأجهزة
+            "webview" to (web["version"] ?: ""), "webview_package" to (web["package"] ?: ""),
         )
     }
 

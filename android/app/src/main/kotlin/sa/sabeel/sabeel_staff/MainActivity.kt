@@ -85,6 +85,9 @@ class MainActivity : FlutterActivity() {
                     }
                     result.success(null)
                 }
+                // محرك الويب (TAS-3482): نسخته، وفتح صفحته في المتجر لتحديثه
+                "webview" -> result.success(WebViewInfo.info(this))
+                "webviewStore" -> result.success(WebViewInfo.openStore(this, call.arguments as? String))
                 // الشاشة الثانية (BUG-4064): هل في الجهاز شاشة ثانية، وهل العرض عليها مفعّل ومسموح
                 "secondInfo" -> result.success(
                     mapOf(

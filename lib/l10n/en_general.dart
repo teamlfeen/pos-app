@@ -335,6 +335,16 @@ const kEnGeneral = <String, String>{
   'في هذا الجهاز شاشة ثانية مواجهة للعميل. تعرض كود الربط، فتربطها من نقطة البيع ← شاشة العميل، ثم تعرض سلة العميل وإجماليها. وتعود وحدها بعد كل تشغيل، وتبقى هذه الشاشة للكاشير.': 'This device has a second screen facing the customer. It shows a pairing code: pair it from the POS → Customer display, and it then shows the customer\'s cart and total. It comes back by itself after every restart, and this screen stays with the cashier.',
   'تشغيلها على الشاشة الأمامية': 'Run it on the front screen',
   'شاشة العميل تعمل على الشاشة الأمامية': 'The customer display runs on the front screen',
+  // محرك الويب (TAS-3482)
+  'محرك الويب في هذا الجهاز قديم': 'The web engine on this device is out of date',
+  'يعرض التطبيق صفحات النظام وشاشة العميل بمحرك الويب في الجهاز (Android System WebView). نسخته هنا :v، والمدعوم :min فأحدث. الصفحات تعمل عليه، وتحديثه يجعلها أسرع وأدق عرضًا.':
+      'The app shows the system pages and the customer display with the device web engine (Android System WebView). This device has :v, and :min or later is supported. The pages work on it, and updating it makes them faster and more accurate.',
+  'لا يوجد متجر تطبيقات في هذا الجهاز. حدّث «Android System WebView» من إعدادات الجهاز أو اطلب التحديث من الشركة المصنّعة.':
+      'This device has no app store. Update “Android System WebView” from the device settings or ask the manufacturer for the update.',
+  'تحديث المحرك': 'Update the engine',
+  'محرك الويب في الجهاز': 'Device web engine',
+  'قديم، والمدعوم :min فأحدث': 'out of date; :min or later is supported',
+  'محدّث': 'up to date',
   'اربطها من نقطة البيع ← شاشة العميل بالكود الظاهر عليها. وتعود وحدها بعد كل تشغيل، وهذه الشاشة للكاشير.': 'Pair it from the POS → Customer display with the code shown on it. It comes back by itself after every restart, and this screen is for the cashier.',
   'الخروج إلى دخول الموظف': 'Go to staff sign-in',
 };

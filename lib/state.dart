@@ -10,6 +10,7 @@ import 'api.dart';
 import 'l10n.dart';
 import 'models.dart';
 import 'printing.dart';
+import 'screens/web_engine.dart';
 
 /// خادم التطبيق: pos.lfeen.com، ويُغيَّر عند البناء فقط (--dart-define=LFEEN_SERVER=<الرابط>). لا يختاره المستخدم (طلب حسن 10/12)
 const kDefaultServer = String.fromEnvironment('LFEEN_SERVER', defaultValue: 'https://pos.lfeen.com');
@@ -28,7 +29,7 @@ String customerDisplayStart(String server, String? saved) {
 }
 
 /// إصدار التطبيق الظاهر للمستخدم ويُرسل مع بيانات الجهاز (يطابق version في pubspec.yaml)
-const kAppVersion = String.fromEnvironment('APP_VERSION', defaultValue: '1.7.1');
+const kAppVersion = String.fromEnvironment('APP_VERSION', defaultValue: '1.7.3');
 
 /// سطر في السلة: الصنف + الوحدة (null = الأساسية) + الكمية + الخصم
 class CartLine {
@@ -79,6 +80,22 @@ class AppState extends ChangeNotifier {
   Customer? customer;
   ThemeMode themeMode = ThemeMode.system;
   bool booting = true;
+
+  /// محرك الويب في الجهاز (TAS-3482)، null في الويب والآيباد
+  WebViewVersion? webview;
+
+  /// تنبيه المحرك القديم: مرة لكل نسخة، و«متابعة» تخفيه حتى يتغير المحرك
+  bool get webviewWarn => WebEngine.isOld(webview?.major) && _prefs.getString('webviewOk') != webview?.version;
+
+  void dismissWebView() {
+    _prefs.setString('webviewOk', webview?.version ?? '');
+    notifyListeners();
+  }
+
+  Future<void> checkWebView() async {
+    webview = await WebEngine.read();
+    notifyListeners();
+  }
 
   // ── لفين بلس (TAS-3384): لوحة التاجر لمن له التقارير، والبيع والإرسال للصندوق لكل موظف ──
   /// بيانات GET /merchant/home: المنشأة والفروع والفترات والتبويبات المتاحة
@@ -183,6 +200,7 @@ class AppState extends ChangeNotifier {
 
   // ── الجلسة ──
   Future<void> boot() async {
+    unawaited(checkWebView());
     if (api.token != null) {
       try {
         user = await api.me();
@@ -249,10 +267,12 @@ class AppState extends ChangeNotifier {
     if (kIsWeb || user == null) return;
     await printer.detect();
     const version = kAppVersion;
-    if (!force && _prefs.getString('deviceReported') == version) return;
+    // يُعاد الإرسال عند تحديث التطبيق أو محرك الويب
+    final key = '$version/${printer.info['webview'] ?? ''}';
+    if (!force && _prefs.getString('deviceReported') == key) return;
     try {
       await api.post('/device-info', {...printer.info, 'app_version': version});
-      await _prefs.setString('deviceReported', version);
+      await _prefs.setString('deviceReported', key);
     } catch (_) {}
   }
 

@@ -9,7 +9,6 @@ import 'screens/home.dart';
 import 'screens/login.dart';
 import 'screens/merchant.dart';
 import 'screens/registers.dart';
-import 'screens/web_engine.dart';
 import 'state.dart';
 import 'theme.dart';
 
@@ -36,8 +35,6 @@ class SabeelStaffApp extends StatelessWidget {
       locale: app.locale,
       supportedLocales: const [Locale('ar'), Locale('en')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      // تنبيه محرك الويب القديم فوق أي شاشة (TAS-3482)
-      builder: (context, child) => WebEngineGate(child: child!),
       home: app.booting
           ? const _Splash()
           // جهاز مخصص شاشةً للعميل (TAS-3445): يفتح عليها مباشرة بلا دخول موظف

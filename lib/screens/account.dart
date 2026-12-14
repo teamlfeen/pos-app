@@ -21,7 +21,6 @@ import 'sessions.dart';
 import 'pos_invoices.dart';
 import 'printer_settings.dart';
 import 'second_screen.dart';
-import 'web_engine.dart';
 
 class AccountScreen extends StatelessWidget {
   const AccountScreen({super.key});
@@ -238,7 +237,6 @@ class AccountScreen extends StatelessWidget {
             ],
             // جهاز كاشير بشاشتين (BUG-4064): شاشة العميل على الشاشة الأمامية
             if (!kIsWeb) const SecondScreenTile(divider: true),
-            if (!kIsWeb) const WebEngineTile(),
             const Divider(),
             ListTile(
               leading: const Icon(Icons.store_mall_directory_outlined),

@@ -78,7 +78,63 @@ void main() {
     await t.pumpAndSettle();
     await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     expect(app.customerDisplay, isTrue);
-    expect(calls.map((c) => '${c.method}:${c.arguments}'), ['home:true']);
+    // جهاز بشاشة واحدة: يُسأل عن الشاشة الثانية ثم يصير التطبيق «الشاشة الرئيسية»
+    expect(calls.map((c) => '${c.method}:${c.arguments}').where((c) => !c.startsWith('secondInfo')), ['home:true']);
+  });
+
+  testWidgets('on a dual-screen device the sign-in screen runs the customer display on the front screen and stays for the cashier', (t) async {
+    SharedPreferences.setMockInitialValues({});
+    final app = AppState(await SharedPreferences.getInstance(), defaultServer: 'https://pos.lfeen.com');
+    L10n.code = 'ar';
+    final calls = <MethodCall>[];
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(kKiosk, (c) async {
+      calls.add(c);
+      if (c.method == 'secondInfo') return {'display': true, 'on': false, 'canDraw': true};
+      if (c.method == 'secondScreen') return 'on';
+      return null;
+    });
+    addTearDown(() => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(kKiosk, null));
+    await t.pumpWidget(ChangeNotifierProvider.value(value: app, child: const MaterialApp(home: LoginScreen())));
+
+    await t.ensureVisible(find.byKey(const Key('csMode')));
+    await t.tap(find.byKey(const Key('csMode')));
+    await t.pumpAndSettle();
+    expect(find.text('شاشة العميل على الشاشة الأمامية'), findsOneWidget);
+    await t.tap(find.byKey(const Key('secondScreenOk')));
+    await t.pumpAndSettle();
+
+    final set = calls.singleWhere((c) => c.method == 'secondScreen');
+    expect(set.arguments, {'on': true, 'server': 'https://pos.lfeen.com'});
+    // الشاشة الرئيسية لا تصير شاشة عميل ولا «الشاشة الرئيسية» للجهاز
+    expect(app.customerDisplay, isFalse);
+    expect(calls.where((c) => c.method == 'home'), isEmpty);
+    expect(find.textContaining('تعمل الآن على الشاشة الأمامية'), findsOneWidget);
+  });
+
+  testWidgets('the customer display build on a dual-screen device shows the display on the front screen and leaves the main screen to the cashier', (t) async {
+    SharedPreferences.setMockInitialValues({'csMode': true});
+    final app = AppState(await SharedPreferences.getInstance(), defaultServer: 'https://pos.lfeen.com');
+    L10n.code = 'ar';
+    final calls = <MethodCall>[];
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(kKiosk, (c) async {
+      calls.add(c);
+      if (c.method == 'secondInfo') return {'display': true, 'on': true, 'canDraw': true};
+      if (c.method == 'secondScreen') return 'on';
+      return null;
+    });
+    addTearDown(() => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(kKiosk, null));
+    await t.pumpWidget(ChangeNotifierProvider.value(value: app, child: const MaterialApp(home: CustomerDisplayScreen())));
+    await t.pumpAndSettle();
+
+    expect(find.byKey(const Key('csSecond')), findsOneWidget);
+    expect(find.byKey(const Key('secondScreen')), findsOneWidget);
+    expect(calls.where((c) => c.method == 'keepOn' || c.method == 'home' || c.method == 'alias'), isEmpty);
+
+    // الخروج إلى دخول الموظف يترك الشاشة الأمامية تعمل
+    await t.tap(find.text('الخروج إلى دخول الموظف'));
+    await t.pumpAndSettle();
+    expect(app.customerDisplay, isFalse);
+    expect(calls.where((c) => c.method == 'secondScreen' && (c.arguments as Map)['on'] == false), isEmpty);
   });
 
   test('the customer display strings have English', () {
@@ -86,6 +142,8 @@ void main() {
     expect(tr('استخدام هذا الجهاز شاشةً للعميل'), 'Use this device as a customer display');
     expect(tr('الخروج من وضع شاشة العميل؟'), 'Leave customer display mode?');
     expect(tr('جارٍ إعادة الاتصال…'), 'Reconnecting…');
+    expect(tr('شاشة العميل على الشاشة الأمامية'), 'Customer display on the front screen');
+    expect(tr('الخروج إلى دخول الموظف'), 'Go to staff sign-in');
     L10n.code = 'ar';
   });
 }

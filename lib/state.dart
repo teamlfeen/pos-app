@@ -28,7 +28,7 @@ String customerDisplayStart(String server, String? saved) {
 }
 
 /// إصدار التطبيق الظاهر للمستخدم ويُرسل مع بيانات الجهاز (يطابق version في pubspec.yaml)
-const kAppVersion = String.fromEnvironment('APP_VERSION', defaultValue: '1.6.0');
+const kAppVersion = String.fromEnvironment('APP_VERSION', defaultValue: '1.7.1');
 
 /// سطر في السلة: الصنف + الوحدة (null = الأساسية) + الكمية + الخصم
 class CartLine {

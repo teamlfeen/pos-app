@@ -10,6 +10,7 @@ import '../state.dart';
 import '../widgets.dart';
 import '../l10n.dart';
 import 'customer_display.dart' show kKiosk;
+import 'second_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -157,6 +158,26 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Future<void> _customerDisplay() async {
     final app = context.read<AppState>();
+    // جهاز كاشير بشاشتين (BUG-4064): شاشة العميل على الشاشة الأمامية، وتبقى هذه الشاشة للكاشير
+    final second = await SecondScreen.info();
+    if (!mounted) return;
+    if (second?.display ?? false) {
+      final on = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: Text(tr('شاشة العميل على الشاشة الأمامية')),
+          content: Text(tr('في هذا الجهاز شاشة ثانية مواجهة للعميل. تعرض كود الربط، فتربطها من نقطة البيع ← شاشة العميل، ثم تعرض سلة العميل وإجماليها. وتعود وحدها بعد كل تشغيل، وتبقى هذه الشاشة للكاشير.')),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('إلغاء'))),
+            FilledButton(key: const Key('secondScreenOk'), onPressed: () => Navigator.pop(c, true), child: Text(tr('تشغيلها على الشاشة الأمامية'))),
+          ],
+        ),
+      );
+      if (on != true || !mounted) return;
+      final r = await SecondScreen.set(true, app.server);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(SecondScreen.message(r))));
+      return;
+    }
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(

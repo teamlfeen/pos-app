@@ -321,4 +321,16 @@ const kEnGeneral = <String, String>{
   'يعود الجهاز إلى شاشة دخول الموظف، ولا يفتح على شاشة العميل بعد التشغيل.': 'The device returns to the staff sign-in screen and no longer opens on the customer display when it starts.',
   'خروج من الوضع': 'Leave',
   'جارٍ إعادة الاتصال…': 'Reconnecting…',
+  // شاشة العميل على الشاشة الثانية (BUG-4064)
+  'شاشة العميل تعمل الآن على الشاشة الأمامية. اربطها من نقطة البيع ← شاشة العميل بالكود الظاهر عليها.': 'The customer display is now running on the front screen. Pair it from the POS → Customer display with the code shown on it.',
+  'اسمح للتطبيق «بالظهور فوق التطبيقات الأخرى» ثم ارجع، فتعمل شاشة العميل على الشاشة الأمامية.': 'Allow the app to "Display over other apps", then come back, and the customer display starts on the front screen.',
+  'لا توجد شاشة ثانية في هذا الجهاز الآن. تعمل وحدها عند توصيلها.': 'This device has no second screen right now. The display starts by itself when one is connected.',
+  'أُوقفت شاشة العميل على الشاشة الأمامية.': 'The customer display on the front screen is off.',
+  'شاشة العميل على الشاشة الأمامية': 'Customer display on the front screen',
+  'يعرض الجهاز سلة العميل وإجماليها على شاشته الثانية، وتبقى هذه الشاشة للكاشير.': 'The device shows the customer\'s cart and total on its second screen, and this screen stays with the cashier.',
+  'في هذا الجهاز شاشة ثانية مواجهة للعميل. تعرض كود الربط، فتربطها من نقطة البيع ← شاشة العميل، ثم تعرض سلة العميل وإجماليها. وتعود وحدها بعد كل تشغيل، وتبقى هذه الشاشة للكاشير.': 'This device has a second screen facing the customer. It shows a pairing code: pair it from the POS → Customer display, and it then shows the customer\'s cart and total. It comes back by itself after every restart, and this screen stays with the cashier.',
+  'تشغيلها على الشاشة الأمامية': 'Run it on the front screen',
+  'شاشة العميل تعمل على الشاشة الأمامية': 'The customer display runs on the front screen',
+  'اربطها من نقطة البيع ← شاشة العميل بالكود الظاهر عليها. وتعود وحدها بعد كل تشغيل، وهذه الشاشة للكاشير.': 'Pair it from the POS → Customer display with the code shown on it. It comes back by itself after every restart, and this screen is for the cashier.',
+  'الخروج إلى دخول الموظف': 'Go to staff sign-in',
 };

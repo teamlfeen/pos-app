@@ -12,6 +12,9 @@ import android.content.Intent
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != "android.intent.action.QUICKBOOT_POWERON") return
+        // الشاشة الأمامية لأجهزة الشاشتين (BUG-4064) تعود وحدها، والشاشة الرئيسية تبقى للكاشير
+        SecondScreenService.startIfEnabled(context)
+        if (SecondScreenService.enabled(context) && SecondScreenService.display(context) != null) return
         val prefs = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
         if (!prefs.getBoolean("flutter.csMode", false)) return
         context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))

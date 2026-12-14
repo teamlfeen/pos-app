@@ -7,6 +7,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 
 import '../l10n.dart';
 import '../state.dart';
+import 'second_screen.dart';
 
 /// وضع شاشة العميل (TAS-3445): الجهاز كله شاشة للعميل. يعرض صفحة الربط /cs ثم الشاشة المربوطة بملء الشاشة،
 /// ويفتح عليها في كل تشغيل (وبعد تشغيل الجهاز في أندرويد، وبوضع التطبيق الواحد في الآيباد). الشاشة لا تنطفئ،
@@ -27,13 +28,27 @@ class _CustomerDisplayScreenState extends State<CustomerDisplayScreen> {
   bool _down = false, _failed = false;
   Timer? _retry;
 
+  /// جهاز بشاشتين (BUG-4064): شاشة العميل على الشاشة الأمامية، وهذه الشاشة للكاشير. null حتى يُعرف
+  bool? _second;
+
   @override
   void initState() {
     super.initState();
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-    _kiosk('keepOn', true);
-    // نسخة شاشة العميل تطلب في أول فتح إذن الظهور واختيار الشاشة الرئيسية، وبعدها يبقى التطبيق خيارًا للشاشة الرئيسية ولو أعاد تحديثٌ ضبطه
-    _kiosk(_app.takeCustomerDisplaySetup() ? 'home' : 'alias', true);
+    _start();
+  }
+
+  Future<void> _start() async {
+    final info = await SecondScreen.info();
+    if (!mounted) return;
+    if (info?.display ?? false) {
+      // تعمل الشاشة الأمامية بخدمة أندرويد، ولا يصير التطبيق «الشاشة الرئيسية» فلا يُحجز الكاشير فيه
+      final r = await SecondScreen.set(true, _app.server);
+      if (r == 'on' || r == 'permission') {
+        if (mounted) setState(() => _second = true);
+        return;
+      }
+    }
+    if (!mounted) return;
     _web = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setBackgroundColor(Colors.black)
@@ -63,6 +78,11 @@ class _CustomerDisplayScreenState extends State<CustomerDisplayScreen> {
           },
         ),
       );
+    setState(() => _second = false);
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    _kiosk('keepOn', true);
+    // نسخة شاشة العميل تطلب في أول فتح إذن الظهور واختيار الشاشة الرئيسية، وبعدها يبقى التطبيق خيارًا للشاشة الرئيسية ولو أعاد تحديثٌ ضبطه
+    _kiosk(_app.takeCustomerDisplaySetup() ? 'home' : 'alias', true);
     _open();
   }
 
@@ -88,8 +108,10 @@ class _CustomerDisplayScreenState extends State<CustomerDisplayScreen> {
   @override
   void dispose() {
     _retry?.cancel();
-    _kiosk('keepOn', false);
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    if (_second == false) {
+      _kiosk('keepOn', false);
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    }
     super.dispose();
   }
 
@@ -120,8 +142,49 @@ class _CustomerDisplayScreenState extends State<CustomerDisplayScreen> {
     await _app.setCustomerDisplay(false);
   }
 
+  /// على جهاز بشاشتين: الشاشة الرئيسية للكاشير، وعليها حالة الشاشة الأمامية
+  Widget _secondPanel(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    return Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: Column(
+                key: const Key('csSecond'),
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.connected_tv_rounded, size: 56),
+                  const SizedBox(height: 16),
+                  Text(tr('شاشة العميل تعمل على الشاشة الأمامية'), style: t.titleLarge, textAlign: TextAlign.center),
+                  const SizedBox(height: 10),
+                  Text(
+                    tr('اربطها من نقطة البيع ← شاشة العميل بالكود الظاهر عليها. وتعود وحدها بعد كل تشغيل، وهذه الشاشة للكاشير.'),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 8),
+                  const SecondScreenTile(),
+                  const SizedBox(height: 12),
+                  TextButton(
+                    // الشاشة الأمامية تبقى تعمل، وإيقافها من المفتاح أعلاه أو من الحساب
+                    onPressed: () => _app.setCustomerDisplay(false),
+                    child: Text(tr('الخروج إلى دخول الموظف')),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (_second == null) return const Scaffold(backgroundColor: Colors.black);
+    if (_second!) return _secondPanel(context);
     return PopScope(
       canPop: false,
       child: Scaffold(

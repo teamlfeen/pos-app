@@ -20,6 +20,12 @@ class MainActivity : FlutterActivity() {
         super.onCreate(savedInstanceState)
     }
 
+    override fun onResume() {
+        super.onResume()
+        // شاشة العميل على الشاشة الثانية (BUG-4064): تعود إن أوقفها النظام، وتبدأ بعد الرجوع من إذن «الظهور فوق التطبيقات»
+        SecondScreenService.startIfEnabled(this)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "lfeen/receipt").setMethodCallHandler { call, result ->
@@ -78,6 +84,43 @@ class MainActivity : FlutterActivity() {
                         }
                     }
                     result.success(null)
+                }
+                // الشاشة الثانية (BUG-4064): هل في الجهاز شاشة ثانية، وهل العرض عليها مفعّل ومسموح
+                "secondInfo" -> result.success(
+                    mapOf(
+                        "display" to (SecondScreenService.display(this) != null),
+                        "on" to SecondScreenService.enabled(this),
+                        "canDraw" to SecondScreenService.canDraw(this),
+                    ),
+                )
+                // on + server: يحفظ الإعداد ويبدأ الخدمة، أو يفتح إذن «الظهور فوق التطبيقات» أولًا (permission)
+                "secondScreen" -> {
+                    val on = call.argument<Boolean>("on") == true
+                    val prefs = getSharedPreferences(SecondScreenService.PREFS, MODE_PRIVATE).edit().putBoolean("on", on)
+                    call.argument<String>("server")?.let { server ->
+                        val old = getSharedPreferences(SecondScreenService.PREFS, MODE_PRIVATE).getString("server", null)
+                        // خادم آخر: الشاشة المربوطة القديمة لا تصلح له
+                        if (old != server) prefs.remove("url")
+                        prefs.putString("server", server)
+                    }
+                    prefs.apply()
+                    val svc = Intent(this, SecondScreenService::class.java)
+                    when {
+                        !on -> {
+                            stopService(svc)
+                            result.success("off")
+                        }
+                        !SecondScreenService.canDraw(this) -> {
+                            runCatching { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) }
+                            result.success("permission")
+                        }
+                        else -> {
+                            // تُعاد من البداية فتقرأ الخادم الجديد
+                            stopService(svc)
+                            SecondScreenService.startIfEnabled(this)
+                            result.success(if (SecondScreenService.display(this) == null) "nodisplay" else "on")
+                        }
+                    }
                 }
                 else -> result.notImplemented()
             }

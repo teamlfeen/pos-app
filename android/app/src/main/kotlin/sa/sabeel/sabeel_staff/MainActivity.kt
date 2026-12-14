@@ -91,6 +91,8 @@ class MainActivity : FlutterActivity() {
                         "display" to (SecondScreenService.display(this) != null),
                         "on" to SecondScreenService.enabled(this),
                         "canDraw" to SecondScreenService.canDraw(this),
+                        // طريقة العرض الفعلية: activity أو overlay أو error:<السبب>
+                        "mode" to SecondScreenService.mode(this),
                     ),
                 )
                 // on + server: يحفظ الإعداد ويبدأ الخدمة، أو يفتح إذن «الظهور فوق التطبيقات» أولًا (permission)

@@ -322,6 +322,10 @@ const kEnGeneral = <String, String>{
   'خروج من الوضع': 'Leave',
   'جارٍ إعادة الاتصال…': 'Reconnecting…',
   // شاشة العميل على الشاشة الثانية (BUG-4064)
+  'الحالة: تعمل على الشاشة الأمامية.': 'Status: running on the front screen.',
+  'الحالة: لا تعمل. اسمح للتطبيق «بالظهور فوق التطبيقات الأخرى».': 'Status: not running. Allow the app to "Display over other apps".',
+  'الحالة: تعذّر العرض على الشاشة الأمامية': 'Status: could not show on the front screen',
+  'الحالة: جارٍ التشغيل…': 'Status: starting…',
   'شاشة العميل تعمل الآن على الشاشة الأمامية. اربطها من نقطة البيع ← شاشة العميل بالكود الظاهر عليها.': 'The customer display is now running on the front screen. Pair it from the POS → Customer display with the code shown on it.',
   'اسمح للتطبيق «بالظهور فوق التطبيقات الأخرى» ثم ارجع، فتعمل شاشة العميل على الشاشة الأمامية.': 'Allow the app to "Display over other apps", then come back, and the customer display starts on the front screen.',
   'لا توجد شاشة ثانية في هذا الجهاز الآن. تعمل وحدها عند توصيلها.': 'This device has no second screen right now. The display starts by itself when one is connected.',

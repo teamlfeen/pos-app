@@ -1,6 +1,6 @@
 package sa.sabeel.sabeel_staff
 
-import android.annotation.SuppressLint
+import android.app.ActivityOptions
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -8,7 +8,6 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.graphics.Color
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.net.Uri
@@ -16,31 +15,41 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
 import android.view.Display
-import android.view.Gravity
-import android.view.View
 import android.view.WindowManager
-import android.webkit.WebResourceError
-import android.webkit.WebResourceRequest
-import android.webkit.WebView
-import android.webkit.WebViewClient
-import android.widget.FrameLayout
-import android.widget.TextView
 
 /**
  * شاشة العميل على الشاشة الثانية (BUG-4064): أجهزة الكاشير ذات الشاشتين (رواء، Sunmi D2/T2، iMin…) تعدّ الشاشة
  * الأمامية المواجهة للعميل «شاشة ثانية» في أندرويد. الخدمة تعرض عليها صفحة الربط /cs ثم الشاشة المربوطة،
  * والكاشير يعمل على الشاشة الرئيسية بأي تطبيق (التطبيق أو نقطة البيع في المتصفح).
- * تعمل نافذةً فوق التطبيقات (إذن «الظهور فوق التطبيقات»)، فلا تختفي إذا خرج الكاشير من التطبيق، وتعود بعد التشغيل
- * (BootReceiver) وعند توصيل الشاشة. الإعداد في ملف تفضيلات مستقل (PREFS) يكتبه التطبيق عند التفعيل.
+ * تعرضها أولًا نشاطًا على الشاشة الثانية نفسها (SecondScreenActivity)، فيحل محل عرض الجهاز الافتراضي عند كل المصنّعين،
+ * وتعيده إلى الأمام إذا غطّاه تطبيق الجهاز. وإن لم يُفتح النشاط هناك فنافذة فوق التطبيقات احتياطًا (إذن «الظهور فوق التطبيقات»).
+ * لا تختفي إذا خرج الكاشير من التطبيق، وتعود بعد التشغيل (BootReceiver) وعند توصيل الشاشة. الإعداد في ملف تفضيلات مستقل
+ * (PREFS) يكتبه التطبيق عند التفعيل، وطريقة العرض الفعلية في mode (activity | overlay | error) لصفحة الحساب.
  */
 class SecondScreenService : Service() {
     companion object {
         const val PREFS = "lfeen_second_screen"
         private const val CHANNEL = "second_screen"
         private val SCREEN = Regex("^/screen/[A-Za-z0-9]{48}$")
+        private var service: SecondScreenService? = null
+
+        fun isScreen(path: String?) = SCREEN.matches(path ?: "")
+
+        /** طريقة العرض الفعلية: activity أو overlay أو error:<السبب>، وتُمسح عند الإيقاف */
+        fun mode(context: Context): String? = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("mode", null)
+
+        private fun setMode(context: Context, m: String?) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().apply { if (m == null) remove("mode") else putString("mode", m) }.apply()
+        }
+
+        // أحداث النشاط: فُتح على الرئيسية، أو غطّاه تطبيق آخر، أو أُغلق
+        fun activityRejected(a: SecondScreenActivity) = service?.onRejected()
+        fun activityCovered(a: SecondScreenActivity) = service?.onCovered()
+        fun activityGone(a: SecondScreenActivity) = service?.onGone()
 
         /** الشاشة الثانية إن وُجدت: المصنّفة للعرض أولًا، وإلا أي شاشة غير الرئيسية */
         fun display(context: Context): Display? {
@@ -67,25 +76,26 @@ class SecondScreenService : Service() {
             val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val base = (p.getString("server", null) ?: return null).trimEnd('/')
             val saved = p.getString("url", null)?.let { Uri.parse(it) }
-            return if (saved != null && saved.host == Uri.parse(base).host && SCREEN.matches(saved.path ?: "")) saved.toString() else "$base/cs"
+            return if (saved != null && saved.host == Uri.parse(base).host && isScreen(saved.path)) saved.toString() else "$base/cs"
         }
     }
 
     private val main = Handler(Looper.getMainLooper())
-    /** النافذة المعروضة: مديرها على الشاشة الثانية، وجذرها، ورقم الشاشة */
-    private class Shown(val wm: WindowManager, val root: View, val displayId: Int)
+    /** النافذة الاحتياطية: مديرها على الشاشة الثانية، ومحتواها، ورقم الشاشة */
+    private class Overlay(val wm: WindowManager, val view: SecondScreenView, val displayId: Int)
 
-    private var screen: Shown? = null
-    private var web: WebView? = null
-    private var notice: TextView? = null
-    private var failed = false
-    private val reload = Runnable { open() }
-    private val timeout = Runnable { failed = true; later() }
+    private var overlay: Overlay? = null
+    /** الشاشة التي فُتح عليها النشاط (أو يُنتظر فتحه)، ومرات إعادته إلى الأمام في الدقيقة الأخيرة */
+    private var activityOn: Int? = null
+    private val fronts = ArrayDeque<Long>()
+    private var stopping = false
+    private val verify = Runnable { checkActivity() }
+    private val front = Runnable { launch() }
 
     private val displays = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(id: Int) = show()
         override fun onDisplayRemoved(id: Int) {
-            if (screen?.displayId == id) hide()
+            if (overlay?.displayId == id || activityOn == id) hide()
         }
         override fun onDisplayChanged(id: Int) {}
     }
@@ -94,6 +104,7 @@ class SecondScreenService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        service = this
         foreground()
         (getSystemService(Context.DISPLAY_SERVICE) as DisplayManager).registerDisplayListener(displays, main)
     }
@@ -108,8 +119,11 @@ class SecondScreenService : Service() {
     }
 
     override fun onDestroy() {
+        stopping = true
         (getSystemService(Context.DISPLAY_SERVICE) as DisplayManager).unregisterDisplayListener(displays)
         hide()
+        setMode(this, null)
+        if (service === this) service = null
         super.onDestroy()
     }
 
@@ -132,11 +146,79 @@ class SecondScreenService : Service() {
         }
     }
 
-    @SuppressLint("SetJavaScriptEnabled")
+    /** النشاط على الشاشة الثانية أولًا (أندرويد 8 فأحدث)، والنافذة فوق التطبيقات إن لم يُفتح هناك */
     private fun show() {
-        if (screen != null) return
+        if (overlay != null || activityOn != null) return
         val d = display(this) ?: return
-        if (!canDraw(this)) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && launch(d.displayId)) return
+        showOverlay(d)
+    }
+
+    private fun launch(id: Int? = activityOn): Boolean {
+        if (id == null || stopping) return false
+        return runCatching {
+            val o = ActivityOptions.makeBasic().setLaunchDisplayId(id)
+            startActivity(
+                Intent(this, SecondScreenActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION),
+                o.toBundle(),
+            )
+            activityOn = id
+            main.removeCallbacks(verify)
+            main.postDelayed(verify, 4_000)
+            true
+        }.getOrElse {
+            Log.w("SecondScreen", "activity launch failed on display $id", it)
+            activityOn = null
+            false
+        }
+    }
+
+    /** بعد الفتح: النشاط ظاهر على الشاشة الثانية، وإلا فالنافذة الاحتياطية */
+    private fun checkActivity() {
+        val id = activityOn ?: return
+        val a = SecondScreenActivity.current
+        if (a != null && a.displayId == id) {
+            Log.i("SecondScreen", "activity on display $id")
+            setMode(this, "activity")
+            return
+        }
+        fallback("activity not shown on display $id")
+    }
+
+    private fun onRejected() = main.post { fallback("activity opened on the main display") }
+
+    // غطّاه تطبيق الجهاز: يُعاد إلى الأمام، وإن تكرر التنازع (أكثر من 5 مرات في الدقيقة) فالنافذة فوق التطبيقات
+    private fun onCovered() = main.post {
+        if (activityOn == null || stopping) return@post
+        // انطفاء الشاشة يوقف النشاط أيضًا، وعند التشغيل يعود وحده
+        if (!(getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive) return@post
+        val now = System.currentTimeMillis()
+        fronts.addLast(now)
+        while (fronts.isNotEmpty() && now - fronts.first() > 60_000) fronts.removeFirst()
+        if (fronts.size > 5) return@post fallback("activity keeps being covered")
+        main.removeCallbacks(front)
+        main.postDelayed(front, 1_500)
+    }
+
+    // أُغلق النشاط (أغلقه النظام أو المستخدم) والخدمة تعمل: يُفتح من جديد
+    private fun onGone() = main.post {
+        if (activityOn == null || stopping || overlay != null) return@post
+        onCovered()
+    }
+
+    private fun fallback(why: String) {
+        Log.w("SecondScreen", "$why, using overlay")
+        main.removeCallbacks(verify)
+        main.removeCallbacks(front)
+        activityOn = null
+        SecondScreenActivity.current?.finish()
+        display(this)?.let { showOverlay(it) }
+    }
+
+    private fun showOverlay(d: Display) {
+        if (overlay != null) return
+        if (!canDraw(this)) return setMode(this, "error:overlay permission")
         // نافذة فوق التطبيقات على الشاشة الثانية: تُعرض من الخدمة بلا نشاط، وتبقى إذا انتقل الكاشير إلى تطبيق آخر.
         // سياقها مبني على تلك الشاشة (ومن أندرويد 11 سياق نافذة بنوعها)، فتُضاف إليها لا إلى الرئيسية
         @Suppress("DEPRECATION")
@@ -145,47 +227,7 @@ class SecondScreenService : Service() {
         val dc = createDisplayContext(d)
         val ctx = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) dc.createWindowContext(type, null) else dc
         val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        val w = WebView(ctx).apply {
-            setBackgroundColor(Color.BLACK)
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.mediaPlaybackRequiresUserGesture = false
-            webViewClient = object : WebViewClient() {
-                override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
-                    failed = false
-                }
-
-                override fun onPageFinished(view: WebView?, url: String?) {
-                    // صفحة الخطأ تنتهي أيضًا: تبقى الرسالة ويُعاد الفتح بعد قليل
-                    if (failed) return later()
-                    main.removeCallbacks(timeout)
-                    remember(url)
-                    // دليل التثبيت وزر ملء الشاشة للمتصفح فقط
-                    view?.evaluateJavascript("document.querySelectorAll('[data-install-guide],#dFull').forEach(e => e.remove())", null)
-                    notice?.visibility = View.GONE
-                }
-
-                override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
-                    if (request?.isForMainFrame != false) {
-                        failed = true
-                        later()
-                    }
-                }
-            }
-        }
-        val t = TextView(ctx).apply {
-            text = "جارٍ إعادة الاتصال…"
-            setTextColor(Color.WHITE)
-            textSize = 22f
-            gravity = Gravity.CENTER
-            setBackgroundColor(Color.BLACK)
-            visibility = View.GONE
-        }
-        val root = FrameLayout(ctx).apply {
-            setBackgroundColor(Color.BLACK)
-            addView(w, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-            addView(t, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-        }
+        val v = SecondScreenView(ctx)
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -195,53 +237,25 @@ class SecondScreenService : Service() {
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_FULLSCREEN,
             PixelFormat.OPAQUE,
         )
-        runCatching { wm.addView(root, lp) }.onFailure {
-            Log.w("SecondScreen", "show failed on display ${d.displayId}", it)
-            w.destroy()
-            return
+        runCatching { wm.addView(v.root, lp) }.onFailure {
+            Log.w("SecondScreen", "overlay failed on display ${d.displayId}", it)
+            v.destroy()
+            return setMode(this, "error:${it.javaClass.simpleName}")
         }
-        Log.i("SecondScreen", "showing on display ${d.displayId}")
-        screen = Shown(wm, root, d.displayId)
-        web = w
-        notice = t
-        open()
-    }
-
-    /** بعد التشغيل قد تتأخر الشبكة: لكل محاولة مهلة، وتُعاد حتى تُفتح الشاشة */
-    private fun open() {
-        val url = start(this) ?: return
-        main.removeCallbacks(reload)
-        main.removeCallbacks(timeout)
-        main.postDelayed(timeout, 25_000)
-        web?.loadUrl(url)
-    }
-
-    private fun later() {
-        notice?.visibility = View.VISIBLE
-        main.removeCallbacks(timeout)
-        main.removeCallbacks(reload)
-        main.postDelayed(reload, 5_000)
-    }
-
-    /** تُحفظ الشاشة المربوطة فتعود إليها بعد إعادة التشغيل، وصفحة الربط (بعد فك الربط) تمسحها */
-    private fun remember(url: String?) {
-        val u = Uri.parse(url ?: return)
-        val p = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val base = Uri.parse(p.getString("server", null) ?: return)
-        if (u.host != base.host) return
-        if (SCREEN.matches(u.path ?: "")) p.edit().putString("url", url).apply()
-        else if (u.path == "/cs") p.edit().remove("url").apply()
+        Log.i("SecondScreen", "overlay on display ${d.displayId}")
+        overlay = Overlay(wm, v, d.displayId)
+        setMode(this, "overlay")
+        v.open()
     }
 
     private fun hide() {
-        val p = screen
-        val w = web
-        screen = null
-        web = null
-        notice = null
-        main.removeCallbacks(reload)
-        main.removeCallbacks(timeout)
-        runCatching { p?.wm?.removeViewImmediate(p.root) }
-        w?.destroy()
+        main.removeCallbacks(verify)
+        main.removeCallbacks(front)
+        activityOn = null
+        SecondScreenActivity.current?.finish()
+        val o = overlay
+        overlay = null
+        runCatching { o?.wm?.removeViewImmediate(o.view.root) }
+        o?.view?.destroy()
     }
 }

@@ -118,7 +118,7 @@ void main() {
     final calls = <MethodCall>[];
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(kKiosk, (c) async {
       calls.add(c);
-      if (c.method == 'secondInfo') return {'display': true, 'on': true, 'canDraw': true};
+      if (c.method == 'secondInfo') return {'display': true, 'on': true, 'canDraw': true, 'mode': 'activity'};
       if (c.method == 'secondScreen') return 'on';
       return null;
     });

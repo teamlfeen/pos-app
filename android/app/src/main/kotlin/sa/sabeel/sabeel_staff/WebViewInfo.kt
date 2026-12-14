@@ -1,7 +1,9 @@
 package sa.sabeel.sabeel_staff
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.os.Build
 import android.webkit.WebSettings
@@ -29,13 +31,22 @@ object WebViewInfo {
         val fromUa = CHROME.find(ua)
         if (version.isNullOrBlank()) version = fromUa?.value?.removePrefix("Chrome/")
         // رقم الإصدار الرئيسي من user agent أولًا: هو ما تراه الصفحات فعلًا
-        val major = fromUa?.groupValues?.get(1)?.toIntOrNull() ?: version?.substringBefore('.')?.toIntOrNull()
+        var major = fromUa?.groupValues?.get(1)?.toIntOrNull() ?: version?.substringBefore('.')?.toIntOrNull()
+        // نسخة debug فقط: محاكاة محرك قديم في المحاكي (adb shell setprop debug.lfeen.webview 97)
+        if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            debugMajor()?.let { major = it; version = "$it.0.0.0" }
+        }
         return buildMap {
             pkg?.let { put("package", it) }
             version?.let { put("version", it) }
             major?.let { put("major", it) }
         }
     }
+
+    @SuppressLint("PrivateApi")
+    private fun debugMajor(): Int? = runCatching {
+        Class.forName("android.os.SystemProperties").getMethod("get", String::class.java).invoke(null, "debug.lfeen.webview") as String
+    }.getOrNull()?.toIntOrNull()
 
     /** صفحة المحرك في المتجر، ثم صفحتها على الويب إن لم يكن في الجهاز متجر */
     fun openStore(context: Context, pkg: String?): Boolean {

@@ -333,7 +333,7 @@ class ProductTile extends StatelessWidget {
                   if (p.stock != null)
                     Text(out ? (p.isBundle ? tr('المكونات غير متوفرة') : tr('نفد من المعرض')) : trf('متوفر :n :unit', {'n': qty(p.stock!), 'unit': p.isBundle ? tr('طقم') : p.unit}),
                         style: TextStyle(fontSize: 12, color: out ? c.error : c.onSurfaceVariant, fontWeight: out ? FontWeight.w700 : null)),
-                  if (p.stock == null) Text(tr('خدمة'), style: TextStyle(fontSize: 12, color: c.onSurfaceVariant)),
+                  if (p.stock == null && p.noStockLabel != null) Text(tr(p.noStockLabel!), style: TextStyle(fontSize: 12, color: c.onSurfaceVariant)),
                   if (p.units.isNotEmpty)
                     Text('+ ${p.units.map((u) => u.name).join('، ')}', style: TextStyle(fontSize: 12, color: c.onSurfaceVariant)),
                 ]),
@@ -537,7 +537,7 @@ class _VariantSheetState extends State<_VariantSheet> {
                             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                               Text(v.variantLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
                               const SizedBox(height: 2),
-                              Text('${v.sku}  ·  ${v.stock == null ? tr('خدمة') : v.stock! <= 0 ? tr('نفد من المعرض') : trf('متوفر :n :unit', {'n': qty(v.stock!), 'unit': v.unit})}',
+                              Text('${v.sku}${v.stock == null ? (v.noStockLabel == null ? '' : '  ·  ${tr(v.noStockLabel!)}') : '  ·  ${v.stock! <= 0 ? tr('نفد من المعرض') : trf('متوفر :n :unit', {'n': qty(v.stock!), 'unit': v.unit})}'}',
                                   style: TextStyle(fontSize: 12, color: v.stock != null && v.stock! <= 0 ? c.error : c.onSurfaceVariant)),
                             ]),
                           ),

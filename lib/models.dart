@@ -205,6 +205,9 @@ class Product {
 
   bool get isBundle => bundle.isNotEmpty;
 
+  /// وسم الصنف بلا رصيد (BUG-4255): «خدمة» للخدمات فقط، والطبق المحضّر والطقم بلا وسم
+  String? get noStockLabel => switch (type) { 'service' => 'خدمة', 'digital' => 'منتج رقمي', _ => null };
+
   String get variantLabel => variant.values.join(' / ');
 
   /// اسم المتغير بلغة الواجهة: الحجم بالإنجليزية إن كُتب

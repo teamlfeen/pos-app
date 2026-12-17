@@ -14,6 +14,7 @@ const kEnSelling = <String, String>{
   'متوفر :n :unit': ':n :unit available',
   'طقم': 'bundle',
   'خدمة': 'Service',
+  'منتج رقمي': 'Digital product',
   'أُضيف :name': 'Added :name',
   'اختر الوحدة': 'Choose the unit',
   'أُضيف :name (:unit)': 'Added :name (:unit)',

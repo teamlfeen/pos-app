@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -21,6 +22,9 @@ class CustomerDisplayScreen extends StatefulWidget {
 
 /// قناة الجهاز: إبقاء الشاشة مضاءة، وفي أندرويد جعل التطبيق «الشاشة الرئيسية»
 const kKiosk = MethodChannel('lfeen/kiosk');
+
+/// الدفع اللاتلامسي (TAS-3614): أندرويد يستدعي تطبيق SoftPOS للمزوّد (android/…/SoftPos.kt)
+const kSoftPos = MethodChannel('lfeen/softpos');
 
 class _CustomerDisplayScreenState extends State<CustomerDisplayScreen> {
   late final WebViewController _web;
@@ -52,6 +56,8 @@ class _CustomerDisplayScreenState extends State<CustomerDisplayScreen> {
     _web = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setBackgroundColor(Colors.black)
+      // الدفع اللاتلامسي من خلف شاشة العميل (TAS-3614): الصفحة ترسل الطلب، فيُستدعى تطبيق SoftPOS للمزوّد وتعود النتيجة إليها
+      ..addJavaScriptChannel('LfeenSoftPos', onMessageReceived: (m) => _softPos(m.message))
       ..setNavigationDelegate(
         NavigationDelegate(
           onPageStarted: (_) => _failed = false,
@@ -84,6 +90,19 @@ class _CustomerDisplayScreenState extends State<CustomerDisplayScreen> {
     // نسخة شاشة العميل تطلب في أول فتح إذن الظهور واختيار الشاشة الرئيسية، وبعدها يبقى التطبيق خيارًا للشاشة الرئيسية ولو أعاد تحديثٌ ضبطه
     _kiosk(_app.takeCustomerDisplaySetup() ? 'home' : 'alias', true);
     _open();
+  }
+
+  Future<void> _softPos(String request) async {
+    String result;
+    try {
+      result = await kSoftPos.invokeMethod<String>('pay', request) ?? '{"status":"failed"}';
+    } on MissingPluginException {
+      result = jsonEncode({'status': 'failed', 'response_code': 'NO_NFC_APP', 'message': tr('هذا الجهاز لا يدعم الدفع اللاتلامسي. ادفع على جهاز الشبكة.')});
+    } on PlatformException catch (e) {
+      result = jsonEncode({'status': 'failed', 'message': e.message ?? tr('تعذّر فتح الدفع على هذا الجهاز.')});
+    }
+    if (!mounted) return;
+    await _web.runJavaScript('window.lfeenSoftPosResult && window.lfeenSoftPosResult(${jsonEncode(result)})').catchError((_) {});
   }
 
   /// الشاشة المحفوظة أو صفحة الربط

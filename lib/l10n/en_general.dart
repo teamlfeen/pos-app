@@ -337,4 +337,7 @@ const kEnGeneral = <String, String>{
   'شاشة العميل تعمل على الشاشة الأمامية': 'The customer display runs on the front screen',
   'اربطها من نقطة البيع ← شاشة العميل بالكود الظاهر عليها. وتعود وحدها بعد كل تشغيل، وهذه الشاشة للكاشير.': 'Pair it from the POS → Customer display with the code shown on it. It comes back by itself after every restart, and this screen is for the cashier.',
   'الخروج إلى دخول الموظف': 'Go to staff sign-in',
+  // الدفع اللاتلامسي من خلف شاشة العميل (TAS-3614)
+  'هذا الجهاز لا يدعم الدفع اللاتلامسي. ادفع على جهاز الشبكة.': 'This device does not support contactless payment. Pay on the card terminal.',
+  'تعذّر فتح الدفع على هذا الجهاز.': 'Could not open the payment on this device.',
 };

@@ -50,6 +50,14 @@ class MainActivity : FlutterActivity() {
                 result.notImplemented()
             }
         }
+        // الدفع اللاتلامسي من خلف شاشة العميل (TAS-3614): يستدعي تطبيق SoftPOS للمزوّد ويرد بالنتيجة
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "lfeen/softpos").setMethodCallHandler { call, result ->
+            if (call.method == "pay") {
+                SoftPos.pay(this, call.arguments as? String ?: "", null) { result.success(it) }
+            } else {
+                result.notImplemented()
+            }
+        }
         // وضع شاشة العميل (TAS-3445): الشاشة مضاءة ما دام الوضع مفتوحًا، والتطبيق خيار «الشاشة الرئيسية»
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "lfeen/kiosk").setMethodCallHandler { call, result ->
             when (call.method) {

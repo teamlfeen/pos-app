@@ -64,6 +64,13 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Customer-facing display on the second screen of a dual-screen POS terminal" />
         </service>
+        <!-- الدفع اللاتلامسي من خلف شاشة العميل (TAS-3614): نشاط شفاف يستدعي تطبيق SoftPOS للمزوّد ويستقبل ردّه -->
+        <activity
+            android:name=".SoftPosActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|uiMode|locale|layoutDirection|fontScale"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <!-- شاشة العميل نشاطًا على الشاشة الثانية نفسها: يحل محل عرض الجهاز الافتراضي عند كل المصنّعين -->
         <activity
             android:name=".SecondScreenActivity"

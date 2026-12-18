@@ -8,12 +8,14 @@ import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
 import android.view.View
+import android.webkit.JavascriptInterface
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.TextView
+import org.json.JSONObject
 
 /**
  * محتوى شاشة العميل على الشاشة الثانية (BUG-4064): صفحة الربط /cs ثم الشاشة المربوطة، ورسالة «جارٍ إعادة الاتصال»
@@ -40,6 +42,15 @@ class SecondScreenView(private val ctx: Context) {
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
         settings.mediaPlaybackRequiresUserGesture = false
+        // الدفع اللاتلامسي من خلف شاشة العميل (TAS-3614): الصفحة ترسل الطلب، والنتيجة تعود إلى lfeenSoftPosResult
+        addJavascriptInterface(object {
+            @JavascriptInterface
+            fun postMessage(request: String) {
+                SoftPos.pay(ctx, request, SoftPos.displayOf(ctx)) { json ->
+                    evaluateJavascript("window.lfeenSoftPosResult && window.lfeenSoftPosResult(${JSONObject.quote(json)})", null)
+                }
+            }
+        }, "LfeenSoftPos")
         webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                 failed = false

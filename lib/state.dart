@@ -95,6 +95,33 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// قفل الكاشير اللوحي: يبقى مقفلًا بعد إعادة تشغيل التطبيق حتى يُدخل موظف رمزه
+  bool get tabletLocked => _prefs.getBool('tabletLocked') ?? false;
+
+  /// استُخدم رمز الموظف على هذا الجهاز مرة على الأقل: يُفعَّل القفل التلقائي عند ترك الجهاز
+  bool get tabletPinUsed => _prefs.getBool('tabletPinUsed') ?? false;
+
+  void lockTablet() {
+    _prefs.setBool('tabletLocked', true);
+    notifyListeners();
+  }
+
+  /// فتح القفل برمز الموظف: صاحب الرمز يصير المستخدم على الجهاز بالصندوق نفسه (والسلة تبقى لمن يكمل الطلب)
+  Future<void> unlockTablet(String pin) async {
+    final (token, refresh, u) = await api.switchUser(pin, registerId: register?.id);
+    api.token = token;
+    api.refreshToken = refresh;
+    await _prefs.setString('token', token);
+    refresh != null ? await _prefs.setString('refresh', refresh) : await _prefs.remove('refresh');
+    if (u.id != user?.id) {
+      user = u;
+      await Future.wait([loadRegisters(), loadMerchant()]);
+    }
+    await _prefs.setBool('tabletLocked', false);
+    await _prefs.setBool('tabletPinUsed', true);
+    notifyListeners();
+  }
+
   bool get hasDashboard => merchant?['tabs']?['dashboard'] == true;
   bool get merchantMode => hasDashboard && !sellMode;
   bool merchantTab(String k) => merchant?['tabs']?[k] == true;
@@ -244,6 +271,7 @@ class AppState extends ChangeNotifier {
     user = null;
     merchant = null;
     register = null;
+    _prefs.remove('tabletLocked'); // الدخول التالي بكلمة المرور يفتح الكاشير مباشرة
     registers = [];
     cart.clear();
     customer = null;

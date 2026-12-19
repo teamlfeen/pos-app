@@ -168,6 +168,10 @@ class Api {
     }
   }
 
+  /// تبديل الموظف على جهاز مشترك برمزه السريع (TAS-3624): جلسة جديدة لصاحب الرمز على الجهاز نفسه، وتُغلق الجلسة الحالية
+  Future<(String, String?, User)> switchUser(String pin, {int? registerId}) async =>
+      _session(await post('/auth/switch', {'pin': pin, 'cash_register_id': ?registerId}));
+
   /// رمز التحقق (أو رمز استرداد) لتحدي الدخول. بعد رمز الجوال قد يطلب الخادم رمز تطبيق المصادقة ([TwoFactorRequired] جديد)
   Future<(String, String?, User)> twoFactor(String challenge, String code) async {
     try {

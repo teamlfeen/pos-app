@@ -47,6 +47,17 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
   final _search = TextEditingController();
   final _scroll = ScrollController();
 
+  /// القفل التلقائي بعد خمس دقائق بلا لمس، متى استُخدم رمز الموظف على هذا الجهاز مرة (المحل يعمل بالرموز)
+  Timer? _idle;
+  static const _idleAfter = Duration(minutes: 5);
+
+  void _touch() {
+    _idle?.cancel();
+    final app = context.read<AppState>();
+    if (!app.tabletPinUsed || app.tabletLocked) return;
+    _idle = Timer(_idleAfter, () => mounted ? app.lockTablet() : null);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -68,6 +79,7 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
 
   @override
   void dispose() {
+    _idle?.cancel();
     _debounce?.cancel();
     _search.dispose();
     _scroll.dispose();
@@ -340,24 +352,28 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
         body: EmptyState(icon: Icons.point_of_sale_outlined, title: tr('اختر الصندوق أولًا'), subtitle: tr('من «حسابي» ← الصندوق.')),
       );
     }
+    if (app.tabletLocked) return const _LockView();
     final width = MediaQuery.sizeOf(context).width;
     final cartWidth = width >= 1200 ? 400.0 : 340.0;
-    return Scaffold(
-      body: SafeArea(
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                children: [
-                  _topBar(app, c),
-                  _categoryStrip(c),
-                  Expanded(child: _grid(c)),
-                ],
+    return Listener(
+      onPointerDown: (_) => _touch(),
+      child: Scaffold(
+        body: SafeArea(
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  children: [
+                    _topBar(app, c),
+                    _categoryStrip(c),
+                    Expanded(child: _grid(c)),
+                  ],
+                ),
               ),
-            ),
-            VerticalDivider(width: 1, color: c.outlineVariant),
-            SizedBox(width: cartWidth, child: _cart(app, c)),
-          ],
+              VerticalDivider(width: 1, color: c.outlineVariant),
+              SizedBox(width: cartWidth, child: _cart(app, c)),
+            ],
+          ),
         ),
       ),
     );
@@ -398,6 +414,8 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
           ),
           const SizedBox(width: 10),
           if (tables) ...[FilledButton.tonalIcon(onPressed: _openTables, icon: const Icon(Icons.table_restaurant_outlined), label: Text(tr('الطاولات'))), const SizedBox(width: 6)],
+          ActionChip(avatar: const Icon(Icons.lock_outline_rounded, size: 18), label: Text(app.user?.name ?? ''), tooltip: tr('قفل الجهاز وتبديل الموظف'), onPressed: app.lockTablet),
+          const SizedBox(width: 4),
           PopupMenuButton<String>(
             tooltip: tr('المزيد'),
             onSelected: (v) {
@@ -1286,6 +1304,147 @@ class _DoneDialogState extends State<_DoneDialog> {
         if (printer.available) OutlinedButton.icon(onPressed: _print, icon: const Icon(Icons.print_outlined), label: Text(_printed ? tr('إعادة الطباعة') : tr('طباعة الإيصال'))),
         FilledButton(onPressed: () => Navigator.pop(context), child: Text(tr('طلب جديد'))),
       ],
+    );
+  }
+}
+
+/// قفل الكاشير اللوحي: يدخل الموظف رمزه السريع (رمز الموافقة) فيصير هو المستخدم على الجهاز بالصندوق نفسه
+class _LockView extends StatefulWidget {
+  const _LockView();
+
+  @override
+  State<_LockView> createState() => _LockViewState();
+}
+
+class _LockViewState extends State<_LockView> {
+  String _pin = '';
+  String? _error;
+  bool _busy = false;
+
+  void _press(String k) {
+    if (_busy) return;
+    if (k == 'ok') {
+      _submit();
+      return;
+    }
+    setState(() {
+      _error = null;
+      if (k == 'del') {
+        _pin = _pin.isEmpty ? '' : _pin.substring(0, _pin.length - 1);
+      } else if (_pin.length < 6) {
+        _pin += k;
+      }
+    });
+  }
+
+  Future<void> _submit() async {
+    if (_pin.length < 4) return setState(() => _error = tr('الرمز من 4 إلى 6 أرقام.'));
+    setState(() => _busy = true);
+    try {
+      await context.read<AppState>().unlockTablet(_pin);
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _pin = '';
+        });
+      }
+    }
+  }
+
+  Future<void> _logout() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(tr('الخروج من الحساب على هذا الجهاز؟')),
+        content: Text(tr('يحتاج الدخول بعدها إلى البريد أو الجوال وكلمة المرور.')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('رجوع'))),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('خروج'))),
+        ],
+      ),
+    );
+    if (ok == true && mounted) await context.read<AppState>().logout();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    final app = context.watch<AppState>();
+    Widget key(String k) => Padding(
+      padding: const EdgeInsets.all(6),
+      child: SizedBox(
+        width: 84,
+        height: 64,
+        child: k == 'ok'
+            ? FilledButton(
+                onPressed: _busy ? null : () => _press(k),
+                child: _busy ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.arrow_forward_rounded),
+              )
+            : OutlinedButton(
+                onPressed: () => _press(k),
+                child: k == 'del' ? const Icon(Icons.backspace_outlined) : Text(k, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700)),
+              ),
+      ),
+    );
+    return Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const BrandMark(size: 56),
+                const SizedBox(height: 14),
+                Text(tr('أدخل رمزك للمتابعة'), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 4),
+                Text(app.register?.name ?? '', style: TextStyle(color: c.onSurfaceVariant)),
+                const SizedBox(height: 18),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (var i = 0; i < 6; i++)
+                      Container(
+                        width: 16,
+                        height: 16,
+                        margin: const EdgeInsets.symmetric(horizontal: 6),
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: i < _pin.length ? c.primary : null,
+                          border: Border.all(color: i < 4 || i < _pin.length ? c.primary : c.outlineVariant, width: 2),
+                        ),
+                      ),
+                  ],
+                ),
+                SizedBox(
+                  height: 34,
+                  child: Center(
+                    child: Text(_error ?? '', style: TextStyle(color: c.error)),
+                  ),
+                ),
+                Directionality(
+                  textDirection: TextDirection.ltr,
+                  child: Column(
+                    children: [
+                      for (final row in const [
+                        ['1', '2', '3'],
+                        ['4', '5', '6'],
+                        ['7', '8', '9'],
+                        ['del', '0', 'ok'],
+                      ])
+                        Row(mainAxisSize: MainAxisSize.min, children: [for (final k in row) key(k)]),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextButton(onPressed: _logout, child: Text(tr('الخروج من الحساب'))),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

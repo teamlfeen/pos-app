@@ -55,6 +55,18 @@ Future<(AppState, List<Map<String, dynamic>>)> _pump(WidgetTester t, {bool? tabl
             'kitchen_keys': [],
             'kitchen_print': 'device',
           }, 201),
+        '/api/v1/auth/switch' => jsonDecode(req.body)['pin'] == '4321'
+            ? _json({
+                'access_token': 'a2',
+                'refresh_token': 'r2',
+                'user': {'id': 2, 'name': 'نورة', 'email': 'n@x.test', 'permissions': ['sell'], 'establishment': {'name': 'مقهى'}, 'branches': []},
+              })
+            : _json({'message': 'الرمز غير صحيح.', 'errors': {'pin': ['الرمز غير صحيح.']}}, 422),
+        '/api/v1/registers' => _json({
+            'data': [
+              {'id': 5, 'code': 'R1', 'name': 'صندوق 1', 'branch': {'id': 1, 'name': 'الفرع'}, 'is_open': true, 'restaurant': true},
+            ],
+          }),
         _ => _json({'data': []}),
       };
     }),
@@ -123,5 +135,32 @@ void main() {
     await t.pumpAndSettle();
     expect(app.tabletTables, isTrue);
     expect(find.text('الطاولات'), findsOneWidget);
+  });
+
+  testWidgets('القفل: رمز خاطئ يُرفض، ورمز موظف آخر يبدّل المستخدم على الصندوق نفسه', (t) async {
+    final (app, sent) = await _pump(t);
+    await t.tap(find.text('سالم'));
+    await t.pumpAndSettle();
+    expect(app.tabletLocked, isTrue);
+    expect(find.text('أدخل رمزك للمتابعة'), findsOneWidget);
+
+    for (final k in ['1', '1', '1', '1']) {
+      await t.tap(find.text(k).last);
+    }
+    await t.tap(find.byIcon(Icons.arrow_forward_rounded));
+    await t.pumpAndSettle();
+    expect(find.text('الرمز غير صحيح.'), findsOneWidget);
+    expect(app.tabletLocked, isTrue);
+
+    for (final k in ['4', '3', '2', '1']) {
+      await t.tap(find.text(k).last);
+    }
+    await t.tap(find.byIcon(Icons.arrow_forward_rounded));
+    await t.pumpAndSettle();
+    expect(sent.where((s) => s['path'] == '/api/v1/auth/switch').last, {'path': '/api/v1/auth/switch', 'pin': '4321', 'cash_register_id': 5});
+    expect(app.tabletLocked, isFalse);
+    expect(app.user!.name, 'نورة');
+    expect(app.register!.id, 5);
+    expect(find.text('نورة'), findsOneWidget);
   });
 }

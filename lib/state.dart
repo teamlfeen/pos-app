@@ -87,6 +87,14 @@ class AppState extends ChangeNotifier {
   /// المالك والمدير في شاشة البيع بدل لوحة التاجر (يختارها من «المزيد» ويعود من «حسابي»)
   bool sellMode = false;
 
+  /// الكاشير اللوحي (TAS-3624): هل في المحل طاولات؟ يُسأل عنه أول مرة على الجهاز (null = لم يُضبط بعد)
+  bool? get tabletTables => _prefs.getBool('tabletTables');
+
+  Future<void> setTabletTables(bool on) async {
+    await _prefs.setBool('tabletTables', on);
+    notifyListeners();
+  }
+
   bool get hasDashboard => merchant?['tabs']?['dashboard'] == true;
   bool get merchantMode => hasDashboard && !sellMode;
   bool merchantTab(String k) => merchant?['tabs']?[k] == true;

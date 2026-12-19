@@ -365,6 +365,9 @@ class Api {
   Future<Map<String, dynamic>> saveRestaurantOrder(Map<String, dynamic> data, {String? key}) async =>
       (await post(key == null ? '/restaurant/orders' : '/restaurant/orders/$key', data))['order'];
 
+  /// مثل [saveRestaurantOrder] بالرد كاملًا: الطلب ومفاتيح تذاكر المطبخ (ticket_keys) وأين تُطبع (kitchen_print) للكاشير اللوحي
+  Future<Map<String, dynamic>> sendRestaurantOrder(Map<String, dynamic> data, {String? key}) => post(key == null ? '/restaurant/orders' : '/restaurant/orders/$key', data);
+
   Future<void> cancelRestaurantOrder(String key, int revision) => post('/restaurant/orders/$key/cancel', {'revision': revision});
 
   /// طلب الضيف من رمز QR الطاولة: التأكيد يضيفه إلى طلب الطاولة ويرسله للمطبخ (يُرجع الطلب، أو null للاستدعاء)

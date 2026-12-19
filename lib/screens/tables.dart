@@ -106,7 +106,7 @@ class _TablesScreenState extends State<TablesScreen> {
   Future<void> _openTable(Map<String, dynamic> t) async {
     final order = _orders.where((o) => o['id'] == t['order_id']).firstOrNull;
     if (order != null) return _open(order: order);
-    final guests = await showModalBottomSheet<int>(context: context, showDragHandle: true, builder: (_) => _GuestsSheet(table: '${t['name']}', seats: (t['seats'] as num?)?.toInt() ?? 4));
+    final guests = await showModalBottomSheet<int>(context: context, showDragHandle: true, builder: (_) => GuestsSheet(table: '${t['name']}', seats: (t['seats'] as num?)?.toInt() ?? 4));
     if (guests != null) _open(table: t, guests: guests);
   }
 
@@ -289,17 +289,17 @@ class _TableTile extends StatelessWidget {
   }
 }
 
-class _GuestsSheet extends StatefulWidget {
-  const _GuestsSheet({required this.table, required this.seats});
+class GuestsSheet extends StatefulWidget {
+  const GuestsSheet({super.key, required this.table, required this.seats});
 
   final String table;
   final int seats;
 
   @override
-  State<_GuestsSheet> createState() => _GuestsSheetState();
+  State<GuestsSheet> createState() => GuestsSheetState();
 }
 
-class _GuestsSheetState extends State<_GuestsSheet> {
+class GuestsSheetState extends State<GuestsSheet> {
   late int _n = widget.seats.clamp(1, 2);
 
   @override
@@ -326,8 +326,8 @@ class _GuestsSheetState extends State<_GuestsSheet> {
 }
 
 /// سطر في طلب الطاولة. [sent] = ما وصل المطبخ من هذا السطر (من آخر حفظ)
-class _Line {
-  _Line({required this.productId, required this.name, required this.unitPrice, this.quantity = 1, this.note = '', this.mods = const [], this.sent = 0, this.product});
+class OrderLine {
+  OrderLine({required this.productId, required this.name, required this.unitPrice, this.quantity = 1, this.note = '', this.mods = const [], this.sent = 0, this.product});
 
   final int productId;
   final String name;
@@ -358,7 +358,7 @@ class TableOrderScreen extends StatefulWidget {
 
 class _TableOrderScreenState extends State<TableOrderScreen> {
   Map<String, dynamic>? _order;
-  final List<_Line> _lines = [];
+  final List<OrderLine> _lines = [];
   late int? _guests = widget.guests;
   final _notes = TextEditingController();
   bool _busy = false, _changed = false;
@@ -387,7 +387,7 @@ class _TableOrderScreenState extends State<TableOrderScreen> {
       ..addAll((o['items'] as List).map((i) {
         final q = _d(i['quantity']);
         // سعر الوحدة التقديري: من إجمالي الطلب لا يُستخرج، فيُحسب من الصنف عند تحميل القائمة؛ وحتى ذلك من السعر المحفوظ إن وُجد
-        return _Line(
+        return OrderLine(
           productId: i['product_id'],
           name: '${i['name']}',
           unitPrice: _d(i['price']),
@@ -412,7 +412,7 @@ class _TableOrderScreenState extends State<TableOrderScreen> {
         for (var i = 0; i < _lines.length; i++) {
           final l = _lines[i], p = byId[l.productId];
           if (p == null || l.product != null) continue;
-          _lines[i] = _Line(productId: l.productId, name: l.name, unitPrice: p.price, quantity: l.quantity, note: l.note, mods: l.mods, sent: l.sent, product: p);
+          _lines[i] = OrderLine(productId: l.productId, name: l.name, unitPrice: p.price, quantity: l.quantity, note: l.note, mods: l.mods, sent: l.sent, product: p);
         }
       });
     } on ApiException catch (_) {}
@@ -445,7 +445,7 @@ class _TableOrderScreenState extends State<TableOrderScreen> {
   }
 
   Future<void> _add() async {
-    final picked = await Navigator.push<_Line>(context, MaterialPageRoute(builder: (_) => _MenuScreen(registerId: widget.registerId)));
+    final picked = await Navigator.push<OrderLine>(context, MaterialPageRoute(builder: (_) => _MenuScreen(registerId: widget.registerId)));
     if (picked == null || !mounted) return;
     setState(() {
       final same = _lines.where((l) => l.key == picked.key).firstOrNull;
@@ -453,7 +453,7 @@ class _TableOrderScreenState extends State<TableOrderScreen> {
     });
   }
 
-  Future<void> _editNote(_Line l) async {
+  Future<void> _editNote(OrderLine l) async {
     final ctrl = TextEditingController(text: l.note);
     final note = await showDialog<String>(
       context: context,
@@ -718,10 +718,10 @@ class _MenuScreenState extends State<_MenuScreen> {
 
   Future<void> _pick(Product p) async {
     final group = p.group;
-    if (group == null && p.modifiers.isEmpty) return Navigator.pop(context, _Line(productId: p.id, name: p.name, unitPrice: p.price, product: p));
+    if (group == null && p.modifiers.isEmpty) return Navigator.pop(context, OrderLine(productId: p.id, name: p.name, unitPrice: p.price, product: p));
     // صنف بأحجام أو متغيرات (TAS-3404): الحجم ثم الإضافات في النافذة نفسها
-    final line = await showModalBottomSheet<_Line>(
-        context: context, isScrollControlled: true, showDragHandle: true, builder: (_) => _ModifiersSheet(product: p, parentKey: group?.parentKey, registerId: widget.registerId, out: _out));
+    final line = await showModalBottomSheet<OrderLine>(
+        context: context, isScrollControlled: true, showDragHandle: true, builder: (_) => ModifiersSheet(product: p, parentKey: group?.parentKey, registerId: widget.registerId, out: _out));
     if (line != null && mounted) Navigator.pop(context, line);
   }
 
@@ -807,8 +807,8 @@ class _MenuScreenState extends State<_MenuScreen> {
 
 /// اختيار الحجم (إن كان للصنف أحجام) ثم الإضافات والكمية والملاحظة. المجموعة الإجبارية تُختار قبل الإضافة، والخيار الافتراضي مختار مسبقًا،
 /// وتبديل الحجم يبقي ما اختير من إضافات موجودة فيه
-class _ModifiersSheet extends StatefulWidget {
-  const _ModifiersSheet({required this.product, this.parentKey, this.registerId, this.out = const {}});
+class ModifiersSheet extends StatefulWidget {
+  const ModifiersSheet({super.key, required this.product, this.parentKey, this.registerId, this.out = const {}});
 
   final Product product;
   final String? parentKey;
@@ -816,10 +816,10 @@ class _ModifiersSheet extends StatefulWidget {
   final Set<int> out;
 
   @override
-  State<_ModifiersSheet> createState() => _ModifiersSheetState();
+  State<ModifiersSheet> createState() => ModifiersSheetState();
 }
 
-class _ModifiersSheetState extends State<_ModifiersSheet> {
+class ModifiersSheetState extends State<ModifiersSheet> {
   late Product _p = widget.product;
   VariantSet? _set;
   String? _error;
@@ -960,7 +960,7 @@ class _ModifiersSheetState extends State<_ModifiersSheet> {
                   child: FilledButton(
                     onPressed: missing.isNotEmpty
                         ? () => toast(context, trf('اختر «:n».', {'n': missing.first.name}))
-                        : () => Navigator.pop(context, _Line(productId: p.id, name: p.name, unitPrice: p.price, quantity: _qty, note: _note.text.trim(), mods: chosen, product: p)),
+                        : () => Navigator.pop(context, OrderLine(productId: p.id, name: p.name, unitPrice: p.price, quantity: _qty, note: _note.text.trim(), mods: chosen, product: p)),
                     child: Text(trf('إضافة · :v', {'v': money(total)})),
                   ),
                 ),

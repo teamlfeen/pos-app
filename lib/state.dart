@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
@@ -9,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'api.dart';
 import 'l10n.dart';
 import 'models.dart';
+import 'offline_sales.dart';
 import 'printing.dart';
 
 /// خادم التطبيق: pos.lfeen.com، ويُغيَّر عند البناء فقط (--dart-define=LFEEN_SERVER=<الرابط>). لا يختاره المستخدم (طلب حسن 10/12)
@@ -121,6 +123,19 @@ class AppState extends ChangeNotifier {
     await _prefs.setBool('tabletPinUsed', true);
     notifyListeners();
   }
+
+  /// طابور البيع دون اتصال للكاشير اللوحي
+  late final OfflineSales offlineSales = OfflineSales(_prefs, api)
+    ..addListener(notifyListeners)
+    ..start();
+
+  /// نسخة محفوظة على الجهاز من رد للخادم (قائمة الكاشير اللوحي دون اتصال)
+  Map<String, dynamic>? cached(String key) {
+    final v = _prefs.getString('cache:$key');
+    return v == null ? null : (jsonDecode(v) as Map).cast<String, dynamic>();
+  }
+
+  void cache(String key, Map<String, dynamic> value) => _prefs.setString('cache:$key', jsonEncode(value));
 
   bool get hasDashboard => merchant?['tabs']?['dashboard'] == true;
   bool get merchantMode => hasDashboard && !sellMode;

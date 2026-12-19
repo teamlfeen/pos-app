@@ -21,6 +21,9 @@ class ApiException implements Exception {
 
   bool get unauthorized => status == 401;
 
+  /// لم يصل الطلب إلى الخادم (لا شبكة أو انتهت المهلة): بلا رمز حالة
+  bool get offline => status == 0;
+
   @override
   String toString() => message;
 }
@@ -210,12 +213,20 @@ class Api {
   Future<List<Register>> registers() async =>
       ((await get('/registers'))['data'] as List).map((e) => Register.fromJson(e)).toList();
 
-  Future<List<Category>> categories() async =>
-      ((await get('/categories'))['data'] as List).map((e) => Category.fromJson(e)).toList();
+  Future<List<Category>> categories() async => parseCategories(await get('/categories'));
+
+  static List<Category> parseCategories(Map<String, dynamic> r) => (r['data'] as List).map((e) => Category.fromJson(e)).toList();
 
   /// partyId: الأسعار حسب قائمة أسعار العميل؛ ids: أصناف بعينها (إعادة تسعير السلة)
   Future<Paged<Product>> products({required int registerId, String? q, int? categoryId, int page = 1, int? partyId, List<int>? ids}) async {
-    final r = await get('/products', {'register_id': registerId, 'q': q, 'category_id': categoryId, 'page': page, 'per_page': ids == null ? 40 : 100, 'grouped': 1, 'party_id': partyId, if (ids != null) 'ids': ids.join(',')});
+    return parseProducts(await productsRaw(registerId: registerId, q: q, categoryId: categoryId, page: page, partyId: partyId, ids: ids));
+  }
+
+  /// رد الأصناف كما هو: الكاشير اللوحي يحفظه على الجهاز ليعرض القائمة دون اتصال (TAS-3624)
+  Future<Map<String, dynamic>> productsRaw({required int registerId, String? q, int? categoryId, int page = 1, int? partyId, List<int>? ids}) =>
+      get('/products', {'register_id': registerId, 'q': q, 'category_id': categoryId, 'page': page, 'per_page': ids == null ? 40 : 100, 'grouped': 1, 'party_id': partyId, if (ids != null) 'ids': ids.join(',')});
+
+  static Paged<Product> parseProducts(Map<String, dynamic> r) {
     final meta = r['meta'] as Map<String, dynamic>;
     return Paged((r['data'] as List).map((e) => Product.fromJson(e)).toList(), meta['current_page'], meta['last_page'], meta['total']);
   }

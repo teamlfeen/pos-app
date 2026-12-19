@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,7 +15,11 @@ http.Response _json(Object body, [int status = 200]) =>
     http.Response.bytes(utf8.encode(jsonEncode(body)), status, headers: {'content-type': 'application/json'});
 
 /// الكاشير اللوحي (TAS-3624) على شاشة 1280×800 لمقهى بلا طاولات، والخادم بديل يسجّل الطلبات
+/// [online] false = الشبكة مقطوعة (الطلب لا يصل الخادم)
+bool online = true;
+
 Future<(AppState, List<Map<String, dynamic>>)> _pump(WidgetTester t, {bool? tables = false}) async {
+  online = true;
   t.view.physicalSize = const Size(1280, 800);
   t.view.devicePixelRatio = 1;
   addTearDown(t.view.reset);
@@ -25,6 +30,7 @@ Future<(AppState, List<Map<String, dynamic>>)> _pump(WidgetTester t, {bool? tabl
     defaultServer: 'https://pos.test',
     client: MockClient((req) async {
       final p = req.url.path;
+      if (!online) throw const SocketException('offline');
       if (req.method == 'POST') sent.add({'path': p, ...jsonDecode(req.body) as Map<String, dynamic>});
       return switch (p) {
         '/api/v1/categories' => _json({
@@ -162,5 +168,41 @@ void main() {
     expect(app.user!.name, 'نورة');
     expect(app.register!.id, 5);
     expect(find.text('نورة'), findsOneWidget);
+  });
+
+  testWidgets('دون اتصال: القائمة من الجهاز، والبيع نقدًا يُحفظ بوقته ثم يُرسل عند عودة الاتصال', (t) async {
+    final (app, sent) = await _pump(t);
+    online = false;
+    await t.tap(find.text('قهوة')); // تصنيف لم يُحمَّل من قبل: لا نسخة له
+    await t.pumpAndSettle();
+    await t.tap(find.text('الكل'));
+    await t.pumpAndSettle();
+    expect(find.text('لاتيه'), findsOneWidget);
+    expect(find.text('دون اتصال'), findsOneWidget);
+
+    await t.tap(find.text('لاتيه'));
+    await t.pump();
+    await t.tap(find.text('الدفع'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('لا يوجد اتصال'), findsOneWidget);
+    await t.tap(find.text('تأكيد الدفع'));
+    await t.pumpAndSettle();
+    expect(find.text('حُفظ البيع على الجهاز'), findsOneWidget);
+    expect(app.offlineSales.count, 1);
+    expect(app.offlineSales.pending.first['total'], 15);
+    await t.tap(find.text('طلب جديد'));
+    await t.pumpAndSettle();
+    expect(find.text('1 بانتظار المزامنة'), findsOneWidget);
+
+    online = true;
+    expect(await app.offlineSales.sync(), 1);
+    await t.pump();
+    final sale = sent.lastWhere((s) => s['path'] == '/api/v1/pos/sales');
+    expect(sale['offline_at'], isNotNull);
+    expect(sale['payments'], [
+      {'method': 'cash', 'amount': 15.0},
+    ]);
+    expect(app.offlineSales.count, 0);
+    expect(find.text('1 بانتظار المزامنة'), findsNothing);
   });
 }

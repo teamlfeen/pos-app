@@ -38,6 +38,9 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
   Set<int> _out = {};
   int? _registerId;
 
+  /// القائمة المعروضة من نسخة الجهاز (لا اتصال)
+  bool _offlineMenu = false;
+
   // الطلب الحالي
   final List<OrderLine> _lines = [];
   String _service = 'takeaway';
@@ -87,8 +90,20 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
   }
 
   void _start(int id) {
-    final api = context.read<AppState>().api;
-    api.categories().then((c) => mounted ? setState(() => _categories = c) : null, onError: (_) {});
+    final app = context.read<AppState>();
+    // التصنيفات والأصناف تُحفظ على الجهاز: دون اتصال تظهر آخر قائمة محمّلة
+    app.api
+        .get('/categories')
+        .then(
+          (r) {
+            app.cache('categories', r);
+            if (mounted) setState(() => _categories = Api.parseCategories(r));
+          },
+          onError: (_) {
+            final r = app.cached('categories');
+            if (r != null && mounted) setState(() => _categories = Api.parseCategories(r));
+          },
+        );
     _refreshSoldOut();
     _load();
   }
@@ -121,7 +136,21 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
     final seq = ++_seq;
     setState(() => _loading = true);
     try {
-      final page = await context.read<AppState>().api.products(registerId: id, q: _q, categoryId: _category, page: next ? _page + 1 : 1);
+      final app = context.read<AppState>();
+      final key = 'menu:$id:${_category ?? 'all'}';
+      final first = !next && _q.isEmpty;
+      Map<String, dynamic> raw;
+      try {
+        raw = await app.api.productsRaw(registerId: id, q: _q, categoryId: _category, page: next ? _page + 1 : 1);
+        if (first) app.cache(key, raw);
+        _offlineMenu = false;
+      } on ApiException catch (e) {
+        final saved = first && e.offline ? app.cached(key) : null;
+        if (saved == null) rethrow;
+        raw = saved;
+        _offlineMenu = true;
+      }
+      final page = Api.parseProducts(raw);
       if (!mounted || seq != _seq) return;
       setState(() {
         _items = next ? [..._items, ...page.items] : page.items;
@@ -324,7 +353,7 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
     final sale = await showDialog<Map<String, dynamic>>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => _PayDialog(registerId: _registerId!, items: _orderItems, restaurant: _restaurant, place: _place),
+      builder: (_) => _PayDialog(registerId: _registerId!, items: _orderItems, restaurant: _restaurant, place: _place, estimate: _total),
     );
     if (sale == null || !mounted) return;
     _newOrder();
@@ -333,6 +362,63 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
       context: context,
       builder: (_) => _DoneDialog(sale: sale, onKitchen: () => _printKitchen(sale['kitchen_keys'], sale['kitchen_print'])),
     );
+  }
+
+  /// البيع المحفوظ على الجهاز: مزامنته الآن، والمرفوض من الخادم بسببه (يُعاد أو يُحذف بعد تسجيله يدويًا)
+  Future<void> _showQueue() async {
+    final q = context.read<AppState>().offlineSales;
+    await showDialog(
+      context: context,
+      builder: (ctx) => ListenableBuilder(
+        listenable: q,
+        builder: (ctx, _) => AlertDialog(
+          title: Text(tr('بيع بانتظار المزامنة')),
+          content: SizedBox(
+            width: 520,
+            child: q.count == 0
+                ? Text(tr('زُومن كل البيع المحفوظ.'))
+                : ListView(
+                    shrinkWrap: true,
+                    children: [
+                      for (final e in q.pending)
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(e['error'] != null ? Icons.error_outline_rounded : Icons.schedule_rounded),
+                          title: Text(money(_d(e['total'])), style: const TextStyle(fontWeight: FontWeight.w700)),
+                          subtitle: Text(e['error'] != null ? '${e['error']}' : _time('${e['sale']['offline_at']}')),
+                          trailing: e['error'] == null
+                              ? null
+                              : Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    IconButton(tooltip: tr('إعادة المحاولة'), onPressed: () => q.retry('${e['sale']['client_uuid']}'), icon: const Icon(Icons.refresh_rounded)),
+                                    IconButton(tooltip: tr('حذف'), onPressed: () => q.discard('${e['sale']['client_uuid']}'), icon: const Icon(Icons.delete_outline_rounded)),
+                                  ],
+                                ),
+                        ),
+                    ],
+                  ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('إغلاق'))),
+            if (q.count > 0)
+              FilledButton.icon(
+                onPressed: () async {
+                  final n = await q.sync();
+                  if (ctx.mounted) toast(ctx, n > 0 ? trf('زُومن :n.', {'n': n}) : tr('لا يوجد اتصال بعد، أو رفض الخادم البيع.'));
+                },
+                icon: const Icon(Icons.sync_rounded),
+                label: Text(tr('مزامنة الآن')),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  static String _time(String iso) {
+    final t = DateTime.tryParse(iso)?.toLocal();
+    return t == null ? '' : '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
   }
 
   static Map<String, String> get _services => {'takeaway': tr('سفري'), 'dine_in': tr('محلي')};
@@ -413,6 +499,17 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
             ),
           ),
           const SizedBox(width: 10),
+          if (app.offlineSales.count > 0) ...[
+            ActionChip(
+              avatar: Icon(app.offlineSales.failed > 0 ? Icons.error_outline_rounded : Icons.cloud_upload_outlined, size: 18),
+              label: Text(trf(':n بانتظار المزامنة', {'n': app.offlineSales.count})),
+              onPressed: _showQueue,
+            ),
+            const SizedBox(width: 6),
+          ] else if (_offlineMenu) ...[
+            Chip(avatar: const Icon(Icons.cloud_off_rounded, size: 18), label: Text(tr('دون اتصال'))),
+            const SizedBox(width: 6),
+          ],
           if (tables) ...[FilledButton.tonalIcon(onPressed: _openTables, icon: const Icon(Icons.table_restaurant_outlined), label: Text(tr('الطاولات'))), const SizedBox(width: 6)],
           ActionChip(avatar: const Icon(Icons.lock_outline_rounded, size: 18), label: Text(app.user?.name ?? ''), tooltip: tr('قفل الجهاز وتبديل الموظف'), onPressed: app.lockTablet),
           const SizedBox(width: 4),
@@ -1003,12 +1100,15 @@ class _TablesDialogState extends State<_TablesDialog> {
 
 /// الدفع: الإجمالي من الخادم، ثم نقد (بالمبلغ المستلم والباقي) أو شبكة أو تقسيم بينهما
 class _PayDialog extends StatefulWidget {
-  const _PayDialog({required this.registerId, required this.items, required this.restaurant, required this.place});
+  const _PayDialog({required this.registerId, required this.items, required this.restaurant, required this.place, required this.estimate});
 
   final int registerId;
   final List<Map<String, dynamic>> items;
   final Map<String, dynamic> restaurant;
   final String place;
+
+  /// إجمالي السلة بأسعار القائمة: يُستخدم دون اتصال بدل إجمالي الخادم
+  final double estimate;
 
   @override
   State<_PayDialog> createState() => _PayDialogState();
@@ -1020,7 +1120,7 @@ class _PayDialogState extends State<_PayDialog> {
   int? _terminal;
   String? _error;
   String _method = 'cash';
-  bool _sending = false;
+  bool _sending = false, _offline = false;
   final _received = TextEditingController();
   final _cashPart = TextEditingController();
   final _uuid = AppState.newUuid();
@@ -1047,9 +1147,21 @@ class _PayDialogState extends State<_PayDialog> {
         _total = _d(t['total']);
         _terminals = ((t['terminals'] ?? []) as List).cast<Map<String, dynamic>>();
         _terminal = _terminals.length == 1 ? _terminals.first['id'] as int : null;
+        _offline = false;
       });
     } on ApiException catch (e) {
-      if (mounted) setState(() => _error = e.message);
+      if (!mounted) return;
+      // دون اتصال: الدفع نقدًا بإجمالي القائمة، ويُحفظ البيع على الجهاز حتى يعود الاتصال
+      setState(() {
+        if (!e.offline) {
+          _error = e.message;
+          return;
+        }
+        _total = widget.estimate;
+        _terminals = [];
+        _method = 'cash';
+        _offline = true;
+      });
     }
   }
 
@@ -1092,10 +1204,19 @@ class _PayDialogState extends State<_PayDialog> {
         ];
     }
     setState(() => _sending = true);
+    final app = context.read<AppState>();
+    final sale = {'cash_register_id': widget.registerId, 'client_uuid': _uuid, 'items': widget.items, 'restaurant': widget.restaurant, 'payments': payments};
     try {
-      final r = await context.read<AppState>().api.sell({'cash_register_id': widget.registerId, 'client_uuid': _uuid, 'items': widget.items, 'restaurant': widget.restaurant, 'payments': payments});
+      final r = await app.api.sell(sale);
       if (mounted) Navigator.pop(context, r);
     } on ApiException catch (e) {
+      if (e.offline) {
+        // انقطع الاتصال: يُحفظ البيع بوقته ويُرسل عند عودته (المعرّف نفسه لا يكرر الفاتورة إن كان قد وصل)
+        await app.offlineSales.add({...sale, 'offline_at': DateTime.now().toUtc().toIso8601String()}, total);
+        final change = payments.first['method'] == 'cash' ? (_d(payments.first['amount']) - total).clamp(0, double.infinity) : 0;
+        if (mounted) Navigator.pop(context, {'offline': true, 'total': total, 'change_due': change});
+        return;
+      }
       if (mounted) toast(context, e.message);
     } finally {
       if (mounted) setState(() => _sending = false);
@@ -1153,7 +1274,18 @@ class _PayDialogState extends State<_PayDialog> {
                       selected: {_method},
                       onSelectionChanged: (s) => setState(() => _method = s.first),
                     ),
-                    if (!card)
+                    if (_offline)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.cloud_off_rounded, size: 20),
+                            const SizedBox(width: 8),
+                            Expanded(child: Text(tr('لا يوجد اتصال: الإجمالي بأسعار القائمة، ويُحفظ البيع على الجهاز ويُرسل عند عودة الاتصال.'))),
+                          ],
+                        ),
+                      ),
+                    if (!card && !_offline)
                       Padding(
                         padding: const EdgeInsets.only(top: 6),
                         child: Text(tr('لا يوجد جهاز شبكة في هذا الفرع، فالدفع نقدًا.'), style: TextStyle(color: c.onSurfaceVariant, fontSize: 12)),
@@ -1254,7 +1386,7 @@ class _DoneDialogState extends State<_DoneDialog> {
   void initState() {
     super.initState();
     final printer = context.read<AppState>().printer;
-    if (printer.ready && printer.autoPrint) {
+    if (widget.sale['offline'] != true && printer.ready && printer.autoPrint) {
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         await _print();
         await widget.onKitchen();
@@ -1279,19 +1411,28 @@ class _DoneDialogState extends State<_DoneDialog> {
     final r = (s['restaurant'] as Map?)?.cast<String, dynamic>();
     final change = _d(s['change_due']);
     final printer = context.watch<AppState>().printer;
+    final offline = s['offline'] == true;
     return AlertDialog(
       content: SizedBox(
         width: 460,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.check_circle_rounded, size: 56, color: c.primary),
+            Icon(offline ? Icons.cloud_off_rounded : Icons.check_circle_rounded, size: 56, color: c.primary),
             const SizedBox(height: 8),
+            if (offline) ...[
+              Text(tr('حُفظ البيع على الجهاز'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+              Text(
+                tr('يُرسل إلى الخادم والمطبخ عند عودة الاتصال، ويأخذ رقم طلب وفاتورة حينها.'),
+                textAlign: TextAlign.center,
+                style: TextStyle(color: c.onSurfaceVariant),
+              ),
+            ],
             if (r?['number'] != null) ...[
               Text(tr('رقم الطلب'), style: TextStyle(color: c.onSurfaceVariant)),
               Text('${r!['number']}', style: const TextStyle(fontSize: 64, fontWeight: FontWeight.w900, height: 1.1)),
             ],
-            Text(trf('فاتورة :n · :t', {'n': '${s['number']}', 't': money(_d(s['total']))}), style: TextStyle(color: c.onSurfaceVariant)),
+            if (!offline) Text(trf('فاتورة :n · :t', {'n': '${s['number']}', 't': money(_d(s['total']))}), style: TextStyle(color: c.onSurfaceVariant)),
             if (change > 0) ...[
               const SizedBox(height: 14),
               Text(tr('الباقي للعميل'), style: TextStyle(color: c.onSurfaceVariant)),
@@ -1301,7 +1442,7 @@ class _DoneDialogState extends State<_DoneDialog> {
         ),
       ),
       actions: [
-        if (printer.available) OutlinedButton.icon(onPressed: _print, icon: const Icon(Icons.print_outlined), label: Text(_printed ? tr('إعادة الطباعة') : tr('طباعة الإيصال'))),
+        if (printer.available && !offline) OutlinedButton.icon(onPressed: _print, icon: const Icon(Icons.print_outlined), label: Text(_printed ? tr('إعادة الطباعة') : tr('طباعة الإيصال'))),
         FilledButton(onPressed: () => Navigator.pop(context), child: Text(tr('طلب جديد'))),
       ],
     );

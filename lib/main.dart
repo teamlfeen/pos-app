@@ -4,8 +4,10 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'screens/customer_display.dart';
 import 'screens/home.dart';
 import 'screens/login.dart';
+import 'screens/merchant.dart';
 import 'screens/registers.dart';
 import 'state.dart';
 import 'theme.dart';
@@ -25,19 +27,26 @@ class SabeelStaffApp extends StatelessWidget {
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
     return MaterialApp(
-      title: 'سبيل — الموظف',
+      title: 'لفين plus',
       debugShowCheckedModeBanner: false,
-      theme: buildTheme(Brightness.light),
-      darkTheme: buildTheme(Brightness.dark),
+      theme: buildTheme(Brightness.light, counter: app.printer.counterMode),
+      darkTheme: buildTheme(Brightness.dark, counter: app.printer.counterMode),
       themeMode: app.themeMode,
-      locale: const Locale('ar'),
+      locale: app.locale,
       supportedLocales: const [Locale('ar'), Locale('en')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       home: app.booting
           ? const _Splash()
+          // جهاز مخصص شاشةً للعميل (TAS-3445): يفتح عليها مباشرة بلا دخول موظف
+          : app.customerDisplay
+              ? const CustomerDisplayScreen()
           : !app.signedIn
               ? const LoginScreen()
-              : app.register == null
+              // المالك ومن له التقارير: لوحة التاجر، والبيع من «المزيد» (TAS-3384)
+              : app.merchantMode
+                  ? const MerchantShell()
+              // موظف الاستقبال لا يحتاج صندوقًا: يبدأ بالاستلام مباشرة
+              : app.register == null && !(app.user?.intakeOnly ?? false)
                   ? const RegistersScreen()
                   : const HomeShell(),
     );

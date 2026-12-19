@@ -1,3 +1,5 @@
+import 'l10n.dart';
+
 double _d(dynamic v) => v == null ? 0 : (v is num ? v.toDouble() : double.tryParse('$v') ?? 0);
 
 class Paged<T> {
@@ -31,11 +33,13 @@ class User {
     required this.establishment,
     required this.pricesIncludeVat,
     required this.vatNumber,
+    this.workshop = false,
+    this.courier = false,
     required this.branches,
   });
 
   factory User.fromJson(Map<String, dynamic> j) {
-    final est = (j['establishment'] ?? {}) as Map<String, dynamic>;
+    final est = (j['establishment'] ?? <String, dynamic>{}) as Map<String, dynamic>;
     return User(
       id: j['id'],
       name: '${j['name']}',
@@ -45,6 +49,8 @@ class User {
       establishment: '${est['name'] ?? ''}',
       pricesIncludeVat: est['prices_include_vat'] == true,
       vatNumber: est['vat_number']?.toString(),
+      workshop: est['workshop'] == true,
+      courier: est['courier'] == true,
       branches: ((j['branches'] ?? []) as List).map((e) => Branch.fromJson(e)).toList(),
     );
   }
@@ -57,16 +63,27 @@ class User {
   final String establishment;
   final bool pricesIncludeVat;
   final String? vatNumber;
+  /// إضافة الورشة مفعّلة: يظهر «استلام السيارات» لموظف المعاينة
+  final bool workshop;
+  /// إضافة شركة الشحن مفعّلة: تظهر «الشحنات» للمندوب وموظف المحطة (TAS-3370)
+  final bool courier;
   final List<Branch> branches;
 
   bool can(String p) => permissions.contains(p);
+
+  /// يفتح أوامر الشغل في التطبيق: البائع، أو مرسل طلبات الفاتورة، أو موظف الاستقبال (TAS-3286)
+  bool get workOrders => workshop && (can('sell') || can('request-invoice') || can('intake'));
+
+  /// موظف استقبال فقط: يبدأ التطبيق بالاستلام بلا صندوق ولا بيع
+  bool get intakeOnly => workshop && can('intake') && !can('sell') && !can('request-invoice');
 }
 
 class Register {
-  Register({required this.id, required this.code, required this.name, required this.branch, required this.location, required this.isOpen, this.restaurant = false});
+  Register({required this.id, this.key = '', required this.code, required this.name, required this.branch, required this.location, required this.isOpen, this.restaurant = false});
 
   factory Register.fromJson(Map<String, dynamic> j) => Register(
         id: j['id'],
+        key: '${j['key'] ?? ''}',
         code: '${j['code'] ?? ''}',
         name: '${j['name']}',
         branch: Branch.fromJson(j['branch']),
@@ -76,6 +93,9 @@ class Register {
       );
 
   final int id;
+
+  /// المعرّف العام (روابط الطباعة على الجهاز)
+  final String key;
   final String code;
   final String name;
   final Branch branch;
@@ -124,6 +144,7 @@ class Product {
     this.warrantyMonths,
     this.parentId,
     this.variant = const {},
+    this.variantEn,
     this.group,
     this.bundle = const [],
     this.image,
@@ -146,6 +167,7 @@ class Product {
         warrantyMonths: j['warranty_months'] as int?,
         parentId: j['parent_id'] as int?,
         variant: j['variant'] is Map ? (j['variant'] as Map).map((k, v) => MapEntry('$k', '$v')) : const {},
+        variantEn: (j['variant_en'] as String?)?.trim().isEmpty ?? true ? null : j['variant_en'] as String,
         group: j['group'] == null ? null : VariantGroup.fromJson(j['group']),
         bundle: ((j['bundle'] ?? []) as List).map((e) => BundlePart(name: '${e['name']}', quantity: _d(e['quantity']))).toList(),
         image: j['image']?.toString(),
@@ -171,6 +193,8 @@ class Product {
   /// متغير من صنف أب (اللون/المقاس…)
   final int? parentId;
   final Map<String, String> variant;
+  /// اسم الحجم بالإنجليزية (TAS-3404)
+  final String? variantEn;
   /// في القائمة المجمّعة: الكرت يمثل كل متغيرات الأب
   final VariantGroup? group;
   /// طقم/باقة: مكوناته (المخزون = أطقم متاحة من مكونات موقع الصندوق)
@@ -181,7 +205,13 @@ class Product {
 
   bool get isBundle => bundle.isNotEmpty;
 
+  /// وسم الصنف بلا رصيد (BUG-4255): «خدمة» للخدمات فقط، والطبق المحضّر والطقم بلا وسم
+  String? get noStockLabel => switch (type) { 'service' => 'خدمة', 'digital' => 'منتج رقمي', _ => null };
+
   String get variantLabel => variant.values.join(' / ');
+
+  /// اسم المتغير بلغة الواجهة: الحجم بالإنجليزية إن كُتب
+  String get variantShown => L10n.en && variantEn != null ? variantEn! : variantLabel;
 
   /// الوحدة الأساسية أولاً ثم العلب/الكراتين
   List<ProductUnit> get allUnits => [ProductUnit(id: null, name: unit, factor: 1, price: price), ...units];
@@ -200,7 +230,7 @@ class VariantGroup {
   VariantGroup({required this.parentId, this.parentKey = '', required this.name, required this.count, required this.priceMin, required this.priceMax, required this.stock, this.image});
 
   factory VariantGroup.fromJson(Map<String, dynamic> j) => VariantGroup(
-      parentId: j['parent_id'], parentKey: j['parent_key'] as String? ?? '', name: '${j['name']}', count: j['count'] ?? 0, priceMin: _d(j['price_min']), priceMax: _d(j['price_max']), stock: _d(j['stock']), image: j['image']?.toString());
+      parentId: j['parent_id'], parentKey: j['parent_key'] as String? ?? '', name: '${j['name']}', count: j['count'] ?? 0, priceMin: _d(j['price_min']), priceMax: _d(j['price_max']), stock: j['stock'] == null ? null : _d(j['stock']), image: j['image']?.toString());
 
   final int parentId;
   final String parentKey;
@@ -209,7 +239,9 @@ class VariantGroup {
   final int count;
   final double priceMin;
   final double priceMax;
-  final double stock;
+
+  /// null = الأحجام لا تتتبع المخزون (صنف يُحضَّر عند البيع أو خدمة)
+  final double? stock;
 }
 
 class VariantOption {
@@ -223,7 +255,7 @@ class VariantOption {
 
 /// كل متغيرات صنف أب مع خياراته
 class VariantSet {
-  VariantSet(this.parentId, this.parentKey, this.name, this.options, this.variants);
+  VariantSet(this.parentId, this.parentKey, this.name, this.options, this.variants, {this.sizes = false});
 
   factory VariantSet.fromJson(Map<String, dynamic> j) => VariantSet(
         j['parent']['id'],
@@ -231,6 +263,7 @@ class VariantSet {
         '${j['parent']['name']}',
         ((j['parent']['options'] ?? []) as List).map((e) => VariantOption.fromJson(e)).toList(),
         ((j['data'] ?? []) as List).map((e) => Product.fromJson(e)).toList(),
+        sizes: j['parent']['sizes'] == true,
       );
 
   final int parentId;
@@ -238,6 +271,8 @@ class VariantSet {
   final String name;
   final List<VariantOption> options;
   final List<Product> variants;
+  /// أحجام الصنف (TAS-3404): خيار واحد يُختار مع الإضافات في نافذة واحدة
+  final bool sizes;
 
   /// المتغير المطابق لكل الاختيارات
   Product? match(Map<String, String> picked) =>
@@ -288,10 +323,13 @@ class RequestItem {
 }
 
 class IssuedInvoice {
-  IssuedInvoice(this.id, this.number, this.total, this.vat, this.publicUrl, this.pdfUrl);
+  IssuedInvoice(this.id, this.number, this.total, this.vat, this.publicUrl, this.pdfUrl, {this.key = ''});
 
   factory IssuedInvoice.fromJson(Map<String, dynamic> j) =>
-      IssuedInvoice(j['id'], '${j['number']}', _d(j['total']), _d(j['vat']), '${j['public_url']}', '${j['pdf_url']}');
+      IssuedInvoice(j['id'], '${j['number']}', _d(j['total']), _d(j['vat']), '${j['public_url']}', '${j['pdf_url']}', key: '${j['key'] ?? ''}');
+
+  /// المعرّف العام: طباعة الإيصال على طابعة الجهاز (TAS-3284)
+  final String key;
 
   final int id;
   final String number;
@@ -394,7 +432,7 @@ class AttendanceStatus {
   final double? leaveBalance;
 }
 
-String minutesLabel(int m) => m < 60 ? '$m د' : '${m ~/ 60} س${m % 60 > 0 ? ' ${m % 60} د' : ''}';
+String minutesLabel(int m) => m < 60 ? trf(':m د', {'m': m}) : '${trf(':h س', {'h': m ~/ 60})}${m % 60 > 0 ? ' ${trf(':m د', {'m': m % 60})}' : ''}';
 
 /// عرض سعر أُرسل للعميل من التطبيق
 class Quote {
@@ -451,32 +489,40 @@ class StaffNote {
   final DateTime? createdAt;
 }
 
-/// مجموعة إضافات: [min] الحد الأدنى للاختيار (1 = إجباري)، و[max] الحد الأعلى (null = بلا حد)
+/// مجموعة إضافات: [min] الحد الأدنى للاختيار (1 = إجباري)، و[max] الحد الأعلى (null = بلا حد).
+/// [allowQty]: يتكرر الخيار بعدد، والحدان على مجموع الأعداد (بكج 6 حبات: كلاسيك 2، ماربل 3…)
 class ModifierGroup {
-  ModifierGroup({required this.id, required this.name, required this.min, this.max, required this.options});
+  ModifierGroup({required this.id, required this.name, required this.min, this.max, this.allowQty = false, required this.options});
 
   factory ModifierGroup.fromJson(Map<String, dynamic> j) => ModifierGroup(
         id: j['id'],
         name: '${j['name']}',
         min: (j['min'] as num?)?.toInt() ?? 0,
         max: (j['max'] as num?)?.toInt(),
-        options: ((j['options'] ?? []) as List).map((o) => ModifierOption(id: o['id'], name: '${o['name']}', price: _d(o['price']), isDefault: o['default'] == true)).toList(),
+        allowQty: j['allow_qty'] == true,
+        options: ((j['options'] ?? []) as List)
+            .map((o) => ModifierOption(id: o['id'], name: '${o['name']}', price: _d(o['price']), isDefault: o['default'] == true, maxQty: (o['max_qty'] as num?)?.toInt()))
+            .toList(),
       );
 
   final int id;
   final String name;
   final int min;
   final int? max;
+  final bool allowQty;
   final List<ModifierOption> options;
 
-  bool get single => max == 1;
+  bool get single => max == 1 && !allowQty;
 }
 
 class ModifierOption {
-  ModifierOption({required this.id, required this.name, required this.price, this.isDefault = false});
+  ModifierOption({required this.id, required this.name, required this.price, this.isDefault = false, this.maxQty});
 
   final int id;
   final String name;
   final double price;
   final bool isDefault;
+
+  /// حد هذا الخيار في مجموعة التكرار بعدد (null = بلا حد)
+  final int? maxQty;
 }

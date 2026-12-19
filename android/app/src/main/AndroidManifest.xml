@@ -1,9 +1,18 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- وضع شاشة العميل (TAS-3445): يفتح التطبيق بعد تشغيل الجهاز -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- أندرويد 10+ يمنع الفتح من الخلفية بعد التشغيل إلا لتطبيق مسموح له «بالظهور فوق التطبيقات الأخرى» -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- شاشة العميل على الشاشة الثانية (BUG-4064): خدمة أمامية تبقي الشاشة الأمامية لأجهزة الشاشتين تعمل -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <!-- سيرفر الكاشير على الشبكة المحلية غالباً http -->
     <application
-        android:label="سبيل الموظف"
+        android:label="لفين plus"
         android:usesCleartextTraffic="true"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
@@ -29,6 +38,52 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- وضع شاشة العميل (TAS-3445): التطبيق خيار «الشاشة الرئيسية» حين يكون الجهاز شاشةً للعميل فقط (معطّل افتراضيًا) -->
+        <activity-alias
+            android:name=".CustomerDisplayHome"
+            android:targetActivity=".MainActivity"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.HOME"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+            </intent-filter>
+        </activity-alias>
+        <receiver android:name=".BootReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.QUICKBOOT_POWERON"/>
+            </intent-filter>
+        </receiver>
+        <service
+            android:name=".SecondScreenService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Customer-facing display on the second screen of a dual-screen POS terminal" />
+        </service>
+        <!-- الدفع اللاتلامسي من خلف شاشة العميل (TAS-3614): نشاط شفاف يستدعي تطبيق SoftPOS للمزوّد ويستقبل ردّه -->
+        <activity
+            android:name=".SoftPosActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|uiMode|locale|layoutDirection|fontScale"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <!-- شاشة العميل نشاطًا على الشاشة الثانية نفسها: يحل محل عرض الجهاز الافتراضي عند كل المصنّعين -->
+        <activity
+            android:name=".SecondScreenActivity"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:taskAffinity="sa.sabeel.sabeel_staff.second"
+            android:excludeFromRecents="true"
+            android:resizeableActivity="true"
+            android:noHistory="false"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|uiMode|locale|layoutDirection|fontScale"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data
@@ -45,5 +100,18 @@
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
         </intent>
+        <!-- طابعة الجهاز المدمجة (TAS-3284): خدمة Sunmi (والأجهزة المتوافقة معها)، وخدمات الطباعة في أندرويد، وخدمات الطابعات المعروفة -->
+        <intent>
+            <action android:name="woyou.aidlservice.jiuiv5.IWoyouService"/>
+        </intent>
+        <intent>
+            <action android:name="android.printservice.PrintService"/>
+        </intent>
+        <package android:name="woyou.aidlservice.jiuiv5"/>
+        <package android:name="com.imin.printerservice"/>
+        <package android:name="net.nyx.printerservice"/>
+        <package android:name="recieptservice.com.recieptservice"/>
+        <package android:name="com.senraise.printer"/>
+        <package android:name="com.iposprinter.iposprinterservice"/>
     </queries>
 </manifest>

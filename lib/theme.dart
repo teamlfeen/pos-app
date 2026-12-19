@@ -1,8 +1,14 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
-/// هوية سبيل: أبيض وأسود فقط (فاتح/داكن)، الحبر ينقلب مع الوضع
-ThemeData buildTheme(Brightness b) {
+import 'l10n.dart';
+
+/// هوية لفين: أبيض وأسود فقط (فاتح/داكن)، الحبر ينقلب مع الوضع.
+/// counter = جهاز كاشير بطابعة مدمجة (Sunmi وما يشبهه): أزرار وتنقّل أكبر لليد على الشاشة الصغيرة (TAS-3286)
+ThemeData buildTheme(Brightness b, {bool counter = false}) {
+  final btn = counter ? 58.0 : 50.0;
+  final btnFont = counter ? 18.0 : 16.0;
   final dark = b == Brightness.dark;
   final ink = dark ? const Color(0xFFF5F5F5) : const Color(0xFF0A0A0A);
   final onInk = dark ? const Color(0xFF0A0A0A) : Colors.white;
@@ -55,10 +61,10 @@ ThemeData buildTheme(Brightness b) {
     ),
     dividerTheme: DividerThemeData(color: line, space: 1),
     filledButtonTheme: FilledButtonThemeData(
-      style: FilledButton.styleFrom(minimumSize: const Size(48, 50), shape: shape, textStyle: const TextStyle(fontFamily: 'Riyaz', fontSize: 16, fontWeight: FontWeight.w700)),
+      style: FilledButton.styleFrom(minimumSize: Size(48, btn), shape: shape, textStyle: TextStyle(fontFamily: 'Riyaz', fontSize: btnFont, fontWeight: FontWeight.w700)),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
-      style: OutlinedButton.styleFrom(foregroundColor: ink, minimumSize: const Size(48, 50), shape: shape, side: BorderSide(color: line)),
+      style: OutlinedButton.styleFrom(foregroundColor: ink, minimumSize: Size(48, btn), shape: shape, side: BorderSide(color: line), textStyle: TextStyle(fontFamily: 'Riyaz', fontSize: btnFont, fontWeight: FontWeight.w600)),
     ),
     textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: ink)),
     inputDecorationTheme: InputDecorationTheme(
@@ -81,23 +87,40 @@ ThemeData buildTheme(Brightness b) {
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: surface,
       indicatorColor: ink,
-      height: 66,
-      iconTheme: WidgetStateProperty.resolveWith((s) => IconThemeData(color: s.contains(WidgetState.selected) ? onInk : muted)),
+      height: counter ? 76 : 66,
+      iconTheme: WidgetStateProperty.resolveWith((s) => IconThemeData(size: counter ? 28 : 24, color: s.contains(WidgetState.selected) ? onInk : muted)),
       labelTextStyle: WidgetStateProperty.resolveWith(
-          (s) => TextStyle(fontFamily: 'Riyaz', fontSize: 12, fontWeight: s.contains(WidgetState.selected) ? FontWeight.w700 : FontWeight.w400, color: s.contains(WidgetState.selected) ? ink : muted)),
+          (s) => TextStyle(fontFamily: 'Riyaz', fontSize: counter ? 14 : 12, fontWeight: s.contains(WidgetState.selected) ? FontWeight.w700 : FontWeight.w400, color: s.contains(WidgetState.selected) ? ink : muted)),
     ),
     bottomSheetTheme: BottomSheetThemeData(backgroundColor: surface, showDragHandle: true),
     dialogTheme: DialogThemeData(backgroundColor: surface),
     snackBarTheme: SnackBarThemeData(behavior: SnackBarBehavior.floating, backgroundColor: ink, contentTextStyle: TextStyle(fontFamily: 'Riyaz', color: onInk)),
     badgeTheme: BadgeThemeData(backgroundColor: ink, textColor: onInk),
     progressIndicatorTheme: ProgressIndicatorThemeData(color: ink),
+    // عناصر iOS (شريط التبويبات، والعنوان الكبير، والسحب للتحديث) بخط لفين وألوانه (TAS-3384)
+    cupertinoOverrideTheme: CupertinoThemeData(
+      brightness: b,
+      primaryColor: ink,
+      barBackgroundColor: surface.withValues(alpha: .92),
+      scaffoldBackgroundColor: bg,
+      textTheme: CupertinoTextThemeData(
+        primaryColor: ink,
+        textStyle: TextStyle(fontFamily: 'Riyaz', fontSize: 16, color: ink),
+        navTitleTextStyle: TextStyle(fontFamily: 'Riyaz', fontSize: 17, fontWeight: FontWeight.w700, color: ink),
+        navLargeTitleTextStyle: TextStyle(fontFamily: 'Riyaz', fontSize: 30, fontWeight: FontWeight.w700, color: ink, height: 1.25),
+        navActionTextStyle: TextStyle(fontFamily: 'Riyaz', fontSize: 16, color: ink),
+        tabLabelTextStyle: TextStyle(fontFamily: 'Riyaz', fontSize: 11, color: muted),
+        actionTextStyle: TextStyle(fontFamily: 'Riyaz', fontSize: 16, color: ink),
+        pickerTextStyle: TextStyle(fontFamily: 'Riyaz', fontSize: 20, color: ink),
+      ),
+    ),
   );
 }
 
 final _money = NumberFormat('#,##0.00', 'en');
 final _qty = NumberFormat('#,##0.###', 'en');
 
-String money(double v) => '${_money.format(v)} ر.س';
+String money(double v) => '${_money.format(v)} ${tr('ر.س')}';
 String qty(double v) => _qty.format(v);
 // بدون «/» (خط رياض يحوّل 1/2 لكسر ½)، ومعزول LTR حتى ما ينقلب ترتيبه داخل النص العربي
 String dateTime(DateTime? d) => d == null ? '—' : '\u2066${DateFormat('yyyy-MM-dd  HH:mm', 'en').format(d)}\u2069';

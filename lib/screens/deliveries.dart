@@ -7,6 +7,7 @@ import '../api.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import '../l10n.dart';
 
 double _d(dynamic v) => v == null ? 0 : (v is num ? v.toDouble() : double.tryParse('$v') ?? 0);
 String _time(String? iso) => iso == null ? '' : '\u2066${DateFormat('HH:mm').format(DateTime.parse(iso).toLocal())}\u2069';
@@ -51,7 +52,7 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
   Future<void> _pickup(Map<String, dynamic> o) async {
     try {
       await context.read<AppState>().api.pickupDelivery(o['key'] as String);
-      if (mounted) toast(context, 'بالتوفيق — الطلب ${o['number']} معك الآن');
+      if (mounted) toast(context, trf('بالتوفيق — الطلب :n معك الآن', {'n': o['number']}));
       _load();
     } on ApiException catch (e) {
       if (mounted) toast(context, e.message);
@@ -77,7 +78,7 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
       builder: (_) => _DeliverSheet(order: o, terminals: _terminals),
     );
     if (done != null && mounted) {
-      toast(context, done['collected_method'] == 'card' ? 'تم التسليم — حُصّل بالشبكة' : 'تم التسليم — ${money(_d(done['collected_amount']))} في عهدتك');
+      toast(context, done['collected_method'] == 'card' ? tr('تم التسليم — حُصّل بالشبكة') : trf('تم التسليم — :amount في عهدتك', {'amount': money(_d(done['collected_amount']))}));
       _load();
     }
   }
@@ -87,7 +88,7 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
     final c = Theme.of(context).colorScheme;
     final custody = _d(_custody['amount']);
     return Scaffold(
-      appBar: AppBar(title: const Text('توصيلاتي')),
+      appBar: AppBar(title: Text(tr('توصيلاتي'))),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
@@ -104,20 +105,20 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
                             const SizedBox(width: 12),
                             Expanded(
                               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                                Text('في عهدتك', style: TextStyle(color: custody > 0 ? c.onPrimary : c.onSurfaceVariant, fontSize: 13)),
+                                Text(tr('في عهدتك'), style: TextStyle(color: custody > 0 ? c.onPrimary : c.onSurfaceVariant, fontSize: 13)),
                                 Text(money(custody), style: TextStyle(color: custody > 0 ? c.onPrimary : c.onSurface, fontSize: 22, fontWeight: FontWeight.w800)),
                               ]),
                             ),
                             if (custody > 0)
-                              Text('${_custody['count']} طلب نقدي\nسلّمها للكاشير', textAlign: TextAlign.end, style: TextStyle(color: c.onPrimary, fontSize: 12.5)),
+                              Text(trf(':n طلب نقدي\nسلّمها للكاشير', {'n': _custody['count']}), textAlign: TextAlign.end, style: TextStyle(color: c.onPrimary, fontSize: 12.5)),
                           ]),
                         ),
                       ),
                       const SizedBox(height: 16),
-                      Text('الطلبات الحالية (${_active.length})', style: const TextStyle(fontWeight: FontWeight.w700)),
+                      Text(trf('الطلبات الحالية (:n)', {'n': _active.length}), style: const TextStyle(fontWeight: FontWeight.w700)),
                       const SizedBox(height: 8),
                       if (_active.isEmpty)
-                        const EmptyState(icon: Icons.delivery_dining_outlined, title: 'ما عليك توصيلات الآن', subtitle: 'لما يعيّنك الفرع على طلب يوصلك إشعار ويظهر هنا بالعنوان والمبلغ المطلوب تحصيله.')
+                        EmptyState(icon: Icons.delivery_dining_outlined, title: tr('ما عليك توصيلات الآن'), subtitle: tr('لما يعيّنك الفرع على طلب يوصلك إشعار ويظهر هنا بالعنوان والمبلغ المطلوب تحصيله.'))
                       else
                         for (final o in _active) ...[
                           _OrderCard(o, onPickup: () => _pickup(o), onDeliver: () => _deliver(o), onArrived: () => _arrived(o)),
@@ -125,7 +126,7 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
                         ],
                       if (_done.isNotEmpty) ...[
                         const SizedBox(height: 10),
-                        Text('سلّمتها', style: TextStyle(fontWeight: FontWeight.w700, color: c.onSurfaceVariant)),
+                        Text(tr('سلّمتها'), style: TextStyle(fontWeight: FontWeight.w700, color: c.onSurfaceVariant)),
                         const SizedBox(height: 6),
                         Card(
                           clipBehavior: Clip.antiAlias,
@@ -134,7 +135,7 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
                               ListTile(
                                 dense: true,
                                 title: Text('${o['customer']}${o['zone'] != null ? ' · ${o['zone']}' : ''}', maxLines: 1, overflow: TextOverflow.ellipsis),
-                                subtitle: Text('\u2066${o['number']}\u2069 · ${_time(o['delivered_at'])} · ${o['collected_method'] == 'card' ? 'شبكة' : (o['in_custody'] == true ? 'نقد في عهدتك' : 'نقد سُلّم للصندوق')}'),
+                                subtitle: Text('\u2066${o['number']}\u2069 · ${_time(o['delivered_at'])} · ${o['collected_method'] == 'card' ? tr('شبكة') : (o['in_custody'] == true ? tr('نقد في عهدتك') : tr('نقد سُلّم للصندوق'))}'),
                                 trailing: Text(money(_d(o['collected_amount'])), style: const TextStyle(fontWeight: FontWeight.w700)),
                                 onTap: () => _details(context, o),
                               ),
@@ -148,7 +149,7 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
 }
 
 Future<void> _open(BuildContext context, String url) async {
-  if (!await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication) && context.mounted) toast(context, 'تعذّر فتح الرابط');
+  if (!await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication) && context.mounted) toast(context, tr('تعذّر فتح الرابط'));
 }
 
 String _wa(String phone) => 'https://wa.me/966${phone.replaceFirst(RegExp(r'^0'), '')}';
@@ -173,8 +174,8 @@ class _OrderCard extends StatelessWidget {
             Row(children: [
               Text('\u2066${o['number']}\u2069', style: const TextStyle(fontWeight: FontWeight.w700)),
               const Spacer(),
-              if (o['late'] == true) ...[StatusChip('late', 'متأخر'), const SizedBox(width: 6)],
-              StatusChip(out ? 'ordered' : 'pending', o['arrived_at'] != null ? 'وصلت ${_time(o['arrived_at'])}' : '${o['status_label']}'),
+              if (o['late'] == true) ...[StatusChip('late', tr('متأخر')), const SizedBox(width: 6)],
+              StatusChip(out ? 'ordered' : 'pending', o['arrived_at'] != null ? trf('وصلت :time', {'time': _time(o['arrived_at'])}) : '${o['status_label']}'),
             ]),
             const SizedBox(height: 10),
             Text('${o['customer']}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
@@ -185,25 +186,25 @@ class _OrderCard extends StatelessWidget {
             ],
             if (o['notes'] != null) ...[
               const SizedBox(height: 6),
-              Text('ملاحظة: ${o['notes']}', style: TextStyle(color: c.onSurfaceVariant, fontSize: 13)),
+              Text(trf('ملاحظة: :notes', {'notes': o['notes']}), style: TextStyle(color: c.onSurfaceVariant, fontSize: 13)),
             ],
             const SizedBox(height: 10),
             Row(children: [
-              Text('حصّل', style: TextStyle(color: c.onSurfaceVariant)),
+              Text(tr('حصّل'), style: TextStyle(color: c.onSurfaceVariant)),
               const SizedBox(width: 6),
               Text(money(_d(o['total'])), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
               const Spacer(),
-              if (o['eta_at'] != null) Text('قبل ${_time(o['eta_at'])}', style: TextStyle(color: c.onSurfaceVariant, fontSize: 13)),
+              if (o['eta_at'] != null) Text(trf('قبل :time', {'time': _time(o['eta_at'])}), style: TextStyle(color: c.onSurfaceVariant, fontSize: 13)),
             ]),
             const SizedBox(height: 10),
             Row(children: [
-              IconButton.outlined(tooltip: 'اتصال', onPressed: () => _open(context, 'tel:${o['phone']}'), icon: const Icon(Icons.call_outlined)),
+              IconButton.outlined(tooltip: tr('اتصال'), onPressed: () => _open(context, 'tel:${o['phone']}'), icon: const Icon(Icons.call_outlined)),
               const SizedBox(width: 6),
-              IconButton.outlined(tooltip: 'واتساب', onPressed: () => _open(context, _wa('${o['phone']}')), icon: const Icon(Icons.chat_outlined)),
+              IconButton.outlined(tooltip: tr('واتساب'), onPressed: () => _open(context, _wa('${o['phone']}')), icon: const Icon(Icons.chat_outlined)),
               if (o['map_url'] != null) ...[
                 const SizedBox(width: 6),
                 IconButton.outlined(
-                  tooltip: o['pinned'] == true ? 'الموقع الدقيق' : 'الخريطة (بالعنوان)',
+                  tooltip: o['pinned'] == true ? tr('الموقع الدقيق') : tr('الخريطة (بالعنوان)'),
                   onPressed: () => _open(context, '${o['map_url']}'),
                   icon: Icon(o['pinned'] == true ? Icons.location_on_rounded : Icons.map_outlined),
                 ),
@@ -211,8 +212,8 @@ class _OrderCard extends StatelessWidget {
               const SizedBox(width: 10),
               Expanded(
                 child: o['can_deliver'] == true
-                    ? FilledButton.icon(onPressed: onDeliver, icon: const Icon(Icons.task_alt_rounded), label: const Text('تم التسليم'))
-                    : FilledButton.tonalIcon(onPressed: o['can_pickup'] == true ? onPickup : null, icon: const Icon(Icons.delivery_dining_rounded), label: const Text('استلمته وطلعت')),
+                    ? FilledButton.icon(onPressed: onDeliver, icon: const Icon(Icons.task_alt_rounded), label: Text(tr('تم التسليم')))
+                    : FilledButton.tonalIcon(onPressed: o['can_pickup'] == true ? onPickup : null, icon: const Icon(Icons.delivery_dining_rounded), label: Text(tr('استلمته وطلعت'))),
               ),
             ]),
             if (o['can_arrive'] == true) ...[
@@ -221,7 +222,7 @@ class _OrderCard extends StatelessWidget {
                 onPressed: onArrived,
                 style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(44)),
                 icon: const Icon(Icons.where_to_vote_outlined),
-                label: const Text('وصلت — أبلغ العميل بواتساب'),
+                label: Text(tr('وصلت — أبلغ العميل بواتساب')),
               ),
             ],
           ]),
@@ -243,13 +244,13 @@ void _details(BuildContext context, Map<String, dynamic> o) {
       initialChildSize: .6,
       maxChildSize: .92,
       builder: (_, scroll) => ListView(controller: scroll, padding: const EdgeInsets.fromLTRB(20, 0, 20, 24), children: [
-        Text('طلب \u2066${o['number']}\u2069', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+        Text(trf('طلب \u2066:n\u2069', {'n': o['number']}), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
         const SizedBox(height: 8),
-        InfoRow('العميل', '${o['customer']}'),
-        InfoRow('الجوال', '\u2066${o['phone']}\u2069'),
-        if (o['zone'] != null) InfoRow('المنطقة', '${o['zone']}'),
-        if (o['address'] != null) InfoRow('العنوان', '${o['address']}'),
-        InfoRow('من', '${o['store'] ?? o['branch']}'),
+        InfoRow(tr('العميل'), '${o['customer']}'),
+        InfoRow(tr('الجوال'), '\u2066${o['phone']}\u2069'),
+        if (o['zone'] != null) InfoRow(tr('المنطقة'), '${o['zone']}'),
+        if (o['address'] != null) InfoRow(tr('العنوان'), '${o['address']}'),
+        InfoRow(tr('من'), '${o['store'] ?? o['branch']}'),
         const Divider(height: 24),
         for (final i in items)
           Padding(
@@ -261,12 +262,12 @@ void _details(BuildContext context, Map<String, dynamic> o) {
               Text(money(_d(i['total']))),
             ]),
           ),
-        if (_d(o['delivery_fee']) > 0) InfoRow('التوصيل', money(_d(o['delivery_fee']))),
+        if (_d(o['delivery_fee']) > 0) InfoRow(tr('التوصيل'), money(_d(o['delivery_fee']))),
         const Divider(height: 24),
-        InfoRow('المطلوب تحصيله', money(_d(o['total']))),
+        InfoRow(tr('المطلوب تحصيله'), money(_d(o['total']))),
         if (inv != null) ...[
           const SizedBox(height: 12),
-          OutlinedButton.icon(onPressed: () => _open(ctx, '${inv['url']}'), icon: const Icon(Icons.receipt_long_outlined), label: Text('الفاتورة \u2066${inv['number']}\u2069')),
+          OutlinedButton.icon(onPressed: () => _open(ctx, '${inv['url']}'), icon: const Icon(Icons.receipt_long_outlined), label: Text(trf('الفاتورة \u2066:n\u2069', {'n': inv['number']}))),
         ],
       ]),
     ),
@@ -319,15 +320,15 @@ class _DeliverSheetState extends State<_DeliverSheet> {
     return Padding(
       padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text('تسليم \u2066${o['number']}\u2069', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+        Text(trf('تسليم \u2066:n\u2069', {'n': o['number']}), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
         Text('${o['customer']}', style: TextStyle(color: c.onSurfaceVariant)),
         const SizedBox(height: 16),
         Center(child: Text(money(_d(o['total'])), style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800))),
         const SizedBox(height: 16),
         SegmentedButton<String>(
           segments: [
-            const ButtonSegment(value: 'cash', icon: Icon(Icons.payments_outlined), label: Text('نقد')),
-            ButtonSegment(value: 'card', icon: const Icon(Icons.credit_card_rounded), label: const Text('شبكة'), enabled: widget.terminals.isNotEmpty),
+            ButtonSegment(value: 'cash', icon: Icon(Icons.payments_outlined), label: Text(tr('نقد'))),
+            ButtonSegment(value: 'card', icon: const Icon(Icons.credit_card_rounded), label: Text(tr('شبكة')), enabled: widget.terminals.isNotEmpty),
           ],
           selected: {_method},
           onSelectionChanged: (v) => setState(() => _method = v.first),
@@ -336,18 +337,18 @@ class _DeliverSheetState extends State<_DeliverSheet> {
         if (_method == 'card')
           DropdownButtonFormField<int>(
             initialValue: _terminal,
-            decoration: const InputDecoration(labelText: 'جهاز الشبكة'),
+            decoration: InputDecoration(labelText: tr('جهاز الشبكة')),
             items: [for (final t in widget.terminals) DropdownMenuItem(value: t['id'] as int, child: Text('${t['name']} · ${t['terminal_id']}'))],
             onChanged: (v) => setState(() => _terminal = v),
           )
         else
-          Text('المبلغ يُسجّل في عهدتك لين تسلّمه للكاشير.', textAlign: TextAlign.center, style: TextStyle(color: c.onSurfaceVariant)),
+          Text(tr('المبلغ يُسجّل في عهدتك لين تسلّمه للكاشير.'), textAlign: TextAlign.center, style: TextStyle(color: c.onSurfaceVariant)),
         if (_error != null) ...[const SizedBox(height: 12), ErrorBox(_error!)],
         const SizedBox(height: 16),
         FilledButton(
           onPressed: _busy ? null : _submit,
           style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-          child: _busy ? const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2.5)) : const Text('تأكيد التسليم وإصدار الفاتورة'),
+          child: _busy ? const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2.5)) : Text(tr('تأكيد التسليم وإصدار الفاتورة')),
         ),
       ]),
     );

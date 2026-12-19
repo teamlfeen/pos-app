@@ -6,6 +6,7 @@ import '../api.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import '../l10n.dart';
 
 double _d(dynamic v) => v == null ? 0 : (v is num ? v.toDouble() : double.tryParse('$v') ?? 0);
 String _time(String iso, bool withDate) =>
@@ -60,14 +61,14 @@ class CollectionsSummaryCardState extends State<CollectionsSummaryCard> {
               const SizedBox(width: 12),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(custody > 0 ? 'عهدتك ${money(custody)}' : 'ما عليك عهدة نقدية', style: const TextStyle(fontWeight: FontWeight.w700)),
-                  Text('تحصيلات اليوم ${s['today']['count']} · ${money(_d(s['today']['total']))}', style: TextStyle(fontSize: 12, color: c.onSurfaceVariant)),
+                  Text(custody > 0 ? trf('عهدتك :amount', {'amount': money(custody)}) : tr('ما عليك عهدة نقدية'), style: const TextStyle(fontWeight: FontWeight.w700)),
+                  Text(trf('تحصيلات اليوم :n · :amount', {'n': s['today']['count'], 'amount': money(_d(s['today']['total']))}), style: TextStyle(fontSize: 12, color: c.onSurfaceVariant)),
                   if ((s['cheques_held']?['count'] ?? 0) > 0)
-                    Text('${s['cheques_held']['count']} ورقة شيك معك · ${money(_d(s['cheques_held']['amount']))}',
+                    Text(trf(':n ورقة شيك معك · :amount', {'n': s['cheques_held']['count'], 'amount': money(_d(s['cheques_held']['amount']))}),
                         style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.onSurface)),
                 ]),
               ),
-              const Text('تحصيلاتي'),
+              Text(tr('تحصيلاتي')),
               const Icon(Icons.chevron_right_rounded),
             ]),
           ),
@@ -110,7 +111,7 @@ class _MyCollectionsScreenState extends State<MyCollectionsScreen> {
     final c = Theme.of(context).colorScheme;
     final s = _s;
     return Scaffold(
-      appBar: AppBar(title: const Text('تحصيلاتي')),
+      appBar: AppBar(title: Text(tr('تحصيلاتي'))),
       body: s == null && _error == null
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
@@ -132,25 +133,25 @@ class _MyCollectionsScreenState extends State<MyCollectionsScreen> {
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(custody > 0 ? 'نقد في عهدتك' : 'ما عليك عهدة نقدية', style: TextStyle(color: custody > 0 ? c.onPrimary.withValues(alpha: .8) : c.onSurfaceVariant)),
+            Text(custody > 0 ? tr('نقد في عهدتك') : tr('ما عليك عهدة نقدية'), style: TextStyle(color: custody > 0 ? c.onPrimary.withValues(alpha: .8) : c.onSurfaceVariant)),
             const SizedBox(height: 4),
             Text(money(custody), style: TextStyle(color: custody > 0 ? c.onPrimary : c.onSurface, fontSize: 26, fontWeight: FontWeight.w800)),
             if (s['custody']['limit'] != null) ...[
               const SizedBox(height: 6),
               Text(
                   _d(s['custody']['balance']) > _d(s['custody']['limit'])
-                      ? 'تجاوزت حد العهدة ${money(_d(s['custody']['limit']))} — سلّم للصندوق'
-                      : 'حد العهدة ${money(_d(s['custody']['limit']))} · المتاح ${money(_d(s['custody']['limit']) - _d(s['custody']['balance']))}',
+                      ? trf('تجاوزت حد العهدة :limit — سلّم للصندوق', {'limit': money(_d(s['custody']['limit']))})
+                      : trf('حد العهدة :limit · المتاح :available', {'limit': money(_d(s['custody']['limit'])), 'available': money(_d(s['custody']['limit']) - _d(s['custody']['balance']))}),
                   style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: custody > 0 ? c.onPrimary : c.onSurfaceVariant)),
             ],
             if (custody - fromCustomers >= 0.01) ...[
               const SizedBox(height: 6),
-              Text('تحصيلات عملاء ${money(fromCustomers)} · نقد طلبات توصيل ${money(custody - fromCustomers)}',
+              Text(trf('تحصيلات عملاء :customers · نقد طلبات توصيل :deliveries', {'customers': money(fromCustomers), 'deliveries': money(custody - fromCustomers)}),
                   style: TextStyle(fontSize: 13, color: c.onPrimary.withValues(alpha: .85))),
             ],
             if (custody > 0) ...[
               const SizedBox(height: 6),
-              Text('سلّمها للكاشير، وتنقفل من «عهدة المندوبين» بسند تسليم',
+              Text(tr('سلّمها للكاشير، وتنقفل من «عهدة المندوبين» بسند تسليم'),
                   style: TextStyle(fontSize: 13, color: c.onPrimary)),
             ],
           ]),
@@ -162,8 +163,8 @@ class _MyCollectionsScreenState extends State<MyCollectionsScreen> {
           shape: RoundedRectangleBorder(side: BorderSide(color: c.onSurface, width: 1.5), borderRadius: BorderRadius.circular(12)),
           child: ListTile(
             leading: const Icon(Icons.description_outlined),
-            title: Text('${s['cheques_held']['count']} ورقة شيك معك · ${money(_d(s['cheques_held']['amount']))}', style: const TextStyle(fontWeight: FontWeight.w700)),
-            subtitle: const Text('سلّم أوراق الشيكات للمكتب، ما تنودع في البنك قبل ما يستلمها المحاسب'),
+            title: Text(trf(':n ورقة شيك معك · :amount', {'n': s['cheques_held']['count'], 'amount': money(_d(s['cheques_held']['amount']))}), style: const TextStyle(fontWeight: FontWeight.w700)),
+            subtitle: Text(tr('سلّم أوراق الشيكات للمكتب، ما تنودع في البنك قبل ما يستلمها المحاسب')),
           ),
         ),
       ],
@@ -173,8 +174,8 @@ class _MyCollectionsScreenState extends State<MyCollectionsScreen> {
           padding: const EdgeInsets.all(16),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
-              const Expanded(child: Text('تحصيلات اليوم', style: TextStyle(fontWeight: FontWeight.w700))),
-              Text('${s['today']['count']} سند · ${money(_d(s['today']['total']))}', style: const TextStyle(fontWeight: FontWeight.w700)),
+              Expanded(child: Text(tr('تحصيلات اليوم'), style: TextStyle(fontWeight: FontWeight.w700))),
+              Text(trf(':n سند · :amount', {'n': s['today']['count'], 'amount': money(_d(s['today']['total']))}), style: const TextStyle(fontWeight: FontWeight.w700)),
             ]),
             const SizedBox(height: 10),
             Row(children: [
@@ -192,7 +193,7 @@ class _MyCollectionsScreenState extends State<MyCollectionsScreen> {
       ),
       const SizedBox(height: 12),
       SegmentedButton<int>(
-        segments: const [ButtonSegment(value: 1, label: Text('اليوم')), ButtonSegment(value: 7, label: Text('7 أيام')), ButtonSegment(value: 30, label: Text('30 يوم'))],
+        segments: [ButtonSegment(value: 1, label: Text(tr('اليوم'))), ButtonSegment(value: 7, label: Text(tr('7 أيام'))), ButtonSegment(value: 30, label: Text(tr('30 يوم')))],
         selected: {_days},
         showSelectedIcon: false,
         onSelectionChanged: (v) {
@@ -202,11 +203,11 @@ class _MyCollectionsScreenState extends State<MyCollectionsScreen> {
       ),
       const SizedBox(height: 8),
       if (items.isEmpty)
-        const Padding(padding: EdgeInsets.only(top: 24), child: EmptyState(icon: Icons.receipt_long_outlined, title: 'ما فيه تحصيلات في الفترة'))
+        Padding(padding: EdgeInsets.only(top: 24), child: EmptyState(icon: Icons.receipt_long_outlined, title: tr('ما فيه تحصيلات في الفترة')))
       else ...[
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 6),
-          child: Text('${items.length} سند · ${money(total)}', style: muted),
+          child: Text(trf(':n سند · :amount', {'n': items.length, 'amount': money(total)}), style: muted),
         ),
         Card(
           clipBehavior: Clip.antiAlias,
@@ -214,7 +215,7 @@ class _MyCollectionsScreenState extends State<MyCollectionsScreen> {
             for (final (i, m) in items.indexed) ...[
               if (i > 0) const Divider(height: 1, indent: 16, endIndent: 16),
               ListTile(
-                title: Text(m['party']?['name'] ?? 'عميل'),
+                title: Text(m['party']?['name'] ?? tr('عميل')),
                 subtitle: Text([
                   m['method_label'],
                   if (m['via'] != null) m['via'],
@@ -243,7 +244,7 @@ class _StatusChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = Theme.of(context).colorScheme;
     final custody = m['status'] == 'custody' || m['status'] == 'cheque_held';
-    final label = m['settlement'] != null ? 'تسلّم · ${m['settlement']['number']}' : (m['status'] == 'cheque_held' ? 'الورقة معك' : m['status_label']);
+    final label = m['settlement'] != null ? trf('تسلّم · :n', {'n': m['settlement']['number']}) : (m['status'] == 'cheque_held' ? tr('الورقة معك') : m['status_label']);
     return Container(
       margin: const EdgeInsets.only(top: 2),
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),

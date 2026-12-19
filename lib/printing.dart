@@ -1,0 +1,383 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:device_info_plus/device_info_plus.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
+import 'package:pdf/pdf.dart';
+import 'package:printing/printing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sunmi_printer_plus/sunmi_printer_plus.dart';
+import 'l10n.dart';
+
+/// رابط طباعة من الخادم (DevicePrint): صفحة الإيصال نفسها في الموقع برابط موقّع لعشر دقائق، تُرسم بعرض [dots] نقطة
+class PrintJob {
+  PrintJob(this.url, {this.dots = 384, this.mm = 48, this.size = '58'});
+
+  factory PrintJob.fromJson(Map<String, dynamic> j) => PrintJob('${j['url']}',
+      dots: (j['dots'] as num?)?.toInt() ?? 384, mm: (j['mm'] as num?)?.toDouble() ?? 48, size: '${j['size'] ?? '58'}');
+
+  final String url;
+  final int dots;
+  final double mm;
+
+  /// مقاس القالب: 58 أو 80 (إيصال حراري) أو a4
+  final String size;
+}
+
+/// الطابعة المختارة لهذا الجهاز (TAS-3385): device = طابعة الجهاز المدمجة (Sunmi أو خدمة الطباعة في أندرويد)،
+/// وnetwork = طابعة إيصالات على الشبكة من إعدادات الطابعات في الموقع (ESC/POS على المنفذ 9100)،
+/// وos = طباعة النظام (AirPrint في iOS ونافذة الطباعة في أندرويد) للورق A4 وأي طابعة يعرفها الجهاز
+class PrinterTarget {
+  const PrinterTarget(this.kind, {this.id, this.name = '', this.host, this.port = 9100, this.paper = 'thermal80'});
+
+  factory PrinterTarget.fromJson(Map<String, dynamic> j) => PrinterTarget('${j['kind'] ?? 'network'}',
+      id: (j['id'] as num?)?.toInt(), name: '${j['name'] ?? ''}', host: j['host'] as String?, port: (j['port'] as num?)?.toInt() ?? 9100, paper: '${j['paper'] ?? 'thermal80'}');
+
+  /// طابعة من GET /printers
+  factory PrinterTarget.network(Map<String, dynamic> p) => PrinterTarget.fromJson({...p, 'kind': 'network'});
+
+  final String kind;
+  final int? id;
+  final String name;
+  final String? host;
+  final int port;
+  final String paper;
+
+  bool get isNetwork => kind == 'network';
+
+  /// مقاس القالب الذي يُطلب من الخادم لهذه الطابعة
+  String get size => switch (kind) { 'os' => 'a4', 'device' => '58', _ => paper == 'a4' ? 'a4' : paper == 'thermal58' ? '58' : '80' };
+
+  Map<String, dynamic> toJson() => {'kind': kind, 'id': id, 'name': name, 'host': host, 'port': port, 'paper': paper};
+
+  bool same(PrinterTarget o) => kind == o.kind && id == o.id;
+}
+
+class PrinterException implements Exception {
+  PrinterException(this.message);
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// طابعة الجهاز المدمجة (TAS-3284): أجهزة Sunmi بطابعة حرارية 58 ملم (V2s وأمثاله).
+/// الإيصال يُرسم من صفحة الموقع نفسها، فيطابق المطبوع من المتصفح: العربية بتشكيلها، والشعار، وQR الزكاة.
+class DevicePrinter extends ChangeNotifier {
+  DevicePrinter(this._prefs);
+
+  final SharedPreferences _prefs;
+
+  /// null = لم يُفحص الجهاز بعد. true = خدمة طابعة Sunmi موجودة (جهاز Sunmi أو متوافق معه مهما كان اسمه)
+  bool? sunmi;
+
+  /// خدمة طباعة أندرويد مثبتة (إضافة الطابعة المدمجة أو غيرها): الطباعة عبر نافذة الطباعة في النظام
+  bool system = false;
+  String model = '';
+
+  /// بيانات الجهاز وخدمات الطباعة فيه (تظهر في «طابعة الجهاز» وتُرسل للخادم للدعم)
+  Map<String, dynamic> info = {};
+  bool busy = false;
+
+  bool get enabled => _prefs.getBool('devicePrinter') ?? true;
+
+  /// بعد البيع تلقائيًا: افتراضيًا للطابعة المدمجة وطابعة الشبكة، لا لطباعة النظام (تفتح نافذة في كل مرة)
+  bool get autoPrint => _prefs.getBool('autoPrint') ?? target.kind != 'os';
+
+  /// iPhone وiPad وأندرويد: فيها طباعة النظام (AirPrint ونافذة الطباعة)
+  static bool get osPrint => !kIsWeb && (defaultTargetPlatform == TargetPlatform.iOS || defaultTargetPlatform == TargetPlatform.android);
+
+  /// الطابعة المختارة لهذا الجهاز، وإلا المدمجة في أندرويد وطباعة النظام في iOS
+  PrinterTarget get target {
+    final saved = _prefs.getString('printerTarget');
+    if (saved != null) {
+      try {
+        return PrinterTarget.fromJson(jsonDecode(saved) as Map<String, dynamic>);
+      } catch (_) {}
+    }
+    return PrinterTarget(defaultTargetPlatform == TargetPlatform.android ? 'device' : 'os');
+  }
+
+  set target(PrinterTarget t) {
+    _prefs.setString('printerTarget', jsonEncode(t.toJson()));
+    notifyListeners();
+  }
+
+  /// الطابعة المدمجة متاحة: مباشرة (Sunmi) أو عبر خدمة الطباعة في أندرويد
+  bool get builtIn => sunmi == true || system;
+
+  /// الطابعة المختارة متاحة
+  bool get available => switch (target.kind) { 'network' => !kIsWeb && target.host != null, 'os' => osPrint, _ => builtIn };
+
+  /// الطباعة متاحة ومفعّلة في الإعدادات
+  bool get ready => available && enabled;
+
+  set enabled(bool v) {
+    _prefs.setBool('devicePrinter', v);
+    notifyListeners();
+  }
+
+  set autoPrint(bool v) {
+    _prefs.setBool('autoPrint', v);
+    notifyListeners();
+  }
+
+  /// وضع جهاز الكاشير: جهاز بطابعة Sunmi مدمجة يعمل بأزرار وتنقّل أكبر، ويمكن إيقافه من «طابعة الجهاز» (TAS-3286)
+  bool get counterMode => sunmi == true && (_prefs.getBool('counterMode') ?? true);
+
+  set counterMode(bool v) {
+    _prefs.setBool('counterMode', v);
+    notifyListeners();
+  }
+
+  Future<void> detect({bool again = false}) async {
+    if (sunmi != null && !again) return;
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+      sunmi = false;
+      return;
+    }
+    try {
+      info = Map<String, dynamic>.from(await ReceiptRenderer._channel.invokeMethod<Map>('printerInfo') ?? {});
+      model = '${info['manufacturer'] ?? ''} ${info['model'] ?? ''}'.trim();
+      sunmi = info['sunmi_service'] == true || '${info['manufacturer']} ${info['brand']}'.toUpperCase().contains('SUNMI');
+      system = ((info['print_services'] ?? []) as List).isNotEmpty;
+    } catch (_) {
+      try {
+        final a = await DeviceInfoPlugin().androidInfo;
+        model = '${a.manufacturer} ${a.model}';
+        info = {'manufacturer': a.manufacturer, 'brand': a.brand, 'model': a.model};
+        sunmi = '${a.manufacturer} ${a.brand}'.toUpperCase().contains('SUNMI');
+      } catch (_) {
+        sunmi = false;
+      }
+    }
+    notifyListeners();
+  }
+
+  /// سبب يمنع الطباعة الآن (نفاد الورق، الغطاء، الحرارة)، أو null إن كانت الطابعة جاهزة
+  Future<String?> problem() async {
+    await detect();
+    if (target.kind == 'network') return target.host == null ? tr('لم يُحدَّد عنوان طابعة الشبكة.') : null;
+    if (target.kind == 'os') return osPrint ? null : tr('طباعة النظام غير متاحة على هذا الجهاز.');
+    if (sunmi != true) return system ? null : tr('لم يُعثر على طابعة مدمجة في هذا الجهاز ولا على خدمة طباعة في أندرويد.');
+    String status;
+    try {
+      status = (await SunmiConfig.getStatus() ?? '').toUpperCase();
+    } catch (_) {
+      try {
+        await SunmiPrinterPlus().rebindPrinter(); // خدمة الطابعة تأخرت عند تشغيل الجهاز
+        status = (await SunmiConfig.getStatus() ?? '').toUpperCase();
+      } catch (_) {
+        return tr('تعذّر الاتصال بطابعة الجهاز. أعد تشغيل التطبيق وحاول مرة أخرى.');
+      }
+    }
+    return statusMessage(status);
+  }
+
+  static String? statusMessage(String status) {
+    if (status.contains('PAPER_OUT')) return tr('نفد الورق من الطابعة. ضع لفة جديدة ثم أعد الطباعة.');
+    if (status.contains('PAPER_JAM')) return tr('الورق عالق في الطابعة. افتح الغطاء وأخرجه.');
+    if (status.contains('COVER')) return tr('غطاء الطابعة مفتوح. أغلقه ثم أعد الطباعة.');
+    if (status.contains('HOT')) return tr('الطابعة ساخنة. انتظر دقيقة ثم أعد الطباعة.');
+    if (status.contains('OFFLINE') || status.contains('COMM') || status.contains('ERR')) return tr('طابعة الجهاز لا تستجيب. أعد تشغيل الجهاز ثم حاول مرة أخرى.');
+    return null;
+  }
+
+  /// يرسم الإيصال ويطبعه. يرمي [PrinterException] برسالة للموظف
+  Future<void> printJob(PrintJob job) async {
+    if (busy) throw PrinterException(tr('الطابعة مشغولة بإيصال آخر.'));
+    busy = true;
+    notifyListeners();
+    try {
+      final issue = await problem();
+      if (issue != null) throw PrinterException(issue);
+      // طابعة شبكة بورق A4 (مكتبية لا ESC/POS) تُطبع من نافذة الطباعة كـ AirPrint
+      if (target.kind == 'network' && job.size != 'a4') return await NetworkPrinter.printJob(job, target.host!, target.port);
+      if (target.kind != 'device') return await OsPrint.printJob(job);
+      if (sunmi != true) {
+        // بلا خدمة Sunmi: صفحة الإيصال نفسها إلى خدمة الطباعة في أندرويد (يختار الموظف الطابعة المدمجة مرة)
+        await ReceiptRenderer._channel.invokeMethod('systemPrint', {'url': job.url, 'name': 'lfeen-receipt'});
+        return;
+      }
+      final strips = await ReceiptRenderer.render(job);
+      for (final png in strips) {
+        await SunmiPrinter.printImage(png, align: SunmiPrintAlign.CENTER);
+      }
+      await SunmiPrinter.cutPaper(); // V2s بلا قاطع: يُخرج الورق إلى حافة القطع
+      final after = statusMessage((await SunmiConfig.getStatus() ?? '').toUpperCase());
+      if (after != null) throw PrinterException(after);
+    } on PrinterException {
+      rethrow;
+    } catch (e) {
+      throw PrinterException(trf('تعذّرت الطباعة: :error', {'error': e}));
+    } finally {
+      busy = false;
+      notifyListeners();
+    }
+  }
+}
+
+/// طابعة إيصالات على الشبكة (TAS-3385): صفحة الإيصال تُحوَّل PDF بعرض المنطقة المطبوعة ثم صورة بدقة الطابعة،
+/// وتُرسل نقطيًا بأوامر ESC/POS على المنفذ 9100 فتطبع العربية والشعار وQR كما في الموقع بلا خطوط في الطابعة
+class NetworkPrinter {
+  static Future<void> printJob(PrintJob job, String host, int port) async {
+    final html = await PrintPage.fetch(job.url);
+    // convertHtml: WebView النظام يرسم الصفحة كما يطبعها المتصفح (mPDF في الخادم لا يدعم CSS قوالب الإيصال)
+    // ignore: deprecated_member_use
+    final pdf = await Printing.convertHtml(html: html, baseUrl: job.url, format: PdfPageFormat(job.mm * PdfPageFormat.mm, 1000 * PdfPageFormat.mm, marginAll: 0));
+    final out = BytesBuilder()..add(EscPos.init);
+    await for (final page in Printing.raster(pdf, dpi: job.dots / (job.mm / 25.4))) {
+      final rgba = Uint8List.fromList(page.pixels);
+      final rows = ReceiptRenderer.threshold(rgba, page.width, page.height);
+      out.add(EscPos.raster(rgba, page.width, rows));
+    }
+    out.add(EscPos.feedAndCut);
+    await send(host, port, out.takeBytes());
+  }
+
+  /// يرسل [bytes] إلى الطابعة ويغلق الاتصال
+  static Future<void> send(String host, int port, List<int> bytes) async {
+    Socket socket;
+    try {
+      socket = await Socket.connect(host, port, timeout: const Duration(seconds: 5));
+    } catch (_) {
+      throw PrinterException(trf('تعذّر الاتصال بالطابعة :address. تأكد أنها تعمل وأن الجهاز على الشبكة نفسها.', {'address': '$host:$port'}));
+    }
+    try {
+      socket.add(bytes);
+      await socket.flush();
+    } finally {
+      await socket.close();
+    }
+  }
+}
+
+/// أوامر ESC/POS للطباعة النقطية
+class EscPos {
+  static const init = [0x1b, 0x40];
+
+  /// أسطر فارغة ثم قطع جزئي (الطابعات بلا قاطع تتجاهله)
+  static const feedAndCut = [0x1b, 0x64, 4, 0x1d, 0x56, 0x42, 0];
+
+  static const _band = 128;
+
+  /// صورة أبيض وأسود ([rgba] بعد [ReceiptRenderer.threshold]) بأمر GS v 0، شرائح من 128 سطرًا (حدّ ذاكرة طابعات كثيرة)
+  static Uint8List raster(Uint8List rgba, int w, int rows) {
+    final bw = (w + 7) >> 3;
+    final out = BytesBuilder();
+    for (var y0 = 0; y0 < rows; y0 += _band) {
+      final h = min(_band, rows - y0);
+      out.add([0x1d, 0x76, 0x30, 0, bw & 0xff, bw >> 8, h & 0xff, h >> 8]);
+      final data = Uint8List(bw * h);
+      for (var y = 0; y < h; y++) {
+        for (var x = 0; x < w; x++) {
+          if (rgba[((y0 + y) * w + x) * 4] < 128) data[y * bw + (x >> 3)] |= 0x80 >> (x & 7);
+        }
+      }
+      out.add(data);
+    }
+    return out.takeBytes();
+  }
+}
+
+/// طباعة النظام (TAS-3385): AirPrint في iOS ونافذة الطباعة في أندرويد، بالقالب نفسه في الموقع (A4 أو الإيصال)
+class OsPrint {
+  static Future<void> printJob(PrintJob job) async {
+    final html = await PrintPage.fetch(job.url);
+    // صفحة A4 في النافذة، والإيصال (قوالب بلا A4: بطاقة الهدية وتذكرة المطبخ وتقرير الوردية) بعرضه أعلى الصفحة
+    // ignore: deprecated_member_use
+    await Printing.layoutPdf(name: 'LFEEN', format: PdfPageFormat.a4, onLayout: (f) => Printing.convertHtml(html: html, baseUrl: job.url, format: f));
+  }
+
+  /// مستند PDF جاهز من الموقع (عرض السعر، كشف حساب العميل) إلى نافذة الطباعة
+  static Future<void> printPdf(String url, {String name = 'LFEEN'}) async {
+    if (!DevicePrinter.osPrint) throw PrinterException(tr('طباعة النظام غير متاحة على هذا الجهاز.'));
+    final bytes = await PrintPage.bytes(url);
+    await Printing.layoutPdf(name: name, format: PdfPageFormat.a4, onLayout: (_) async => bytes);
+  }
+}
+
+/// تحميل صفحة الطباعة من رابطها الموقّع
+class PrintPage {
+  static Future<String> fetch(String url) async => utf8.decode(await bytes(url));
+
+  static Future<Uint8List> bytes(String url) async {
+    http.Response r;
+    try {
+      r = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 30));
+    } catch (_) {
+      throw PrinterException(tr('تعذّر تحميل الإيصال. تحقق من الاتصال.'));
+    }
+    if (r.statusCode == 403) throw PrinterException(tr('انتهت صلاحية رابط الطباعة. أعد المحاولة.'));
+    if (r.statusCode != 200) throw PrinterException(trf('تعذّر تحميل الإيصال (:error).', {'error': '${r.statusCode}'}));
+    return r.bodyBytes;
+  }
+}
+
+/// يرسم صفحة الإيصال صورة بعرض [PrintJob.dots] نقطة (WebView أندرويد خارج الشاشة في MainActivity/ReceiptRenderer)،
+/// ثم يحوّلها أبيض وأسود مقسّمة شرائح للطابعة
+class ReceiptRenderer {
+  static const _stripRows = 1000;
+  static const _channel = MethodChannel('lfeen/receipt');
+
+  static Future<List<Uint8List>> render(PrintJob job) async {
+    Uint8List? png;
+    try {
+      png = await _channel
+          .invokeMethod<Uint8List>('render', {'url': job.url, 'dots': job.dots, 'mm': job.mm})
+          .timeout(const Duration(seconds: 30), onTimeout: () => throw PrinterException(tr('تأخر تحميل الإيصال. تحقق من الاتصال.')));
+    } on PlatformException catch (e) {
+      throw PrinterException(switch (e.code) {
+        'http' when e.message == '403' => tr('انتهت صلاحية رابط الطباعة. أعد المحاولة.'),
+        'http' => trf('تعذّر تحميل الإيصال (:error).', {'error': '${e.message}'}),
+        'network' => tr('تعذّر تحميل الإيصال. تحقق من الاتصال.'),
+        _ => tr('تعذّر رسم الإيصال.'),
+      });
+    }
+    if (png == null) throw PrinterException(tr('تعذّر رسم الإيصال.'));
+    return strips(png, job.dots);
+  }
+
+  /// صورة الإيصال بعرض [dots]، أبيض وأسود (النص حاد بلا تنقيط)، بلا الفراغ الأبيض في آخرها، مقسّمة شرائح PNG
+  static Future<List<Uint8List>> strips(Uint8List png, int dots) async {
+    final codec = await ui.instantiateImageCodec(png, targetWidth: dots);
+    final image = (await codec.getNextFrame()).image;
+    final w = image.width;
+    final rgba = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!.buffer.asUint8List();
+    final rows = threshold(rgba, w, image.height);
+    final out = <Uint8List>[];
+    for (var y = 0; y < rows; y += _stripRows) {
+      final h = min(_stripRows, rows - y);
+      final part = Uint8List.sublistView(rgba, y * w * 4, (y + h) * w * 4);
+      final c = Completer<ui.Image>();
+      ui.decodeImageFromPixels(Uint8List.fromList(part), w, h, ui.PixelFormat.rgba8888, c.complete);
+      final strip = await c.future;
+      out.add((await strip.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List());
+    }
+    return out;
+  }
+
+  /// يحوّل [rgba] إلى أبيض وأسود في مكانه، ويرجع عدد الأسطر حتى آخر سطر فيه حبر (+ هامش صغير)
+  static int threshold(Uint8List rgba, int w, int h, {int cut = 165}) {
+    var last = -1;
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        final i = (y * w + x) * 4;
+        final a = rgba[i + 3];
+        // الشفاف أبيض، والإضاءة بأوزان العين
+        final lum = a == 0 ? 255 : (rgba[i] * 299 + rgba[i + 1] * 587 + rgba[i + 2] * 114) ~/ 1000;
+        final v = lum < cut ? 0 : 255;
+        rgba[i] = rgba[i + 1] = rgba[i + 2] = v;
+        rgba[i + 3] = 255;
+        if (v == 0) last = y;
+      }
+    }
+    return last < 0 ? min(h, 1) : min(h, last + 1 + 12);
+  }
+}

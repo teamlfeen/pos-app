@@ -296,7 +296,7 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
               unitPrice: byId[i['product_id']]?.price ?? _d(i['price']),
               quantity: q,
               note: '${i['note'] ?? ''}',
-              mods: ((i['modifiers'] ?? []) as List).map((m) => (id: m['id'] as int, name: '${m['name']}', price: _d(m['price']))).toList(),
+              mods: orderMods(i['modifiers']),
               sent: _d(i['sent'] ?? q),
               product: byId[i['product_id']],
             );
@@ -715,7 +715,7 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(l.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
-                if (l.mods.isNotEmpty) Text(l.mods.map((m) => m.name).join('، '), style: TextStyle(color: c.onSurfaceVariant, fontSize: 13)),
+                if (l.mods.isNotEmpty) Text(l.modsLabel, style: TextStyle(color: c.onSurfaceVariant, fontSize: 13)),
                 if (l.note.isNotEmpty) Text(trf('ملاحظة: :v', {'v': l.note}), style: TextStyle(color: c.onSurfaceVariant, fontSize: 13)),
                 if (_order != null && l.sent > 0) Text(l.quantity == l.sent ? tr('في المطبخ') : trf('في المطبخ :q', {'q': qty(l.sent)}), style: TextStyle(color: c.onSurfaceVariant, fontSize: 12)),
                 if (_order != null && l.sent == 0)

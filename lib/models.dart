@@ -489,32 +489,40 @@ class StaffNote {
   final DateTime? createdAt;
 }
 
-/// مجموعة إضافات: [min] الحد الأدنى للاختيار (1 = إجباري)، و[max] الحد الأعلى (null = بلا حد)
+/// مجموعة إضافات: [min] الحد الأدنى للاختيار (1 = إجباري)، و[max] الحد الأعلى (null = بلا حد).
+/// [allowQty]: يتكرر الخيار بعدد، والحدان على مجموع الأعداد (بكج 6 حبات: كلاسيك 2، ماربل 3…)
 class ModifierGroup {
-  ModifierGroup({required this.id, required this.name, required this.min, this.max, required this.options});
+  ModifierGroup({required this.id, required this.name, required this.min, this.max, this.allowQty = false, required this.options});
 
   factory ModifierGroup.fromJson(Map<String, dynamic> j) => ModifierGroup(
         id: j['id'],
         name: '${j['name']}',
         min: (j['min'] as num?)?.toInt() ?? 0,
         max: (j['max'] as num?)?.toInt(),
-        options: ((j['options'] ?? []) as List).map((o) => ModifierOption(id: o['id'], name: '${o['name']}', price: _d(o['price']), isDefault: o['default'] == true)).toList(),
+        allowQty: j['allow_qty'] == true,
+        options: ((j['options'] ?? []) as List)
+            .map((o) => ModifierOption(id: o['id'], name: '${o['name']}', price: _d(o['price']), isDefault: o['default'] == true, maxQty: (o['max_qty'] as num?)?.toInt()))
+            .toList(),
       );
 
   final int id;
   final String name;
   final int min;
   final int? max;
+  final bool allowQty;
   final List<ModifierOption> options;
 
-  bool get single => max == 1;
+  bool get single => max == 1 && !allowQty;
 }
 
 class ModifierOption {
-  ModifierOption({required this.id, required this.name, required this.price, this.isDefault = false});
+  ModifierOption({required this.id, required this.name, required this.price, this.isDefault = false, this.maxQty});
 
   final int id;
   final String name;
   final double price;
   final bool isDefault;
+
+  /// حد هذا الخيار في مجموعة التكرار بعدد (null = بلا حد)
+  final int? maxQty;
 }

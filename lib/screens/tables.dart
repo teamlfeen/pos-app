@@ -340,7 +340,24 @@ class OrderLine {
 
   String get key => '$productId|$note|${(mods.map((m) => m.id).toList()..sort()).join(',')}';
   double get total => quantity * (unitPrice + mods.fold(0.0, (s, m) => s + m.price));
+
+  /// «كلاسيك ×2، ماربل ×3»: الخيار المكرر بعدد يظهر مرة واحدة بعدده
+  String get modsLabel {
+    final n = <int, int>{}, names = <int, String>{};
+    for (final m in mods) {
+      n[m.id] = (n[m.id] ?? 0) + 1;
+      names[m.id] = m.name;
+    }
+    return [for (final id in n.keys) n[id]! > 1 ? '${names[id]} ×${n[id]}' : names[id]!].join('، ');
+  }
 }
+
+/// إضافات سطر محفوظ في الخادم: الخيار المكرر يأتي مرة واحدة بـ qty وسعره للعدد كله، فيُفرد هنا بعدده
+/// (يُرسل رقمه مكررًا عند الحفظ، ومفتاح السطر يطابق ما اختير في الجهاز)
+List<({int id, String name, double price})> orderMods(dynamic list) => [
+      for (final m in (list ?? []) as List)
+        for (var k = 0, q = ((m['qty'] as num?)?.toInt() ?? 1).clamp(1, 1000); k < q; k++) (id: m['id'] as int, name: '${m['name']}', price: _d(m['price']) / q),
+    ];
 
 /// طلب الطاولة (أو السفري): الأصناف بإضافاتها وملاحظة المطبخ، و«إرسال للمطبخ» يرسل ما تغيّر فقط
 class TableOrderScreen extends StatefulWidget {
@@ -393,7 +410,7 @@ class _TableOrderScreenState extends State<TableOrderScreen> {
           unitPrice: _d(i['price']),
           quantity: q,
           note: '${i['note'] ?? ''}',
-          mods: ((i['modifiers'] ?? []) as List).map((m) => (id: m['id'] as int, name: '${m['name']}', price: _d(m['price']))).toList(),
+          mods: orderMods(i['modifiers']),
           sent: _d(i['sent'] ?? q),
         );
       }));
@@ -432,7 +449,7 @@ class _TableOrderScreenState extends State<TableOrderScreen> {
     if (o == null) return _lines.isNotEmpty;
     final sent = <String, double>{};
     for (final i in o['items'] as List) {
-      final mods = ((i['modifiers'] ?? []) as List).map((m) => m['id'] as int).toList()..sort();
+      final mods = orderMods(i['modifiers']).map((m) => m.id).toList()..sort();
       final k = '${i['product_id']}|${i['note'] ?? ''}|${mods.join(',')}';
       sent[k] = (sent[k] ?? 0) + _d(i['sent'] ?? i['quantity']);
     }
@@ -607,7 +624,7 @@ class _TableOrderScreenState extends State<TableOrderScreen> {
                       ],
                     ),
                   ]),
-                  if (l.mods.isNotEmpty) Text(l.mods.map((m) => m.name).join('، '), style: TextStyle(color: c.onSurfaceVariant, fontSize: 13)),
+                  if (l.mods.isNotEmpty) Text(l.modsLabel, style: TextStyle(color: c.onSurfaceVariant, fontSize: 13)),
                   if (l.note.isNotEmpty) Text(trf('ملاحظة: :v', {'v': l.note}), style: TextStyle(color: c.onSurfaceVariant, fontSize: 13)),
                   Row(children: [
                     IconButton(onPressed: l.quantity > 1 ? () => setState(() => l.quantity--) : null, icon: const Icon(Icons.remove_circle_outline_rounded)),
@@ -823,13 +840,14 @@ class ModifiersSheetState extends State<ModifiersSheet> {
   late Product _p = widget.product;
   VariantSet? _set;
   String? _error;
-  late Map<int, Set<int>> _picked = _defaults(_p);
+  /// الخيارات المختارة لكل مجموعة، والخيار المكرر بعدد يتكرر رقمه (allowQty)
+  late Map<int, List<int>> _picked = _defaults(_p);
   double _qty = 1;
   final _note = TextEditingController();
 
-  static Map<int, Set<int>> _defaults(Product p, [Set<int> keep = const {}]) => {
+  static Map<int, List<int>> _defaults(Product p, [Set<int> keep = const {}]) => {
         for (final g in p.modifiers)
-          g.id: (keep.isEmpty ? g.options.where((o) => o.isDefault) : g.options.where((o) => keep.contains(o.id))).take(g.max ?? 1000).map((o) => o.id).toSet(),
+          g.id: (keep.isEmpty ? g.options.where((o) => o.isDefault) : g.options.where((o) => keep.contains(o.id))).take(g.max ?? 1000).map((o) => o.id).toList(),
       };
 
   bool _isOut(Product v) => widget.out.contains(v.id) || (v.stock != null && v.stock! <= 0 && v.type == 'stock');
@@ -880,6 +898,12 @@ class ModifiersSheetState extends State<ModifiersSheet> {
     });
   }
 
+  int _count(ModifierGroup g, ModifierOption o) => _picked[g.id]!.where((id) => id == o.id).length;
+
+  bool _canAdd(ModifierGroup g, ModifierOption o) => (g.max == null || _picked[g.id]!.length < g.max!) && (o.maxQty == null || _count(g, o) < o.maxQty!);
+
+  void _step(ModifierGroup g, ModifierOption o, int d) => setState(() => d > 0 ? _picked[g.id]!.add(o.id) : _picked[g.id]!.remove(o.id));
+
   List<ModifierGroup> get _missing => _p.modifiers.where((g) => _picked[g.id]!.length < g.min).toList();
 
   @override
@@ -892,7 +916,7 @@ class ModifiersSheetState extends State<ModifiersSheet> {
     final chosen = [
       for (final g in p.modifiers)
         for (final o in g.options)
-          if (_picked[g.id]!.contains(o.id)) (id: o.id, name: o.name, price: o.price),
+          for (var k = _count(g, o); k > 0; k--) (id: o.id, name: o.name, price: o.price),
     ];
     final total = _qty * (p.price + chosen.fold(0.0, (s, m) => s + m.price));
     final missing = _missing;
@@ -930,11 +954,38 @@ class ModifiersSheetState extends State<ModifiersSheet> {
                   Padding(
                     padding: const EdgeInsets.only(top: 10, bottom: 6),
                     child: Text(
-                      '${g.name} · ${g.min > 0 ? tr('إجباري') : tr('اختياري')}${g.single ? ' · ${tr('خيار واحد')}' : (g.max != null ? ' · ${trf('حتى :n', {'n': g.max!})}' : '')}',
+                      '${g.name} · ${g.min > 0 ? tr('إجباري') : tr('اختياري')}${g.allowQty ? ' · ${g.min > 0 && g.min == g.max ? trf('اختر :n', {'n': g.max!}) : (g.max != null ? trf('حتى :n', {'n': g.max!}) : tr('بالعدد'))}' : g.single ? ' · ${tr('خيار واحد')}' : (g.max != null ? ' · ${trf('حتى :n', {'n': g.max!})}' : '')}',
                       style: TextStyle(fontWeight: FontWeight.w700, color: missing.contains(g) ? c.error : null),
                     ),
                   ),
-                  Wrap(spacing: 8, runSpacing: 8, children: [
+                  if (g.allowQty) ...[
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Text(
+                        g.max != null ? trf('اخترت :n من :m', {'n': _picked[g.id]!.length, 'm': g.max!}) : trf('اخترت :n', {'n': _picked[g.id]!.length}),
+                        style: TextStyle(color: c.onSurfaceVariant, fontSize: 13),
+                      ),
+                    ),
+                    for (final o in g.options)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Row(children: [
+                          Expanded(child: Text(o.price > 0 ? '${o.name}  +${money(o.price)}' : o.name)),
+                          IconButton.outlined(
+                            visualDensity: VisualDensity.compact,
+                            onPressed: _count(g, o) > 0 ? () => _step(g, o, -1) : null,
+                            icon: const Icon(Icons.remove_rounded, size: 18),
+                          ),
+                          SizedBox(width: 36, child: Text('${_count(g, o)}', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w700))),
+                          IconButton.outlined(
+                            visualDensity: VisualDensity.compact,
+                            onPressed: _canAdd(g, o) ? () => _step(g, o, 1) : null,
+                            icon: const Icon(Icons.add_rounded, size: 18),
+                          ),
+                        ]),
+                      ),
+                  ] else
+                    Wrap(spacing: 8, runSpacing: 8, children: [
                     for (final o in g.options)
                       FilterChip(
                         label: Text(o.price > 0 ? '${o.name}  +${money(o.price)}' : o.name),

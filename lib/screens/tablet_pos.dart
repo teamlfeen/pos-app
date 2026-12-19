@@ -438,7 +438,7 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
         body: EmptyState(icon: Icons.point_of_sale_outlined, title: tr('اختر الصندوق أولًا'), subtitle: tr('من «حسابي» ← الصندوق.')),
       );
     }
-    if (app.tabletLocked) return const _LockView();
+    if (app.tabletLocked) return const TabletLockView();
     final width = MediaQuery.sizeOf(context).width;
     final cartWidth = width >= 1200 ? 400.0 : 340.0;
     return Listener(
@@ -677,32 +677,24 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
                 ],
               ),
               const SizedBox(height: 10),
-              Row(
-                children: [
-                  if (tables && (_table != null || _order != null)) ...[
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(56)),
-                        onPressed: _busy || !unsent ? null : _sendToKitchen,
-                        icon: const Icon(Icons.soup_kitchen_outlined),
-                        label: Text(tr('إرسال للمطبخ')),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                  ],
-                  Expanded(
-                    flex: 2,
-                    child: FilledButton.icon(
-                      style: FilledButton.styleFrom(
-                        minimumSize: const Size.fromHeight(56),
-                        textStyle: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
-                      ),
-                      onPressed: _busy || _lines.isEmpty || !app.canSell ? null : _pay,
-                      icon: const Icon(Icons.payments_outlined),
-                      label: Text(tr('الدفع')),
-                    ),
-                  ),
-                ],
+              // الطاولات: الإرسال للمطبخ قبل الدفع في سطر مستقل فوق «الدفع»
+              if (tables && (_table != null || _order != null)) ...[
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                  onPressed: _busy || !unsent ? null : _sendToKitchen,
+                  icon: const Icon(Icons.soup_kitchen_outlined),
+                  label: Text(tr('إرسال للمطبخ')),
+                ),
+                const SizedBox(height: 8),
+              ],
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(56),
+                  textStyle: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                ),
+                onPressed: _busy || _lines.isEmpty || !app.canSell ? null : _pay,
+                icon: const Icon(Icons.payments_outlined),
+                label: Text(tr('الدفع')),
               ),
             ],
           ),
@@ -726,6 +718,11 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
                 if (l.mods.isNotEmpty) Text(l.mods.map((m) => m.name).join('، '), style: TextStyle(color: c.onSurfaceVariant, fontSize: 13)),
                 if (l.note.isNotEmpty) Text(trf('ملاحظة: :v', {'v': l.note}), style: TextStyle(color: c.onSurfaceVariant, fontSize: 13)),
                 if (_order != null && l.sent > 0) Text(l.quantity == l.sent ? tr('في المطبخ') : trf('في المطبخ :q', {'q': qty(l.sent)}), style: TextStyle(color: c.onSurfaceVariant, fontSize: 12)),
+                if (_order != null && l.sent == 0)
+                  Text(
+                    tr('جديد'),
+                    style: TextStyle(color: c.primary, fontSize: 12, fontWeight: FontWeight.w700),
+                  ),
                 Text(money(l.total), style: const TextStyle(fontWeight: FontWeight.w600)),
               ],
             ),
@@ -1432,7 +1429,14 @@ class _DoneDialogState extends State<_DoneDialog> {
               Text(tr('رقم الطلب'), style: TextStyle(color: c.onSurfaceVariant)),
               Text('${r!['number']}', style: const TextStyle(fontSize: 64, fontWeight: FontWeight.w900, height: 1.1)),
             ],
-            if (!offline) Text(trf('فاتورة :n · :t', {'n': '${s['number']}', 't': money(_d(s['total']))}), style: TextStyle(color: c.onSurfaceVariant)),
+            if (!offline) ...[
+              Text(money(_d(s['total'])), style: const TextStyle(fontWeight: FontWeight.w700)),
+              Text(
+                '${s['number']}',
+                textDirection: TextDirection.ltr,
+                style: TextStyle(color: c.onSurfaceVariant),
+              ),
+            ],
             if (change > 0) ...[
               const SizedBox(height: 14),
               Text(tr('الباقي للعميل'), style: TextStyle(color: c.onSurfaceVariant)),
@@ -1450,14 +1454,14 @@ class _DoneDialogState extends State<_DoneDialog> {
 }
 
 /// قفل الكاشير اللوحي: يدخل الموظف رمزه السريع (رمز الموافقة) فيصير هو المستخدم على الجهاز بالصندوق نفسه
-class _LockView extends StatefulWidget {
-  const _LockView();
+class TabletLockView extends StatefulWidget {
+  const TabletLockView({super.key});
 
   @override
-  State<_LockView> createState() => _LockViewState();
+  State<TabletLockView> createState() => _TabletLockViewState();
 }
 
-class _LockViewState extends State<_LockView> {
+class _TabletLockViewState extends State<TabletLockView> {
   String _pin = '';
   String? _error;
   bool _busy = false;

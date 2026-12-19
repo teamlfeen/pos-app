@@ -81,12 +81,15 @@ class _HomeShellState extends State<HomeShell> {
     final intakeOnly = context.select<AppState, bool>((a) => a.user?.intakeOnly ?? false);
     final wide = isWide(context);
     // الكاشير اللوحي للمطاعم والمقاهي (TAS-3624): على الشاشة العريضة مع صندوق مطعم وصلاحية البيع، وتبويب الطاولات فقط لمحل بطاولات
-    final tablet = wide && restaurant && context.select<AppState, bool>((a) => a.canSell);
+    // الجهاز اللوحي بالوضعين: أقصر ضلع ≥ 600 (الآيباد رأسيًا أضيق من حد الشاشة العريضة)
+    final tablet = MediaQuery.sizeOf(context).shortestSide >= 600 && restaurant && context.select<AppState, bool>((a) => a.canSell);
     final noTables = tablet && context.select<AppState, bool?>((a) => a.tabletTables) == false;
+    // الجهاز المقفل لا يظهر منه شيء غير القفل (لا تنقّل إلى «حسابي» أو الطاولات بلا رمز)
+    if (tablet && context.select<AppState, bool>((a) => a.tabletLocked)) return const TabletLockView();
     final c = Theme.of(context).colorScheme;
     // ترتيب العرض ← رقم التبويب (الأرقام ثابتة لـ goTo). على الشاشة العريضة السلة بجانب البيع، و«الاستلام» في الشريط.
     // موظف الاستقبال وحده (TAS-3286): الاستلام وحسابي فقط، ويبدأ بالاستلام
-    final order = intakeOnly ? [5, 3] : [if (restaurant && !noTables) 4, 0, if (!wide) 1, 2, if (wide && workshop) 5, 3];
+    final order = intakeOnly ? [5, 3] : [if (restaurant && !noTables) 4, 0, if (!wide && !tablet) 1, 2, if (wide && workshop) 5, 3];
     final shown = _tab == 1 && wide ? 0 : _tab;
     if (!order.contains(shown)) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? setState(() => _tab = order.first) : null);
     Widget badge(int n, IconData icon, {bool selected = false}) => Badge(
@@ -136,7 +139,8 @@ class _HomeShellState extends State<HomeShell> {
       );
     }
     // الجهاز اللوحي والشاشات العريضة: شريط تنقل جانبي (بأسماء كاملة على الشاشات الكبيرة جدًا)
-    final extended = MediaQuery.sizeOf(context).width >= 1280;
+    // الكاشير اللوحي يحتاج العرض كله للقائمة والسلة: الشريط مختصر دائمًا
+    final extended = MediaQuery.sizeOf(context).width >= 1280 && !tablet;
     return Scaffold(
       body: Row(children: [
         SafeArea(

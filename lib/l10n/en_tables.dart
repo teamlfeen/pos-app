@@ -183,7 +183,6 @@ const kEnTables = <String, String>{
   'اضغط على الأصناف لإضافتها.': 'Tap items to add them.',
   'الدفع · :p': 'Payment · :p',
   'حُفظ الطلب #:n. يصل المطبخ بعد الدفع.': 'Order #:n saved. It reaches the kitchen after payment.',
-  'فاتورة :n · :t': 'Invoice :n · :t',
   'الخروج من الحساب': 'Sign out',
   'قفل الجهاز وتبديل الموظف': 'Lock the device and switch staff',
   'يحتاج الدخول بعدها إلى البريد أو الجوال وكلمة المرور.': 'Signing in again needs the email or mobile number and the password.',

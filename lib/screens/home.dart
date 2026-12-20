@@ -84,13 +84,15 @@ class _HomeShellState extends State<HomeShell> {
     // الجهاز اللوحي بالوضعين: أقصر ضلع ≥ 600 (الآيباد رأسيًا أضيق من حد الشاشة العريضة)
     final tablet = MediaQuery.sizeOf(context).shortestSide >= 600 && restaurant && context.select<AppState, bool>((a) => a.canSell);
     final noTables = tablet && context.select<AppState, bool?>((a) => a.tabletTables) == false;
+    // السلة بجانب الأصناف كما في الويب: على الشاشة العريضة، وعلى أي جهاز لوحي بالوضعين (الآيباد رأسيًا أضيق من 840)
+    final side = sideCart(context);
     // الجهاز المقفل لا يظهر منه شيء غير القفل (لا تنقّل إلى «حسابي» أو الطاولات بلا رمز)
     if (tablet && context.select<AppState, bool>((a) => a.tabletLocked)) return const TabletLockView();
     final c = Theme.of(context).colorScheme;
     // ترتيب العرض ← رقم التبويب (الأرقام ثابتة لـ goTo). على الشاشة العريضة السلة بجانب البيع، و«الاستلام» في الشريط.
     // موظف الاستقبال وحده (TAS-3286): الاستلام وحسابي فقط، ويبدأ بالاستلام
-    final order = intakeOnly ? [5, 3] : [if (restaurant && !noTables) 4, 0, if (!wide && !tablet) 1, 2, if (wide && workshop) 5, 3];
-    final shown = _tab == 1 && wide ? 0 : _tab;
+    final order = intakeOnly ? [5, 3] : [if (restaurant && !noTables) 4, 0, if (!side && !tablet) 1, 2, if (wide && workshop) 5, 3];
+    final shown = _tab == 1 && side ? 0 : _tab;
     if (!order.contains(shown)) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? setState(() => _tab = order.first) : null);
     Widget badge(int n, IconData icon, {bool selected = false}) => Badge(
           isLabelVisible: n > 0,
@@ -114,10 +116,10 @@ class _HomeShellState extends State<HomeShell> {
           ? const SizedBox()
           : tablet
               ? const TabletPosScreen()
-              : wide
-                  ? const Row(children: [Expanded(child: CatalogScreen()), VerticalDivider(width: 1), SizedBox(width: 400, child: ScaffoldMessenger(child: CartScreen()))])
+              : side
+                  ? Row(children: [const Expanded(child: CatalogScreen()), const VerticalDivider(width: 1), SizedBox(width: wide ? 400 : 340, child: const ScaffoldMessenger(child: CartScreen()))])
               : const CatalogScreen(),
-      wide || intakeOnly ? const SizedBox() : const CartScreen(),
+      side || intakeOnly ? const SizedBox() : const CartScreen(),
       intakeOnly ? const SizedBox() : MasterDetail(master: RequestsScreen(key: _requestsKey), icon: Icons.receipt_long_outlined, hint: 'اختر طلبًا لعرض أصنافه وحالته.'),
       const AccountScreen(),
       restaurant ? const TablesScreen() : const SizedBox(),

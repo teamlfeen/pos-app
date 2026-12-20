@@ -47,6 +47,27 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
   Map<String, dynamic>? _table, _order;
   int? _guests;
 
+  /// بيانات الزبون للاستلام والتوصيل (الجوال مطلوب للاستلام، والعنوان للتوصيل)
+  final _cName = TextEditingController(), _cPhone = TextEditingController(), _cAddress = TextEditingController();
+
+  /// أنواع الطلب المتاحة في فرع الصندوق كما في الويب، وسفري أولًا إن وُجد
+  List<String> get _allowed => context.read<AppState>().register?.services ?? const ['takeaway', 'dine_in'];
+  String get _firstService => _allowed.contains('takeaway') ? 'takeaway' : _allowed.first;
+  bool get _contact => _service == 'pickup' || _service == 'delivery';
+  Map<String, dynamic>? get _delivery {
+    if (!_contact) return null;
+    final d = {'name': _cName.text.trim(), 'phone': _cPhone.text.trim(), if (_service == 'delivery') 'address': _cAddress.text.trim()}..removeWhere((_, v) => v.isEmpty);
+    return d.isEmpty ? null : d;
+  }
+
+  /// رسالة إن نقصت بيانات النوع المختار (يرفضها الخادم أيضًا)
+  String? get _missing {
+    if (_order != null || !_contact) return null;
+    if (_service == 'pickup' && _cPhone.text.trim().isEmpty) return tr('اكتب جوال الزبون لطلب الاستلام.');
+    if (_service == 'delivery' && _cAddress.text.trim().isEmpty && _cPhone.text.trim().isEmpty) return tr('اكتب جوال الزبون أو عنوان التوصيل.');
+    return null;
+  }
+
   final _search = TextEditingController();
   final _scroll = ScrollController();
 
@@ -77,6 +98,7 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
     if (id != _registerId) {
       _registerId = id;
       if (id != null) _start(id);
+      if (_order == null && !_allowed.contains(_service)) _service = _firstService;
     }
   }
 
@@ -86,6 +108,9 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
     _debounce?.cancel();
     _search.dispose();
     _scroll.dispose();
+    _cName.dispose();
+    _cPhone.dispose();
+    _cAddress.dispose();
     super.dispose();
   }
 
@@ -229,7 +254,10 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
     _table = null;
     _order = null;
     _guests = null;
-    _service = 'takeaway';
+    _service = _firstService;
+    _cName.clear();
+    _cPhone.clear();
+    _cAddress.clear();
   });
 
   Future<bool> _confirmDiscard() async {
@@ -284,6 +312,10 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
       _order = o;
       _service = '${o['service']}';
       _guests = (o['guests'] as num?)?.toInt();
+      final d = (o['delivery'] as Map?) ?? const {};
+      _cName.text = '${d['name'] ?? ''}';
+      _cPhone.text = '${d['phone'] ?? ''}';
+      _cAddress.text = '${d['address'] ?? ''}';
       _table = o['table_id'] == null ? null : {'id': o['table_id'], 'name': o['place']};
       _lines
         ..clear()
@@ -310,11 +342,12 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
   ];
 
   /// الطلب كما يُغلق بالفاتورة (الخادم يرسل للمطبخ ما لم يصله في المعاملة نفسها)
-  Map<String, dynamic> get _restaurant => {'service': _service, 'order_id': ?_order?['id'], 'revision': ?_order?['revision'], 'table_id': ?_table?['id'], 'guests': ?_guests, 'items': _orderItems};
+  Map<String, dynamic> get _restaurant => {'service': _service, 'order_id': ?_order?['id'], 'revision': ?_order?['revision'], 'table_id': ?_table?['id'], 'guests': ?_guests, 'delivery': ?_delivery, 'items': _orderItems};
 
   /// إرسال للمطبخ قبل الدفع (الطاولات): يحفظ الطلب ويطبع تذاكره على الجهاز إن كانت الطباعة من الجهاز
   Future<void> _sendToKitchen() async {
     if (_lines.isEmpty) return;
+    if (_missing case final m?) return toast(context, m);
     setState(() => _busy = true);
     final app = context.read<AppState>();
     try {
@@ -324,6 +357,7 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
         'service': _service,
         'table_id': _table?['id'],
         'guests': _guests,
+        'delivery': ?_delivery,
         'revision': o?['revision'],
         'items': _orderItems,
       }, key: o?['key'] as String?);
@@ -350,6 +384,7 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
 
   Future<void> _pay() async {
     if (_lines.isEmpty) return;
+    if (_missing case final m?) return toast(context, m);
     final sale = await showDialog<Map<String, dynamic>>(
       context: context,
       barrierDismissible: false,
@@ -421,7 +456,13 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
     return t == null ? '' : '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
   }
 
-  static Map<String, String> get _services => {'takeaway': tr('سفري'), 'dine_in': tr('محلي')};
+  static Map<String, String> get _services => {'dine_in': tr('محلي'), 'takeaway': tr('سفري'), 'pickup': tr('استلام'), 'delivery': tr('توصيل')};
+  static const _serviceIcons = {
+    'dine_in': Icons.local_cafe_outlined,
+    'takeaway': Icons.takeout_dining_outlined,
+    'pickup': Icons.storefront_outlined,
+    'delivery': Icons.delivery_dining_outlined,
+  };
 
   String get _place {
     if (_order != null) return '#${_order!['number']} · ${_order!['place'] ?? _services[_service] ?? ''}';
@@ -629,13 +670,31 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
             child: SizedBox(
               width: double.infinity,
               child: SegmentedButton<String>(
+                showSelectedIcon: false,
                 segments: [
-                  ButtonSegment(value: 'takeaway', icon: const Icon(Icons.takeout_dining_outlined), label: Text(tr('سفري'))),
-                  ButtonSegment(value: 'dine_in', icon: const Icon(Icons.local_cafe_outlined), label: Text(tr('محلي'))),
+                  // بترتيب الويب، وما يتيحه الفرع فقط
+                  for (final s in _services.keys.where(_allowed.contains))
+                    ButtonSegment(value: s, icon: Icon(_serviceIcons[s]), label: Text(_services[s]!, maxLines: 1, overflow: TextOverflow.ellipsis)),
                 ],
-                selected: {_service},
+                selected: {_allowed.contains(_service) ? _service : _firstService},
                 onSelectionChanged: (s) => setState(() => _service = s.first),
               ),
+            ),
+          ),
+        if (_order == null && _contact)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 6, 14, 0),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    Expanded(child: _field(_cName, tr('اسم الزبون'), Icons.person_outline_rounded)),
+                    const SizedBox(width: 8),
+                    Expanded(child: _field(_cPhone, tr('الجوال'), Icons.phone_outlined, phone: true)),
+                  ],
+                ),
+                if (_service == 'delivery') ...[const SizedBox(height: 8), _field(_cAddress, tr('عنوان التوصيل'), Icons.location_on_outlined)],
+              ],
             ),
           ),
         if (_table != null && _order == null)
@@ -702,6 +761,13 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
       ],
     );
   }
+
+  Widget _field(TextEditingController ctl, String label, IconData icon, {bool phone = false}) => TextField(
+        controller: ctl,
+        keyboardType: phone ? TextInputType.phone : TextInputType.text,
+        textInputAction: TextInputAction.next,
+        decoration: InputDecoration(isDense: true, labelText: label, prefixIcon: Icon(icon, size: 20), border: const OutlineInputBorder()),
+      );
 
   Widget _cartLine(OrderLine l, int i, ColorScheme c) {
     final locked = l.sent > 0 && l.quantity <= l.sent && _order != null;

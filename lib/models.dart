@@ -79,7 +79,7 @@ class User {
 }
 
 class Register {
-  Register({required this.id, this.key = '', required this.code, required this.name, required this.branch, required this.location, required this.isOpen, this.restaurant = false});
+  Register({required this.id, this.key = '', required this.code, required this.name, required this.branch, required this.location, required this.isOpen, this.restaurant = false, this.services = const ['takeaway', 'dine_in']});
 
   factory Register.fromJson(Map<String, dynamic> j) => Register(
         id: j['id'],
@@ -90,6 +90,8 @@ class Register {
         location: j['location']?['name']?.toString(),
         isOpen: j['is_open'] == true,
         restaurant: j['restaurant'] == true,
+        // خادم قديم بلا services: سفري ومحلي كما كان
+        services: j['services'] is List && (j['services'] as List).isNotEmpty ? [for (final s in j['services'] as List) '$s'] : const ['takeaway', 'dine_in'],
       );
 
   final int id;
@@ -103,6 +105,9 @@ class Register {
   final bool isOpen;
   /// وضع المطعم في فرع الصندوق: تبويب «الطاولات» (وضع النادل)
   final bool restaurant;
+
+  /// أنواع الطلب المتاحة في الفرع كما في الويب (dine_in، takeaway، pickup، delivery)
+  final List<String> services;
 }
 
 class Category {

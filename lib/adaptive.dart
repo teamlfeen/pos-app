@@ -8,6 +8,9 @@ import 'l10n.dart';
 /// شاشة عريضة (جهاز لوحي أو شاشة كاشير كبيرة أو الويب): تنقل جانبي، والقائمة بجانب التفاصيل (TAS-3286)
 bool isWide(BuildContext context) => MediaQuery.sizeOf(context).width >= 840;
 
+/// السلة بجانب الأصناف (كالويب): الشاشة العريضة، أو جهاز لوحي بأي وضع (الآيباد رأسيًا أضيق من 840)
+bool sideCart(BuildContext context) => isWide(context) || MediaQuery.sizeOf(context).shortestSide >= 600;
+
 /// قائمة وتفاصيل: على الجوال تُفتح التفاصيل صفحةً جديدة كما كانت، وعلى الشاشة العريضة تظهر بجانب القائمة
 /// ولها تنقّلها الخاص (الصفحات التي تفتحها التفاصيل تبقى داخل جهتها).
 class MasterDetail extends StatefulWidget {

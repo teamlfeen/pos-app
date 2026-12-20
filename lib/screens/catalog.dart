@@ -214,7 +214,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
         Expanded(child: _body(c)),
       ]),
       // على الشاشة العريضة السلة ظاهرة بجانب الأصناف
-      floatingActionButton: app.cartCount == 0 || isWide(context)
+      floatingActionButton: app.cartCount == 0 || sideCart(context)
           ? null
           : FloatingActionButton.extended(
               onPressed: () => HomeShell.goTo(context, 1),
@@ -248,7 +248,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
         onRefresh: _load,
         child: ListView.separated(
           controller: _scroll,
-          padding: EdgeInsets.fromLTRB(16, 4, 16, isWide(context) ? 24 : 96),
+          padding: EdgeInsets.fromLTRB(16, 4, 16, sideCart(context) ? 24 : 96),
           itemCount: rows + (_hasMore ? 1 : 0),
           separatorBuilder: (_, _) => const SizedBox(height: 10),
           itemBuilder: (context, r) {
@@ -360,7 +360,7 @@ class ProductTile extends StatelessWidget {
   void _add(BuildContext context) {
     if (p.units.isNotEmpty) return _chooseUnit(context);
     context.read<AppState>().add(p);
-    toast(context, trf('أُضيف :name', {'name': p.name}));
+    added(context);
   }
 
   void _chooseUnit(BuildContext context) {
@@ -382,7 +382,7 @@ class ProductTile extends StatelessWidget {
                   onPressed: () {
                     app.add(p, unitId: u.id);
                     Navigator.pop(ctx);
-                    toast(context, trf('أُضيف :name (:unit)', {'name': p.name, 'unit': u.name}));
+                    added(context);
                   },
                   child: Row(children: [
                     Text(u.name, style: const TextStyle(fontWeight: FontWeight.w700)),
@@ -557,7 +557,7 @@ class _VariantSheetState extends State<_VariantSheet> {
                           : () {
                               context.read<AppState>().add(v, qty: _qty.toDouble());
                               Navigator.pop(context);
-                              toast(context, trf('أُضيف :name', {'name': v.name}) + (out ? tr(' — الرصيد أقل من الكمية') : ''));
+                              out ? toast(context, trf('أُضيف :name', {'name': v.name}) + tr(' — الرصيد أقل من الكمية')) : added(context);
                             },
                       icon: const Icon(Icons.add_shopping_cart_rounded),
                       label: Text(v == null ? tr('أضف للسلة') : trf('أضف · :v', {'v': money(v.price * _qty)})),
@@ -607,7 +607,7 @@ Future<bool> addByBarcode(BuildContext context, String code, {bool quietMiss = f
   try {
     final (p, unitId) = await app.api.barcode(code, app.register!.id, partyId: app.customer?.id);
     app.add(p, unitId: unitId);
-    if (context.mounted) toast(context, unitId != null ? trf('أُضيف :name (:unit)', {'name': p.name, 'unit': p.unitById(unitId).name}) : trf('أُضيف :name', {'name': p.name}));
+    if (context.mounted) added(context);
     return true;
   } on ApiException catch (e) {
     if (context.mounted && !(quietMiss && e.status == 404)) toast(context, e.status == 404 ? trf('الباركود :code غير معروف', {'code': code}) : e.message);

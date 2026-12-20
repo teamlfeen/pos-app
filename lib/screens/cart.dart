@@ -62,7 +62,7 @@ class _CartScreenState extends State<CartScreen> {
           icon: Icons.shopping_bag_outlined,
           title: tr('السلة فارغة'),
           subtitle: tr('أضف أصنافًا من شاشة البيع أو امسح الباركود.'),
-          action: isWide(context) ? null : FilledButton.icon(onPressed: () => HomeShell.goTo(context, 0), icon: const Icon(Icons.storefront_rounded), label: Text(tr('ابدأ البيع'))),
+          action: sideCart(context) ? null : FilledButton.icon(onPressed: () => HomeShell.goTo(context, 0), icon: const Icon(Icons.storefront_rounded), label: Text(tr('ابدأ البيع'))),
         ),
       );
     }

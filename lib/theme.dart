@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import 'l10n.dart';
@@ -158,6 +159,9 @@ class StatusChip extends StatelessWidget {
     );
   }
 }
+
+/// إضافة صنف للسلة (طلب حسن 20/12): لا تنبيه يغطي الشاشة. السلة الجانبية أو عدّاد زر السلة يظهر الإضافة، ومعها نقرة خفيفة
+void added(BuildContext context) => HapticFeedback.selectionClick();
 
 void toast(BuildContext context, String msg) {
   ScaffoldMessenger.of(context)

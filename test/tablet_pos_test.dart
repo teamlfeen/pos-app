@@ -18,7 +18,7 @@ http.Response _json(Object body, [int status = 200]) =>
 /// [online] false = الشبكة مقطوعة (الطلب لا يصل الخادم)
 bool online = true;
 
-Future<(AppState, List<Map<String, dynamic>>)> _pump(WidgetTester t, {bool? tables = false}) async {
+Future<(AppState, List<Map<String, dynamic>>)> _pump(WidgetTester t, {bool? tables = false, List<String>? services}) async {
   online = true;
   t.view.physicalSize = const Size(1280, 800);
   t.view.devicePixelRatio = 1;
@@ -85,13 +85,47 @@ Future<(AppState, List<Map<String, dynamic>>)> _pump(WidgetTester t, {bool? tabl
     'establishment': {'name': 'مقهى'},
     'branches': [],
   });
-  app.register = Register(id: 5, code: 'R1', name: 'صندوق 1', branch: Branch(1, 'B1', 'الفرع'), location: null, isOpen: true, restaurant: true);
+  app.register = Register(id: 5, code: 'R1', name: 'صندوق 1', branch: Branch(1, 'B1', 'الفرع'), location: null, isOpen: true, restaurant: true, services: services ?? const ['takeaway', 'dine_in']);
   await t.pumpWidget(ChangeNotifierProvider.value(value: app, child: const MaterialApp(home: TabletPosScreen())));
   await t.pumpAndSettle();
   return (app, sent);
 }
 
 void main() {
+  test('أنواع الطلب من الخادم، وخادم قديم بلا services يبقى سفري ومحلي', () {
+    final base = {'id': 5, 'code': 'R1', 'name': 'صندوق 1', 'branch': {'id': 1, 'name': 'الفرع'}, 'is_open': true, 'restaurant': true};
+    expect(Register.fromJson({...base, 'services': ['delivery', 'pickup']}).services, ['delivery', 'pickup']);
+    expect(Register.fromJson(base).services, ['takeaway', 'dine_in']);
+  });
+
+  testWidgets('فرع سحابي (طلب حسن 20/12): أنواع الطلب كما في الويب، والتوصيل يطلب جوال الزبون أو عنوانه ويرسلهما مع الطلب', (t) async {
+    final (_, sent) = await _pump(t, services: ['delivery', 'pickup']);
+    expect(find.text('توصيل'), findsWidgets);
+    expect(find.text('استلام'), findsWidgets);
+    expect(find.text('سفري'), findsNothing);
+    expect(find.text('محلي'), findsNothing);
+
+    await t.tap(find.text('لاتيه'));
+    await t.pump();
+    await t.tap(find.text('الدفع'));
+    await t.pumpAndSettle();
+    expect(find.text('اكتب جوال الزبون أو عنوان التوصيل.'), findsOneWidget);
+    expect(find.text('تأكيد الدفع'), findsNothing);
+
+    await t.enterText(find.widgetWithText(TextField, 'الجوال'), '0500000001');
+    await t.enterText(find.widgetWithText(TextField, 'عنوان التوصيل'), 'حي النرجس');
+    await t.pump(const Duration(seconds: 3)); // يختفي التنبيه السابق
+    await t.pumpAndSettle();
+    await t.tap(find.text('الدفع'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField).last, '50');
+    await t.tap(find.text('تأكيد الدفع'));
+    await t.pumpAndSettle();
+    final sale = sent.firstWhere((s) => s['path'] == '/api/v1/pos/sales');
+    expect(sale['restaurant']['service'], 'delivery');
+    expect(sale['restaurant']['delivery'], {'phone': '0500000001', 'address': 'حي النرجس'});
+  });
+
   testWidgets('المقهى: الأصناف بصورها، والنافد معطّل، والدفع نقدًا يغلق طلب السفري ويعرض رقمه للنداء والباقي', (t) async {
     final (_, sent) = await _pump(t);
     expect(find.text('لاتيه'), findsOneWidget);

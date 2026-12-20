@@ -201,4 +201,8 @@ const kEnTables = <String, String>{
   'لا يوجد اتصال: الإجمالي بأسعار القائمة، ويُحفظ البيع على الجهاز ويُرسل عند عودة الاتصال.': 'No connection: the total uses menu prices, and the sale is saved on this device and sent when the connection is back.',
   'زُومن :n.': ':n synced.',
   ':n بانتظار المزامنة': ':n waiting to sync',
+  'اسم الزبون': 'Customer name',
+  'عنوان التوصيل': 'Delivery address',
+  'اكتب جوال الزبون لطلب الاستلام.': "Enter the customer's mobile for a pickup order.",
+  'اكتب جوال الزبون أو عنوان التوصيل.': "Enter the customer's mobile or the delivery address.",
 };

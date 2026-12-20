@@ -9,7 +9,8 @@ import '../widgets.dart';
 import 'checkout.dart';
 import '../l10n.dart';
 
-/// إعداد الطابعة (TAS-3284، TAS-3385): اختيار الطابعة لهذا الجهاز (المدمجة، أو طابعة شبكة من الموقع، أو AirPrint/طباعة النظام)،
+/// إعداد الطابعة (TAS-3284، TAS-3385، BUG-4551): اختيار الطابعة لهذا الجهاز (المدمجة، أو طابعة شبكة من الموقع، أو طابعة بلوتوث،
+/// أو AirPrint/طباعة النظام)،
 /// والحالة (جاهزة، نفد الورق…)، والتفعيل، والطباعة التلقائية بعد البيع، وطباعة تجريبية
 class PrinterSettingsScreen extends StatefulWidget {
   const PrinterSettingsScreen({super.key});
@@ -56,6 +57,12 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
       selected: selected,
       onTap: selected ? null : () => _choose(t),
     );
+  }
+
+  /// يختار طابعة بلوتوث (مقترنة أو قريبة) ثم مقاس ورقها
+  Future<void> _pickBluetooth() async {
+    final t = await showModalBottomSheet<PrinterTarget>(context: context, isScrollControlled: true, showDragHandle: true, builder: (_) => const BluetoothPickerSheet());
+    if (t != null && mounted) await _choose(t);
   }
 
   static String _paper(String paper) => switch (paper) { 'a4' => 'A4', 'thermal58' => tr('58 ملم'), _ => tr('80 ملم') };
@@ -106,6 +113,16 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
                   }, icon: const Icon(Icons.refresh_rounded))),
             if (_network != null && _network!.isEmpty)
               ListTile(leading: const Icon(Icons.lan_outlined), enabled: false, title: Text(tr('لا توجد طابعة شبكة')), subtitle: Text(tr('أضفها من الإعدادات ← الطابعات في لوحة التحكم بنوع «طابعة شبكة (IP)».'))),
+            if (BluetoothPrinter.supported) ...[
+              if (target.kind == 'bluetooth') _option(target, Icons.bluetooth_rounded, target.name.isEmpty ? '${target.address}' : target.name, '${tr('بلوتوث')} · ${_paper(target.paper)}'),
+              ListTile(
+                leading: const Icon(Icons.bluetooth_searching_rounded),
+                title: Text(target.kind == 'bluetooth' ? tr('تغيير طابعة البلوتوث') : tr('طابعة بلوتوث')),
+                subtitle: Text(tr('اختر طابعة إيصالات مقترنة بالجهاز أو ابحث عن طابعة قريبة.')),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: _pickBluetooth,
+              ),
+            ],
             if (DevicePrinter.osPrint)
               _option(const PrinterTarget('os'), Icons.print_outlined, android ? tr('طباعة النظام') : 'AirPrint',
                   tr('نافذة الطباعة في الجهاز: ورق A4 وأي طابعة يعرفها الجهاز.')),
@@ -123,14 +140,18 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
                         ? tr('الطابعة تحتاج انتباهك')
                         : switch (target.kind) {
                             'network' => trf('طابعة الشبكة «:name» مختارة', {'name': target.name}),
+                            'bluetooth' => trf('طابعة البلوتوث «:name» مختارة', {'name': target.name}),
                             'os' => tr('الطباعة عبر نافذة الطباعة في الجهاز'),
                             _ => sunmi ? tr('الطابعة المدمجة جاهزة') : tr('الطباعة عبر خدمة الطباعة في الجهاز'),
                           }),
             subtitle: Text(!avail
-                ? trf('لم يُعثر في :device على خدمة طابعة Sunmi ولا على خدمة طباعة في أندرويد. أرسل بيانات الجهاز أدناه للدعم.', {'device': printer.model.isEmpty ? tr('الجهاز') : printer.model})
+                ? (BluetoothPrinter.supported
+                    ? trf('لا توجد طابعة مدمجة في :device. اختر طابعة بلوتوث أو طابعة شبكة من القائمة أعلاه.', {'device': printer.model.isEmpty ? tr('الجهاز') : printer.model})
+                    : trf('لم يُعثر في :device على خدمة طابعة Sunmi ولا على خدمة طباعة في أندرويد. أرسل بيانات الجهاز أدناه للدعم.', {'device': printer.model.isEmpty ? tr('الجهاز') : printer.model}))
                 : _problem ??
                     switch (target.kind) {
                       'network' => tr('يجب أن يكون الجهاز على شبكة الطابعة نفسها. جرّب الطباعة التجريبية.'),
+                      'bluetooth' => tr('شغّل الطابعة وأبقها قريبة من الجهاز. جرّب الطباعة التجريبية.'),
                       'os' => tr('تظهر نافذة الطباعة في كل مرة، فاختر الطابعة وحجم الورق منها.'),
                       _ => sunmi ? '${printer.model} · ${tr('ورق 58 ملم')}' : '${printer.model} · ${tr('تظهر نافذة الطباعة، فاختر الطابعة المدمجة مرة واحدة')}',
                     }),
@@ -207,4 +228,116 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
 
 extension on String {
   String get orDash => isEmpty ? '—' : this;
+}
+
+/// نافذة اختيار طابعة البلوتوث (BUG-4551): المقترنة بالجهاز أولًا، والبحث عن القريبة (الكلاسيكي وBLE)، ثم مقاس الورق
+class BluetoothPickerSheet extends StatefulWidget {
+  const BluetoothPickerSheet({super.key});
+
+  @override
+  State<BluetoothPickerSheet> createState() => _BluetoothPickerSheetState();
+}
+
+class _BluetoothPickerSheetState extends State<BluetoothPickerSheet> {
+  List<Map<String, dynamic>> _devices = [];
+  String? _problem;
+  bool _loading = true;
+  bool _scanning = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final p = await BluetoothPrinter.ensure();
+    final list = p == null ? await BluetoothPrinter.paired() : <Map<String, dynamic>>[];
+    if (!mounted) return;
+    setState(() {
+      _problem = p;
+      _devices = list;
+      _loading = false;
+    });
+  }
+
+  Future<void> _scan() async {
+    setState(() => _scanning = true);
+    final p = await BluetoothPrinter.ensure(scan: true);
+    final list = p == null ? await BluetoothPrinter.scan() : _devices;
+    if (!mounted) return;
+    setState(() {
+      _problem = p;
+      _devices = list;
+      _scanning = false;
+    });
+  }
+
+  Future<void> _pick(Map<String, dynamic> d) async {
+    final paper = await showDialog<String>(
+      context: context,
+      builder: (ctx) => SimpleDialog(title: Text(tr('عرض ورق الطابعة')), children: [
+        SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'thermal80'), child: Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text(tr('80 ملم')))),
+        SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'thermal58'), child: Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text(tr('58 ملم')))),
+      ]),
+    );
+    if (paper == null || !mounted) return;
+    final mode = switch ('${d['type']}') { 'ble' => 'ble', 'classic' => 'spp', _ => 'auto' };
+    Navigator.pop(context, PrinterTarget('bluetooth', name: '${d['name']}', address: '${d['address']}', paper: paper, mode: mode));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .8),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: Text(tr('طابعة بلوتوث'), style: Theme.of(context).textTheme.titleLarge),
+          ),
+          if (_loading)
+            const Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator()))
+          else if (_problem != null)
+            ListTile(leading: const Icon(Icons.bluetooth_disabled_rounded), title: Text(_problem!),
+                trailing: IconButton(tooltip: tr('إعادة المحاولة'), onPressed: () {
+                  setState(() => _loading = true);
+                  _load();
+                }, icon: const Icon(Icons.refresh_rounded)))
+          else ...[
+            if (_devices.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                child: Text(tr('لا توجد أجهزة مقترنة. شغّل الطابعة ثم ابحث عنها، أو اقرنها من إعدادات البلوتوث في الجهاز.'), style: TextStyle(color: c.onSurfaceVariant, height: 1.6)),
+              ),
+            Flexible(
+              child: ListView(shrinkWrap: true, children: [
+                for (final d in _devices)
+                  ListTile(
+                    leading: Icon(d['printer'] == true ? Icons.print_rounded : Icons.bluetooth_rounded),
+                    title: Text('${d['name']}'.isEmpty ? tr('جهاز بلا اسم') : '${d['name']}'),
+                    subtitle: Text([
+                      '${d['address']}',
+                      if (d['bonded'] == true) tr('مقترن') else tr('قريب'),
+                      if (d['type'] == 'ble') 'BLE',
+                    ].join(' · ')),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => _pick(d),
+                  ),
+              ]),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+              child: OutlinedButton.icon(
+                onPressed: _scanning ? null : _scan,
+                icon: _scanning ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.bluetooth_searching_rounded),
+                label: Text(_scanning ? tr('جارٍ البحث عن الطابعات القريبة…') : tr('البحث عن طابعات قريبة')),
+              ),
+            ),
+          ],
+        ]),
+      ),
+    );
+  }
 }

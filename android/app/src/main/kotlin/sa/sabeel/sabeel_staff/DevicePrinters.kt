@@ -31,6 +31,8 @@ object DevicePrinters {
             "android" to Build.VERSION.RELEASE, "sunmi_service" to sunmi, "printer_packages" to known, "print_services" to printServices,
             // محرك الويب مع بيانات الجهاز (TAS-3482): يراه التاجر والمنصة في الأجهزة
             "webview" to (web["version"] ?: ""), "webview_package" to (web["package"] ?: ""),
+            // سجل اتصال طابعة البلوتوث (BUG-4551): للتشخيص في جهة الدعم فقط
+            "bluetooth_log" to BluetoothPrinters.logLines(),
         )
     }
 

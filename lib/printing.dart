@@ -32,12 +32,14 @@ class PrintJob {
 
 /// الطابعة المختارة لهذا الجهاز (TAS-3385): device = طابعة الجهاز المدمجة (Sunmi أو خدمة الطباعة في أندرويد)،
 /// وnetwork = طابعة إيصالات على الشبكة من إعدادات الطابعات في الموقع (ESC/POS على المنفذ 9100)،
-/// وos = طباعة النظام (AirPrint في iOS ونافذة الطباعة في أندرويد) للورق A4 وأي طابعة يعرفها الجهاز
+/// وos = طباعة النظام (AirPrint في iOS ونافذة الطباعة في أندرويد) للورق A4 وأي طابعة يعرفها الجهاز،
+/// وbluetooth = طابعة إيصالات بالبلوتوث في أندرويد (BUG-4551): [address] عنوانها، و[mode] الطريقة التي نجحت آخر مرة (spp/ble/auto)
 class PrinterTarget {
-  const PrinterTarget(this.kind, {this.id, this.name = '', this.host, this.port = 9100, this.paper = 'thermal80'});
+  const PrinterTarget(this.kind, {this.id, this.name = '', this.host, this.port = 9100, this.paper = 'thermal80', this.address, this.mode = 'auto'});
 
   factory PrinterTarget.fromJson(Map<String, dynamic> j) => PrinterTarget('${j['kind'] ?? 'network'}',
-      id: (j['id'] as num?)?.toInt(), name: '${j['name'] ?? ''}', host: j['host'] as String?, port: (j['port'] as num?)?.toInt() ?? 9100, paper: '${j['paper'] ?? 'thermal80'}');
+      id: (j['id'] as num?)?.toInt(), name: '${j['name'] ?? ''}', host: j['host'] as String?, port: (j['port'] as num?)?.toInt() ?? 9100, paper: '${j['paper'] ?? 'thermal80'}',
+      address: j['address'] as String?, mode: '${j['mode'] ?? 'auto'}');
 
   /// طابعة من GET /printers
   factory PrinterTarget.network(Map<String, dynamic> p) => PrinterTarget.fromJson({...p, 'kind': 'network'});
@@ -48,15 +50,19 @@ class PrinterTarget {
   final String? host;
   final int port;
   final String paper;
+  final String? address;
+  final String mode;
 
   bool get isNetwork => kind == 'network';
 
   /// مقاس القالب الذي يُطلب من الخادم لهذه الطابعة
   String get size => switch (kind) { 'os' => 'a4', 'device' => '58', _ => paper == 'a4' ? 'a4' : paper == 'thermal58' ? '58' : '80' };
 
-  Map<String, dynamic> toJson() => {'kind': kind, 'id': id, 'name': name, 'host': host, 'port': port, 'paper': paper};
+  Map<String, dynamic> toJson() => {'kind': kind, 'id': id, 'name': name, 'host': host, 'port': port, 'paper': paper, 'address': address, 'mode': mode};
 
-  bool same(PrinterTarget o) => kind == o.kind && id == o.id;
+  PrinterTarget withMode(String m) => PrinterTarget(kind, id: id, name: name, host: host, port: port, paper: paper, address: address, mode: m);
+
+  bool same(PrinterTarget o) => kind == o.kind && id == o.id && address == o.address;
 }
 
 class PrinterException implements Exception {
@@ -113,7 +119,12 @@ class DevicePrinter extends ChangeNotifier {
   bool get builtIn => sunmi == true || system;
 
   /// الطابعة المختارة متاحة
-  bool get available => switch (target.kind) { 'network' => !kIsWeb && target.host != null, 'os' => osPrint, _ => builtIn };
+  bool get available => switch (target.kind) {
+        'network' => !kIsWeb && target.host != null,
+        'os' => osPrint,
+        'bluetooth' => BluetoothPrinter.supported && target.address != null,
+        _ => builtIn,
+      };
 
   /// الطباعة متاحة ومفعّلة في الإعدادات
   bool get ready => available && enabled;
@@ -165,7 +176,8 @@ class DevicePrinter extends ChangeNotifier {
     await detect();
     if (target.kind == 'network') return target.host == null ? tr('لم يُحدَّد عنوان طابعة الشبكة.') : null;
     if (target.kind == 'os') return osPrint ? null : tr('طباعة النظام غير متاحة على هذا الجهاز.');
-    if (sunmi != true) return system ? null : tr('لم يُعثر على طابعة مدمجة في هذا الجهاز ولا على خدمة طباعة في أندرويد.');
+    if (target.kind == 'bluetooth') return target.address == null ? tr('لم تُختر طابعة البلوتوث.') : BluetoothPrinter.ensure();
+    if (sunmi != true) return system ? null : tr('لا توجد طابعة مدمجة في هذا الجهاز. اختر طابعة بلوتوث أو طابعة شبكة من «حسابي» ← «الطابعة».');
     String status;
     try {
       status = (await SunmiConfig.getStatus() ?? '').toUpperCase();
@@ -199,6 +211,13 @@ class DevicePrinter extends ChangeNotifier {
       if (issue != null) throw PrinterException(issue);
       // طابعة شبكة بورق A4 (مكتبية لا ESC/POS) تُطبع من نافذة الطباعة كـ AirPrint
       if (target.kind == 'network' && job.size != 'a4') return await NetworkPrinter.printJob(job, target.host!, target.port);
+      if (target.kind == 'bluetooth' && job.size != 'a4') {
+        final t = target;
+        final used = await BluetoothPrinter.printJob(job, t);
+        // الطريقة التي نجحت أولًا في المرة القادمة (أسرع للطابعات المزدوجة)
+        if (used != t.mode) target = t.withMode(used);
+        return;
+      }
       if (target.kind != 'device') return await OsPrint.printJob(job);
       if (sunmi != true) {
         // بلا خدمة Sunmi: صفحة الإيصال نفسها إلى خدمة الطباعة في أندرويد (يختار الموظف الطابعة المدمجة مرة)
@@ -226,7 +245,10 @@ class DevicePrinter extends ChangeNotifier {
 /// طابعة إيصالات على الشبكة (TAS-3385): صفحة الإيصال تُحوَّل PDF بعرض المنطقة المطبوعة ثم صورة بدقة الطابعة،
 /// وتُرسل نقطيًا بأوامر ESC/POS على المنفذ 9100 فتطبع العربية والشعار وQR كما في الموقع بلا خطوط في الطابعة
 class NetworkPrinter {
-  static Future<void> printJob(PrintJob job, String host, int port) async {
+  static Future<void> printJob(PrintJob job, String host, int port) async => send(host, port, await escpos(job));
+
+  /// الإيصال بأوامر ESC/POS النقطية (للشبكة والبلوتوث)
+  static Future<Uint8List> escpos(PrintJob job) async {
     final html = await PrintPage.fetch(job.url);
     // convertHtml: WebView النظام يرسم الصفحة كما يطبعها المتصفح (mPDF في الخادم لا يدعم CSS قوالب الإيصال)
     // ignore: deprecated_member_use
@@ -238,7 +260,7 @@ class NetworkPrinter {
       out.add(EscPos.raster(rgba, page.width, rows));
     }
     out.add(EscPos.feedAndCut);
-    await send(host, port, out.takeBytes());
+    return out.takeBytes();
   }
 
   /// يرسل [bytes] إلى الطابعة ويغلق الاتصال
@@ -256,6 +278,77 @@ class NetworkPrinter {
       await socket.close();
     }
   }
+}
+
+/// طابعة إيصالات بالبلوتوث في أندرويد (BUG-4551): أي طابعة ESC/POS، بالبلوتوث الكلاسيكي (SPP) أو BLE
+/// (android/…/BluetoothPrinters.kt). الإيصال نفسه الذي يُرسل لطابعة الشبكة، والصلاحيات وتشغيل البلوتوث تُطلب من نوافذ النظام عند الحاجة
+class BluetoothPrinter {
+  static const _channel = ReceiptRenderer._channel;
+
+  static bool get supported => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  static Future<Map<String, dynamic>> state() async {
+    if (!supported) return {'supported': false};
+    try {
+      return Map<String, dynamic>.from(await _channel.invokeMethod<Map>('btState') ?? {});
+    } catch (_) {
+      return {'supported': false};
+    }
+  }
+
+  /// يطلب ما ينقص (الصلاحية ثم تشغيل البلوتوث) ويرجع سببًا يمنع الاتصال، أو null. [scan] = للبحث عن طابعات جديدة
+  static Future<String?> ensure({bool scan = false}) async {
+    var s = await state();
+    if (s['supported'] != true) return tr('هذا الجهاز لا يدعم البلوتوث.');
+    if (s[scan ? 'granted' : 'connect'] != true) {
+      final ok = await _channel.invokeMethod<bool>('btPermission') ?? false;
+      s = await state();
+      if (!ok && s[scan ? 'granted' : 'connect'] != true) {
+        return tr('اسمح للتطبيق بالوصول إلى «الأجهزة القريبة» ليتصل بطابعة البلوتوث: من نافذة الإذن، أو من إعدادات الجهاز ← التطبيقات ← لفين plus ← الأذونات.');
+      }
+    }
+    if (s['enabled'] != true) {
+      final on = await _channel.invokeMethod<bool>('btEnable') ?? false;
+      if (!on && (await state())['enabled'] != true) return tr('البلوتوث مغلق في الجهاز. شغّله ثم أعد المحاولة.');
+    }
+    return null;
+  }
+
+  /// الأجهزة المقترنة بالجهاز (الطابعات أولًا)
+  static Future<List<Map<String, dynamic>>> paired() async => _sorted(await _channel.invokeMethod<List>('btPaired'));
+
+  /// يبحث بضع ثوانٍ عن الطابعات القريبة (الكلاسيكي وBLE) ويضيفها إلى المقترنة
+  static Future<List<Map<String, dynamic>>> scan({int seconds = 8}) async => _sorted(await _channel.invokeMethod<List>('btScan', {'seconds': seconds}));
+
+  static List<Map<String, dynamic>> _sorted(List? raw) {
+    final list = [for (final d in raw ?? const []) Map<String, dynamic>.from(d as Map)];
+    list.sort((a, b) {
+      final p = (b['printer'] == true ? 1 : 0) - (a['printer'] == true ? 1 : 0);
+      if (p != 0) return p;
+      final k = (b['bonded'] == true ? 1 : 0) - (a['bonded'] == true ? 1 : 0);
+      return k != 0 ? k : '${a['name']}'.compareTo('${b['name']}');
+    });
+    return list;
+  }
+
+  /// يطبع الإيصال ويرجع الطريقة التي نجحت (spp أو ble)
+  static Future<String> printJob(PrintJob job, PrinterTarget t) async => send(t, await NetworkPrinter.escpos(job));
+
+  static Future<String> send(PrinterTarget t, Uint8List bytes) async {
+    try {
+      return await _channel.invokeMethod<String>('btSend', {'address': t.address, 'bytes': bytes, 'mode': t.mode}) ?? t.mode;
+    } on PlatformException catch (e) {
+      throw PrinterException(message(e.code, t.name));
+    }
+  }
+
+  static String message(String code, String name) => switch (code) {
+        'permission' => tr('اسمح للتطبيق بالوصول إلى «الأجهزة القريبة» ليتصل بطابعة البلوتوث: من نافذة الإذن، أو من إعدادات الجهاز ← التطبيقات ← لفين plus ← الأذونات.'),
+        'off' => tr('البلوتوث مغلق في الجهاز. شغّله ثم أعد المحاولة.'),
+        'unsupported' => tr('هذا الجهاز لا يدعم البلوتوث.'),
+        'address' => tr('عنوان طابعة البلوتوث غير صحيح. اخترها من جديد في إعداد الطابعة.'),
+        _ => trf('تعذّر الاتصال بطابعة البلوتوث «:name». تأكد أنها تعمل وقريبة من الجهاز، وأنها غير متصلة بجهاز آخر.', {'name': name}),
+      };
 }
 
 /// أوامر ESC/POS للطباعة النقطية

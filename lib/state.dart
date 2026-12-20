@@ -304,7 +304,9 @@ class AppState extends ChangeNotifier {
     final key = '$version/${printer.info['webview'] ?? ''}';
     if (!force && _prefs.getString('deviceReported') == key) return;
     try {
-      await api.post('/device-info', {...printer.info, 'app_version': version});
+      // سجل اتصال البلوتوث وقت الإرسال لا وقت الفحص (BUG-4551)
+      final bt = await BluetoothPrinter.state();
+      await api.post('/device-info', {...printer.info, if (bt['log'] is List) 'bluetooth_log': bt['log'], 'app_version': version});
       await _prefs.setString('deviceReported', key);
     } catch (_) {}
   }

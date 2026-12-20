@@ -1,5 +1,6 @@
 package sa.sabeel.sabeel_staff
 
+import android.bluetooth.BluetoothAdapter
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -11,6 +12,7 @@ import android.view.WindowManager
 import android.webkit.WebView
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
@@ -46,6 +48,8 @@ class MainActivity : FlutterActivity() {
                     call.argument<String>("name") ?: "lfeen",
                     result,
                 )
+            } else if (call.method.startsWith("bt")) {
+                bluetooth(call.method, call, result)
             } else {
                 result.notImplemented()
             }
@@ -135,5 +139,63 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+    }
+
+    private var btPending: MethodChannel.Result? = null
+
+    /** طابعات البلوتوث (BUG-4551): الحالة، والمقترنة، والبحث، والإرسال، وطلب الصلاحية وتشغيل البلوتوث من نافذة النظام */
+    private fun bluetooth(method: String, call: MethodCall, result: MethodChannel.Result) {
+        when (method) {
+            "btState" -> result.success(BluetoothPrinters.state(this))
+            "btPaired" -> result.success(BluetoothPrinters.paired(this))
+            "btScan" -> BluetoothPrinters.scan(this, call.argument<Int>("seconds") ?: 8, result)
+            "btSend" -> BluetoothPrinters.send(
+                this,
+                call.argument<String>("address") ?: return result.error("args", "address", null),
+                call.argument<ByteArray>("bytes") ?: return result.error("args", "bytes", null),
+                call.argument<String>("mode") ?: "auto",
+                result,
+            )
+            "btPermission" -> {
+                if (BluetoothPrinters.granted(this) || Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return result.success(BluetoothPrinters.granted(this))
+                btPending?.success(false)
+                btPending = result
+                requestPermissions(BluetoothPrinters.permissions(), BT_PERMISSION)
+            }
+            "btEnable" -> {
+                btPending?.success(false)
+                btPending = result
+                val ok = runCatching { startActivityForResult(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE), BT_ENABLE) }.isSuccess
+                if (!ok) {
+                    btPending = null
+                    result.success(false)
+                }
+            }
+            else -> result.notImplemented()
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == BT_PERMISSION) {
+            val ok = BluetoothPrinters.granted(this)
+            BluetoothPrinters.log("permission ${if (ok) "granted" else "denied"}")
+            btPending?.success(ok)
+            btPending = null
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == BT_ENABLE) {
+            btPending?.success(resultCode == RESULT_OK)
+            btPending = null
+        }
+    }
+
+    companion object {
+        private const val BT_PERMISSION = 4551
+        private const val BT_ENABLE = 4552
     }
 }

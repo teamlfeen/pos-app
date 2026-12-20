@@ -18,9 +18,9 @@ http.Response _json(Object body, [int status = 200]) =>
 /// [online] false = الشبكة مقطوعة (الطلب لا يصل الخادم)
 bool online = true;
 
-Future<(AppState, List<Map<String, dynamic>>)> _pump(WidgetTester t, {bool? tables = false, List<String>? services}) async {
+Future<(AppState, List<Map<String, dynamic>>)> _pump(WidgetTester t, {bool? tables = false, List<String>? services, Map<String, Object> extra = const {}, Size size = const Size(1280, 800)}) async {
   online = true;
-  t.view.physicalSize = const Size(1280, 800);
+  t.view.physicalSize = size;
   t.view.devicePixelRatio = 1;
   addTearDown(t.view.reset);
   SharedPreferences.setMockInitialValues({'token': 't', 'tabletTables': ?tables});
@@ -32,6 +32,9 @@ Future<(AppState, List<Map<String, dynamic>>)> _pump(WidgetTester t, {bool? tabl
       final p = req.url.path;
       if (!online) throw const SocketException('offline');
       if (req.method == 'POST') sent.add({'path': p, ...jsonDecode(req.body) as Map<String, dynamic>});
+      // ردود خاصة بالاختبار: «POST /path» أو «/path»
+      final x = extra['${req.method} $p'] ?? extra[p];
+      if (x != null) return x is int ? _json({'message': 'x'}, x) : _json(x, req.method == 'POST' && p.startsWith('/api/v1/customers') ? 201 : 200);
       return switch (p) {
         '/api/v1/categories' => _json({
             'data': [
@@ -110,16 +113,16 @@ void main() {
     await t.tap(find.text('الدفع'));
     await t.pumpAndSettle();
     expect(find.text('اكتب جوال الزبون أو عنوان التوصيل.'), findsOneWidget);
-    expect(find.text('تأكيد الدفع'), findsNothing);
+    expect(find.textContaining('تأكيد الدفع'), findsNothing);
 
-    await t.enterText(find.widgetWithText(TextField, 'الجوال'), '0500000001');
-    await t.enterText(find.widgetWithText(TextField, 'عنوان التوصيل'), 'حي النرجس');
+    await t.enterText(find.widgetWithText(TextField, 'جوال العميل'), '0500000001');
+    await t.enterText(find.widgetWithText(TextField, 'عنوان التوصيل (الحي، الشارع)'), 'حي النرجس');
     await t.pump(const Duration(seconds: 3)); // يختفي التنبيه السابق
     await t.pumpAndSettle();
     await t.tap(find.text('الدفع'));
     await t.pumpAndSettle();
-    await t.enterText(find.byType(TextField).last, '50');
-    await t.tap(find.text('تأكيد الدفع'));
+    await t.enterText(find.widgetWithText(TextField, 'المبلغ المستلم'), '50');
+    await t.tap(find.textContaining('تأكيد الدفع'));
     await t.pumpAndSettle();
     final sale = sent.firstWhere((s) => s['path'] == '/api/v1/pos/sales');
     expect(sale['restaurant']['service'], 'delivery');
@@ -130,7 +133,7 @@ void main() {
     final (_, sent) = await _pump(t);
     expect(find.text('لاتيه'), findsOneWidget);
     expect(find.text('نفد'), findsOneWidget);
-    expect(find.text('الطاولات'), findsNothing); // محل بلا طاولات
+    expect(find.text('اختر الطاولة'), findsNothing); // محل بلا طاولات
 
     await t.tap(find.text('لاتيه'));
     await t.tap(find.text('لاتيه'));
@@ -140,9 +143,12 @@ void main() {
 
     await t.tap(find.text('الدفع'));
     await t.pumpAndSettle();
-    expect(find.text('لا يوجد جهاز شبكة في هذا الفرع، فالدفع نقدًا.'), findsOneWidget);
-    await t.enterText(find.byType(TextField).last, '50');
-    await t.tap(find.text('تأكيد الدفع'));
+    // الطرق المتاحة فقط كما في الويب: بلا جهاز شبكة ولا حساب تحويل ولا عميل يبقى النقد وحده
+    expect(find.text('نقد'), findsOneWidget);
+    expect(find.text('شبكة'), findsNothing);
+    expect(find.text('آجل'), findsNothing);
+    await t.enterText(find.widgetWithText(TextField, 'المبلغ المستلم'), '50');
+    await t.tap(find.textContaining('تأكيد الدفع'));
     await t.pumpAndSettle();
 
     final sale = sent.firstWhere((s) => s['path'] == '/api/v1/pos/sales');
@@ -174,18 +180,18 @@ void main() {
     await t.tap(find.text('حفظ'));
     await t.pumpAndSettle();
     expect(app.tabletTables, isTrue);
-    expect(find.text('الطاولات'), findsOneWidget);
+    expect(find.text('اختر الطاولة'), findsOneWidget);
   });
 
   testWidgets('فرع بلا «محلي» (مطبخ سحابي) لا يسأل عن الطاولات ولا يعرض زرها حتى لو ضُبط الجهاز بطاولات', (t) async {
     await _pump(t, tables: null, services: ['delivery']);
     expect(find.text('إعداد الكاشير على هذا الجهاز'), findsNothing);
-    expect(find.text('الطاولات'), findsNothing);
+    expect(find.text('اختر الطاولة'), findsNothing);
   });
 
   testWidgets('جهاز مضبوط «مع طاولات» على فرع سحابي: لا زر طاولات', (t) async {
     await _pump(t, tables: true, services: ['delivery', 'pickup']);
-    expect(find.text('الطاولات'), findsNothing);
+    expect(find.text('اختر الطاولة'), findsNothing);
   });
 
   testWidgets('أربعة أنواع طلب في عمود السلة: كل اسم كامل غير مقصوص، وبلا أيقونات', (t) async {
@@ -240,7 +246,7 @@ void main() {
     await t.tap(find.text('الدفع'));
     await t.pumpAndSettle();
     expect(find.textContaining('لا يوجد اتصال'), findsOneWidget);
-    await t.tap(find.text('تأكيد الدفع'));
+    await t.tap(find.textContaining('تأكيد الدفع'));
     await t.pumpAndSettle();
     expect(find.text('حُفظ البيع على الجهاز'), findsOneWidget);
     expect(app.offlineSales.count, 1);
@@ -259,5 +265,218 @@ void main() {
     ]);
     expect(app.offlineSales.count, 0);
     expect(find.text('1 بانتظار المزامنة'), findsNothing);
+  });
+
+  group('بمستوى نقطة البيع في الويب (TAS-3695)', () {
+    final customers = {
+      'data': [
+        {'id': 41, 'key': 'p41', 'name': 'نورة سالم', 'phone': '0551234567'},
+      ],
+    };
+    final addresses = {
+      'addresses': [
+        {'id': 'a1', 'label': 'العمل', 'line': 'الرياض، العليا', 'default': false, 'pin': false, 'lat': null, 'lng': null},
+        {'id': 'a2', 'label': 'البيت', 'line': 'النرجس، طريق الملك سلمان', 'default': true, 'pin': true, 'lat': 24.85, 'lng': 46.66, 'phone': null, 'contact': null},
+      ],
+    };
+
+    testWidgets('العميل كما في التجزئة: يُختار بالبحث فيُعبّأ جواله واسمه، وعنوانه الافتراضي بموقعه في طلب التوصيل', (t) async {
+      final (_, sent) = await _pump(t, services: ['delivery', 'pickup'], extra: {'/api/v1/customers': customers, '/api/v1/customers/41/addresses': addresses});
+      await t.tap(find.text('اختيار العميل أو إضافته'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('نورة سالم'));
+      await t.pumpAndSettle();
+      // الجوال والاسم من ملف العميل، وحقلاهما خلف زر التعديل
+      expect(find.widgetWithText(TextField, '0551234567'), findsNothing);
+      await t.tap(find.byTooltip('تعديل جوال المستلم واسمه'));
+      await t.pump();
+      expect(find.widgetWithText(TextField, '0551234567'), findsOneWidget);
+      // العنوان الافتراضي مختار سطرًا واحدًا، وباقي العناوين خلف «تغيير»
+      expect(find.text('البيت · الافتراضي'), findsOneWidget);
+      expect(find.text('العمل'), findsNothing);
+      expect(find.text('تغيير (2)'), findsOneWidget);
+
+      await t.tap(find.text('لاتيه'));
+      await t.pump();
+      await t.tap(find.text('الدفع'));
+      await t.pumpAndSettle();
+      expect(find.text('العميل: نورة سالم'), findsOneWidget);
+      expect(find.text('آجل'), findsOneWidget); // الآجل يظهر مع عميل فقط
+      await t.tap(find.textContaining('تأكيد الدفع'));
+      await t.pumpAndSettle();
+      final total = sent.firstWhere((s) => s['path'] == '/api/v1/pos/total');
+      expect(total['party_id'], 41);
+      final sale = sent.firstWhere((s) => s['path'] == '/api/v1/pos/sales');
+      expect(sale['party_id'], 41);
+      expect(sale['restaurant']['delivery'], {'name': 'نورة سالم', 'phone': '0551234567', 'address': 'البيت — النرجس، طريق الملك سلمان', 'lat': 24.85, 'lng': 46.66});
+    });
+
+    testWidgets('عنوان آخر من عناوين العميل يستبدل الأول، أو يُكتب العنوان يدويًا، ثم إزالة العميل', (t) async {
+      await _pump(t, services: ['delivery'], extra: {'/api/v1/customers': customers, '/api/v1/customers/41/addresses': addresses});
+      await t.tap(find.text('اختيار العميل أو إضافته'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('نورة سالم'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('تغيير (2)'));
+      await t.pump();
+      await t.tap(find.text('العمل'));
+      await t.pump();
+      expect(find.text('البيت · الافتراضي'), findsNothing);
+      // عنوان يُكتب يدويًا بدل المحفوظ
+      await t.tap(find.byTooltip('عنوان آخر أو من الخريطة'));
+      await t.pump();
+      expect(find.byTooltip('عنوان آخر أو من الخريطة'), findsNothing);
+      await t.tap(find.byTooltip('إزالة العميل'));
+      await t.pump();
+      expect(find.text('اختيار العميل أو إضافته'), findsOneWidget);
+    });
+
+    testWidgets('عميل جديد بالاسم والجوال من نافذة الاختيار', (t) async {
+      final (_, sent) = await _pump(t, services: ['pickup'], extra: {
+        'GET /api/v1/customers': {'data': []},
+        'POST /api/v1/customers': {
+          'party': {'id': 77, 'name': 'خالد', 'phone': '0567778888'},
+        },
+        '/api/v1/customers/77/addresses': {'addresses': []},
+      });
+      await t.tap(find.text('اختيار العميل أو إضافته'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('عميل جديد'));
+      await t.pumpAndSettle();
+      await t.enterText(find.widgetWithText(TextField, 'اسم العميل'), 'خالد');
+      await t.enterText(find.widgetWithText(TextField, 'الجوال'), '0567778888');
+      await t.tap(find.text('حفظ واختيار'));
+      await t.pumpAndSettle();
+      expect(sent.firstWhere((s) => s['path'] == '/api/v1/customers'), {'path': '/api/v1/customers', 'name': 'خالد', 'phone': '0567778888'});
+      expect(find.text('خالد'), findsWidgets);
+      expect(find.text('0567778888'), findsOneWidget); // في بطاقة العميل
+    });
+
+    testWidgets('إرسال للمطبخ بلا طاولات كما في الويب: يحفظ الطلب بعميله، والفاتورة تبدأ من جديد ولا تنتظر الطابعة', (t) async {
+      final (_, sent) = await _pump(t, services: ['takeaway', 'pickup'], extra: {
+        '/api/v1/customers': customers,
+        '/api/v1/customers/41/addresses': {'addresses': []},
+        'POST /api/v1/restaurant/orders': {
+          'order': {'number': 9, 'held': false},
+          'ticket_keys': ['k1'],
+          'kitchen_print': 'device',
+        },
+      });
+      await t.tap(find.text('استلام'));
+      await t.pump();
+      await t.tap(find.text('اختيار العميل أو إضافته'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('نورة سالم'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('لاتيه'));
+      await t.pump();
+      await t.tap(find.text('إرسال للمطبخ'));
+      await t.pumpAndSettle();
+      final o = sent.firstWhere((s) => s['path'] == '/api/v1/restaurant/orders');
+      expect(o['service'], 'pickup');
+      expect(o['party_id'], 41);
+      expect(o['delivery'], {'name': 'نورة سالم', 'phone': '0551234567'});
+      expect(find.text('أُرسل الطلب #9 إلى المطبخ.'), findsOneWidget);
+      expect(find.text('الطلب فارغ'), findsOneWidget);
+      expect(find.text('اختيار العميل أو إضافته'), findsOneWidget);
+    });
+
+    testWidgets('التعليق والمعلقة: الفاتورة تُعلّق فتفرغ السلة، وتُسترجع بأصنافها', (t) async {
+      await _pump(t);
+      await t.tap(find.text('لاتيه'));
+      await t.pump();
+      await t.tap(find.text('تعليق'));
+      await t.pumpAndSettle();
+      expect(find.text('الطلب فارغ'), findsOneWidget);
+      await t.tap(find.text('المعلقة'));
+      await t.pumpAndSettle();
+      expect(find.text('الفواتير المعلقة'), findsOneWidget);
+      await t.tap(find.widgetWithText(ListTile, '15.00 ر.س'));
+      await t.pumpAndSettle();
+      expect(find.text('الطلب فارغ'), findsNothing);
+      expect(find.text('لاتيه'), findsNWidgets(2)); // في القائمة وفي السلة
+    });
+
+    testWidgets('تبويبات الفواتير: «+ فاتورة» تفتح فاتورة مستقلة، والتبديل يرجع أصناف كل فاتورة، وتُحفظ على الجهاز', (t) async {
+      final (app, _) = await _pump(t);
+      await t.tap(find.text('لاتيه'));
+      await t.pump();
+      await t.ensureVisible(find.text('فاتورة'));
+      await t.tap(find.text('فاتورة'));
+      await t.pumpAndSettle();
+      expect(find.text('الطلب فارغ'), findsOneWidget);
+      expect(find.text('فاتورة 2'), findsOneWidget);
+      await t.ensureVisible(find.textContaining('فاتورة 1'));
+      await t.tap(find.textContaining('فاتورة 1'));
+      await t.pumpAndSettle();
+      expect(find.text('الطلب فارغ'), findsNothing);
+      await t.pump(const Duration(seconds: 1));
+      final saved = app.cached('pos-tabs:5')!;
+      expect((saved['tabs'] as List).length, 2);
+      expect((saved['tabs'] as List).first['lines'].first['product_id'], 1);
+    });
+
+    testWidgets('التحويل كما في الويب: الطريقة بنوعها، وحسابها الوحيد مختار، ورقم التحويل مطلوب', (t) async {
+      final (_, sent) = await _pump(t, extra: {
+        '/api/v1/pos/total': {
+          'data': {
+            'total': 15,
+            'terminals': [],
+            'accounts': [
+              {
+                'id': 3, 'name': 'الراجحي', 'type': 'bank', 'bank_name': 'الراجحي',
+                'req': {
+                  'fields': [
+                    {'key': 'reference', 'label': 'رقم التحويل', 'input': 'text', 'required': true},
+                  ],
+                  'attachments': [],
+                },
+              },
+            ],
+          },
+        },
+      });
+      await t.tap(find.text('لاتيه'));
+      await t.pump();
+      await t.tap(find.text('الدفع'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('تحويل بنكي'));
+      await t.pumpAndSettle();
+      await t.tap(find.textContaining('تأكيد الدفع'));
+      await t.pump();
+      expect(find.text('اكتب رقم التحويل.'), findsOneWidget);
+      await t.enterText(find.widgetWithText(TextField, 'رقم التحويل'), 'TR-1');
+      await t.tap(find.textContaining('تأكيد الدفع'));
+      await t.pumpAndSettle();
+      expect(sent.firstWhere((s) => s['path'] == '/api/v1/pos/sales')['payments'], [
+        {'method': 'transfer', 'amount': 15, 'financial_account_id': 3, 'reference': 'TR-1'},
+      ]);
+    });
+
+    testWidgets('إصدار مباشر نقدًا بالمبلغ نفسه بلا خطوات', (t) async {
+      final (_, sent) = await _pump(t);
+      await t.tap(find.text('لاتيه'));
+      await t.pump();
+      await t.tap(find.text('إصدار مباشر نقدًا'));
+      await t.pumpAndSettle();
+      expect(sent.firstWhere((s) => s['path'] == '/api/v1/pos/sales')['payments'], [
+        {'method': 'cash', 'amount': 30},
+      ]);
+      expect(find.text('رقم الطلب'), findsOneWidget);
+    });
+
+    testWidgets('الجوال: الأصناف بالشاشة كلها، وشريط الإجمالي يفتح السلة ويرجع منها', (t) async {
+      await _pump(t, size: const Size(400, 860));
+      expect(find.text('الطلب فارغ'), findsNothing);
+      await t.tap(find.text('لاتيه'));
+      await t.pump();
+      await t.tap(find.text('السلة'));
+      await t.pumpAndSettle();
+      expect(find.text('إرسال للمطبخ'), findsOneWidget);
+      expect(find.text('لاتيه'), findsOneWidget);
+      await t.tap(find.byTooltip('رجوع إلى الأصناف'));
+      await t.pumpAndSettle();
+      expect(find.text('كرواسون'), findsOneWidget);
+    });
   });
 }

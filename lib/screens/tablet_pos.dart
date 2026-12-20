@@ -10,14 +10,20 @@ import '../state.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'checkout.dart' show printWithFeedback;
+import 'pos_invoices.dart';
+import 'pos_parts.dart';
+import 'printer_settings.dart';
+import 'registers.dart' show pickRegister;
+import 'sessions.dart';
 import 'tables.dart';
 
 double _d(dynamic v) => v == null ? 0 : (v is num ? v.toDouble() : double.tryParse('$v') ?? 0);
 
-/// الكاشير اللوحي للمطاعم والمقاهي (TAS-3624): شاشة أفقية للمس على أندرويد وآيباد.
-/// القائمة بالتصنيفات والصور، والإضافات والأحجام في نافذة، والسلة ثابتة على الجانب، والدفع (نقد، شبكة، تقسيم) يصدر الفاتورة ويغلق الطلب،
-/// ثم رقم الطلب للنداء وطباعة الإيصال وتذكرة المطبخ على طابعة الجهاز.
-/// نوع المحل من إعداد الجهاز: بلا طاولات (سفري ومحلي برقم الطلب، كالمقهى) أو بطاولات (الصالة، والطلب على طاولة، والإرسال للمطبخ قبل الدفع).
+/// شاشة البيع لوضع المطعم والمقهى (TAS-3624، وبمستوى نقطة البيع في الويب TAS-3695) على التابلت والجوال.
+/// الشريط: شعار المنشأة وفرعها وصندوقها ووقت الوردية، وتبويبات الفواتير المفتوحة و«+ فاتورة»، و«الطلبات» (الطاولات والطلبات المفتوحة والمعلقة)، و«العمليات».
+/// التصنيفات عمود جانبي أو صف أعلى الأصناف حسب إعداد الصندوق، والسلة ثابتة على الجانب: نوع الطلب، والعميل (بحث أو إضافة) وعنوانه من عناوينه المحفوظة أو من الخريطة،
+/// والأصناف، ثم مسح وتعليق والمعلقة، و«إرسال للمطبخ» و«الدفع» (نقد، شبكة، تحويل، آجل، تقسيم)، و«إصدار مباشر نقدًا».
+/// على الجوال: الأصناف بالشاشة كلها، وشريط سفلي بالإجمالي يفتح السلة.
 class TabletPosScreen extends StatefulWidget {
   const TabletPosScreen({super.key});
 
@@ -41,34 +47,64 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
   /// القائمة المعروضة من نسخة الجهاز (لا اتصال)
   bool _offlineMenu = false;
 
-  // الطلب الحالي
-  final List<OrderLine> _lines = [];
-  String _service = 'takeaway';
-  Map<String, dynamic>? _table, _order;
-  int? _guests;
+  /// الطلبات المفتوحة في الفرع (عدّاد «الطلبات»)
+  int _openOrders = 0;
 
-  /// بيانات الزبون للاستلام والتوصيل (الجوال مطلوب للاستلام، والعنوان للتوصيل)
-  final _cName = TextEditingController(), _cPhone = TextEditingController(), _cAddress = TextEditingController();
+  // ── الفواتير المفتوحة (تبويبات) والمعلقة ──
+  static const _maxTabs = 8;
+  final List<PosTicket> _tabs = [];
+  int _cur = 0;
+  List<PosTicket> _parked = [];
+  PosTicket get _t => _tabs[_cur];
+  List<OrderLine> get _lines => _t.lines;
+  String get _service => _t.service;
 
-  /// أنواع الطلب المتاحة في فرع الصندوق كما في الويب، وسفري أولًا إن وُجد
+  /// آخر فاتورة صدرت من هذا الجهاز (طباعة آخر فاتورة)
+  Map<String, dynamic>? _lastSale;
+
+  /// الجوال والاسم والعنوان والعلامة المميزة للفاتورة الحالية
+  final _cName = TextEditingController(), _cPhone = TextEditingController(), _cAddress = TextEditingController(), _cMark = TextEditingController();
+  bool _binding = false;
+
+  /// عناوين عميل الفاتورة الحالية، والعميل المسجل بالجوال المكتوب (يُقترح اختياره)
+  List<SavedAddress>? _addresses;
+  int? _addressesFor;
+  Customer? _phoneMatch;
+
+  /// قائمة عناوين العميل مفتوحة كلها (وإلا يظهر المختار وحده)، وحقلا الجوال والاسم ظاهران مع عميل مختار
+  bool _allAddresses = false, _editContact = false;
+  Timer? _phoneT, _saveT;
+
+  /// الجوال: السلة مفتوحة بالشاشة كلها
+  bool _cartOpen = false;
+
+  /// أنواع الطلب المتاحة في فرع الصندوق كما في الويب
   List<String> get _allowed => context.read<AppState>().register?.services ?? const ['takeaway', 'dine_in'];
 
-  /// الطاولات لفرع يقدّم «محلي» فقط (المطبخ السحابي بلا صالة فلا يُسأل عنها)
+  /// الطاولات لفرع يقدّم «محلي» (المطبخ السحابي بلا صالة فلا يُسأل عنها)
   bool get _dineIn => _allowed.contains('dine_in');
   bool _tablesOn(AppState app) => _dineIn && (app.tabletTables ?? false);
   String get _firstService => _allowed.contains('takeaway') ? 'takeaway' : _allowed.first;
   bool get _contact => _service == 'pickup' || _service == 'delivery';
+
   Map<String, dynamic>? get _delivery {
     if (!_contact) return null;
-    final d = {'name': _cName.text.trim(), 'phone': _cPhone.text.trim(), if (_service == 'delivery') 'address': _cAddress.text.trim()}..removeWhere((_, v) => v.isEmpty);
+    final t = _t;
+    final d = <String, dynamic>{
+      'name': t.name.trim(),
+      'phone': t.phone.trim(),
+      if (t.service == 'delivery') ...{'address': t.address.trim(), 'landmark': t.landmark.trim(), 'lat': t.lat, 'lng': t.lng},
+      if (t.service == 'pickup') 'time': t.time,
+    }..removeWhere((_, v) => v == null || (v is String && v.isEmpty));
     return d.isEmpty ? null : d;
   }
 
-  /// رسالة إن نقصت بيانات النوع المختار (يرفضها الخادم أيضًا)
+  /// رسالة إن نقصت بيانات النوع المختار (يرفضها الخادم أيضًا). جوال العميل المختار وعنوانه يكملهما الخادم من ملفه
   String? get _missing {
-    if (_order != null || !_contact) return null;
-    if (_service == 'pickup' && _cPhone.text.trim().isEmpty) return tr('اكتب جوال الزبون لطلب الاستلام.');
-    if (_service == 'delivery' && _cAddress.text.trim().isEmpty && _cPhone.text.trim().isEmpty) return tr('اكتب جوال الزبون أو عنوان التوصيل.');
+    if (_t.order != null || !_contact) return null;
+    final c = _t.customer;
+    if (_service == 'pickup' && _t.phone.trim().isEmpty && (c?.phone ?? '').isEmpty) return tr('اكتب جوال الزبون لطلب الاستلام.');
+    if (_service == 'delivery' && _t.address.trim().isEmpty && _t.phone.trim().isEmpty && c == null && _t.lat == null) return tr('اكتب جوال الزبون أو عنوان التوصيل.');
     return null;
   }
 
@@ -86,11 +122,83 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
     _idle = Timer(_idleAfter, () => mounted ? app.lockTablet() : null);
   }
 
+  /// كل تغيير في الفواتير يُحفظ على الجهاز (بعد لحظة)، فلا تضيع التبويبات والمعلقة بإغلاق التطبيق
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    _saveT?.cancel();
+    _saveT = Timer(const Duration(milliseconds: 400), _persist);
+  }
+
+  /// مرجع الحالة للحفظ عند الإغلاق (dispose لا يقرأ من الشجرة)
+  AppState? _app;
+
+  void _persist() {
+    final id = _registerId, app = _app;
+    if (id == null || app == null || _tabs.isEmpty) return;
+    // الطلب المحفوظ على الخادم لا يُنسخ: يُفتح من «الطلبات» بأحدث نسخة
+    app.cache('pos-tabs:$id', {
+      'cur': _cur,
+      'tabs': [for (final t in _tabs) t.order == null ? t.toJson() : PosTicket(t.service).toJson()],
+    });
+    app.cache('pos-parked:$id', {
+      'list': [for (final t in _parked) t.toJson()],
+    });
+    if (_lastSale != null) app.cache('pos-last:$id', _lastSale!);
+  }
+
+  void _restore(int id) {
+    final app = context.read<AppState>();
+    final saved = app.cached('pos-tabs:$id');
+    _tabs
+      ..clear()
+      ..addAll([for (final j in (saved?['tabs'] as List? ?? const [])) PosTicket.fromJson((j as Map).cast<String, dynamic>())]);
+    for (final t in _tabs) {
+      if (!_allowed.contains(t.service)) t.service = _firstService;
+    }
+    if (_tabs.isEmpty) _tabs.add(PosTicket(_firstService));
+    _cur = ((saved?['cur'] as num?)?.toInt() ?? 0).clamp(0, _tabs.length - 1);
+    _parked = [for (final j in (app.cached('pos-parked:$id')?['list'] as List? ?? const [])) PosTicket.fromJson((j as Map).cast<String, dynamic>())];
+    _lastSale = app.cached('pos-last:$id');
+    _bind();
+  }
+
+  /// حقول الفاتورة الحالية من بياناتها (عند تبديل التبويب أو استرجاع معلقة)
+  void _bind() {
+    _binding = true;
+    _cName.text = _t.name;
+    _cPhone.text = _t.phone;
+    _cAddress.text = _t.address;
+    _cMark.text = _t.landmark;
+    _binding = false;
+    _phoneMatch = null;
+    _allAddresses = false;
+    _editContact = false;
+    if (_t.customer?.id != _addressesFor) {
+      _addresses = null;
+      _addressesFor = null;
+      _loadAddresses();
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     _scroll.addListener(() {
       if (_more && !_loading && _scroll.position.extentAfter < 400) _load(next: true);
+    });
+    _cName.addListener(() => _binding || _tabs.isEmpty ? null : _t.name = _cName.text);
+    _cAddress.addListener(() {
+      if (_binding || _tabs.isEmpty) return;
+      // عنوان كُتب يدويًا بعد اختيار عنوان محفوظ: لم يعد ذلك العنوان
+      if (_t.addressId != null && _cAddress.text != _t.address) _t.addressId = null;
+      _t.address = _cAddress.text;
+    });
+    _cMark.addListener(() => _binding || _tabs.isEmpty ? null : _t.landmark = _cMark.text);
+    _cPhone.addListener(() {
+      if (_binding || _tabs.isEmpty) return;
+      _t.phone = _cPhone.text;
+      _lookupPhone();
     });
     WidgetsBinding.instance.addPostFrameCallback((_) => _askSetup());
   }
@@ -98,11 +206,15 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final id = context.watch<AppState>().register?.id;
+    _app = context.watch<AppState>();
+    final id = _app!.register?.id;
     if (id != _registerId) {
+      if (_registerId != null) _persist();
       _registerId = id;
-      if (id != null) _start(id);
-      if (_order == null && !_allowed.contains(_service)) _service = _firstService;
+      if (id != null) {
+        _restore(id);
+        _start(id);
+      }
     }
   }
 
@@ -110,11 +222,13 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
   void dispose() {
     _idle?.cancel();
     _debounce?.cancel();
-    _search.dispose();
+    _phoneT?.cancel();
+    _saveT?.cancel();
+    _persist();
+    for (final c in [_search, _cName, _cPhone, _cAddress, _cMark]) {
+      c.dispose();
+    }
     _scroll.dispose();
-    _cName.dispose();
-    _cPhone.dispose();
-    _cAddress.dispose();
     super.dispose();
   }
 
@@ -133,15 +247,21 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
             if (r != null && mounted) setState(() => _categories = Api.parseCategories(r));
           },
         );
-    _refreshSoldOut();
+    _refreshRestaurant();
     _load();
   }
 
-  void _refreshSoldOut() {
+  /// النافد اليوم، وعدد الطلبات المفتوحة في الفرع
+  void _refreshRestaurant() {
     final id = _registerId;
     if (id == null) return;
     context.read<AppState>().api.restaurant(id).then((d) {
-      if (mounted) setState(() => _out = {for (final v in (d['sold_out'] as List? ?? const [])) (v as num).toInt()});
+      if (mounted) {
+        setState(() {
+          _out = {for (final v in (d['sold_out'] as List? ?? const [])) (v as num).toInt()};
+          _openOrders = (d['orders'] as List? ?? const []).length;
+        });
+      }
     }, onError: (_) {});
   }
 
@@ -156,7 +276,7 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
     );
     if (tables == null || !mounted) return;
     await app.setTabletTables(tables);
-    if (!tables && _table != null) _newOrder();
+    if (!tables && _t.table != null) _newOrder();
   }
 
   Future<void> _load({bool next = false}) async {
@@ -201,9 +321,21 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
     _load();
   }
 
+  /// مسح الباركود بالكاميرا: الصنف يُضاف مباشرة (أو نافذة إضافاته)
+  Future<void> _scan() async {
+    final code = await scanCode(context);
+    if (code == null || !mounted || _registerId == null) return;
+    try {
+      final (p, _) = await context.read<AppState>().api.barcode(code, _registerId!, partyId: _t.customer?.id);
+      if (mounted) await _tap(p);
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.message);
+    }
+  }
+
   // ── السلة ──
-  double get _total => _lines.fold(0.0, (s, l) => s + l.total);
-  double get _count => _lines.fold(0.0, (s, l) => s + l.quantity);
+  double get _total => _t.total;
+  double get _count => _t.count;
   double _inCart(int productId) => _lines.where((l) => l.productId == productId).fold(0.0, (s, l) => s + l.quantity);
 
   void _addLine(OrderLine line) => setState(() {
@@ -253,34 +385,270 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
     if (note != null && note != l.note) setState(() => l.note = note);
   }
 
+  /// الفاتورة الحالية تبدأ من جديد (يبقى تبويبها)
   void _newOrder() => setState(() {
-    _lines.clear();
-    _table = null;
-    _order = null;
-    _guests = null;
-    _service = _firstService;
-    _cName.clear();
-    _cPhone.clear();
-    _cAddress.clear();
+    _tabs[_cur] = PosTicket(_firstService);
+    _bind();
   });
 
-  Future<bool> _confirmDiscard() async {
-    if (_lines.isEmpty || _order != null) return true;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(tr('تفريغ الطلب الحالي؟')),
-        content: Text(tr('الأصناف التي لم تُرسل ولم تُدفع ستُحذف.')),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('رجوع'))),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('تفريغ'))),
-        ],
-      ),
-    );
-    return ok == true;
+  /// فاتورة جديدة في تبويب (Alt+N في الويب)، حتى ثمانية
+  void _newTab() {
+    if (_tabs.length >= _maxTabs) return toast(context, trf('الحد :n فواتير مفتوحة. ادفع إحداها أو علّقها.', {'n': _maxTabs}));
+    setState(() {
+      _tabs.add(PosTicket(_firstService));
+      _cur = _tabs.length - 1;
+      _bind();
+    });
   }
 
-  // ── الطاولات ──
+  void _switchTab(int i) {
+    if (i == _cur) return;
+    setState(() {
+      _cur = i;
+      _bind();
+    });
+  }
+
+  Future<void> _closeTab(int i) async {
+    final t = _tabs[i];
+    if (t.lines.isNotEmpty && t.order == null && !await _confirm(tr('إغلاق الفاتورة؟'), tr('الأصناف التي لم تُرسل ولم تُدفع ستُحذف.'), tr('إغلاق'))) return;
+    setState(() {
+      _tabs.removeAt(i);
+      if (_tabs.isEmpty) _tabs.add(PosTicket(_firstService));
+      if (_cur >= _tabs.length || i < _cur) _cur = (_cur - (i < _cur ? 1 : 0)).clamp(0, _tabs.length - 1);
+      _bind();
+    });
+  }
+
+  Future<bool> _confirm(String title, String body, String ok) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(title),
+          content: Text(body),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('رجوع'))),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(ok)),
+          ],
+        ),
+      ) ==
+      true;
+
+  Future<bool> _confirmDiscard() async {
+    if (_lines.isEmpty || _t.order != null) return true;
+    return _confirm(tr('تفريغ الطلب الحالي؟'), tr('الأصناف التي لم تُرسل ولم تُدفع ستُحذف.'), tr('تفريغ'));
+  }
+
+  Future<void> _clear() async {
+    if (_t.isBlank) return;
+    if (await _confirmDiscard()) _newOrder();
+  }
+
+  // ── التعليق ──
+  void _park() {
+    if (_lines.isEmpty) return toast(context, tr('لا يوجد أصناف لتعليقها'));
+    if (_t.order != null) return toast(context, tr('الطلب محفوظ في «الطلبات» ويُفتح منها، فلا يحتاج إلى تعليق.'));
+    setState(() {
+      _parked.insert(0, _t..parkedAt = DateTime.now());
+      _tabs[_cur] = PosTicket(_firstService);
+      _bind();
+    });
+    toast(context, tr('عُلّقت الفاتورة. استرجعها من «المعلقة».'));
+  }
+
+  Future<void> _showParked() async {
+    final pick = await showDialog<int>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, set) => AlertDialog(
+          title: Text(tr('الفواتير المعلقة')),
+          content: SizedBox(
+            width: 520,
+            child: _parked.isEmpty
+                ? Text(tr('لا توجد فواتير معلقة.'))
+                : ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: _parked.length,
+                    separatorBuilder: (_, _) => const Divider(height: 1),
+                    itemBuilder: (_, i) {
+                      final t = _parked[i];
+                      return ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(_serviceIcons[t.service] ?? Icons.receipt_long_outlined),
+                        title: Text(money(t.total), style: const TextStyle(fontWeight: FontWeight.w800)),
+                        subtitle: Text(
+                          [
+                            _services[t.service],
+                            trf(':n صنف', {'n': qty(t.count)}),
+                            ?t.customer?.name,
+                            _time(t.parkedAt.toIso8601String()),
+                          ].whereType<String>().join(' · '),
+                          maxLines: 2,
+                        ),
+                        onTap: () => Navigator.pop(ctx, i),
+                        trailing: IconButton(
+                          tooltip: tr('حذف'),
+                          icon: const Icon(Icons.delete_outline_rounded),
+                          onPressed: () {
+                            setState(() => _parked.removeAt(i));
+                            set(() {});
+                          },
+                        ),
+                      );
+                    },
+                  ),
+          ),
+          actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('إغلاق')))],
+        ),
+      ),
+    );
+    if (pick == null || !mounted) return;
+    // المعلقة تُسترجع في الفاتورة الحالية إن كانت فارغة، وإلا في تبويب جديد
+    setState(() {
+      final t = _parked.removeAt(pick);
+      if (!_allowed.contains(t.service)) t.service = _firstService;
+      if (_t.isBlank) {
+        _tabs[_cur] = t;
+      } else if (_tabs.length < _maxTabs) {
+        _tabs.add(t);
+        _cur = _tabs.length - 1;
+      } else {
+        _parked.insert(pick, t);
+        toast(context, trf('الحد :n فواتير مفتوحة. ادفع إحداها أو علّقها.', {'n': _maxTabs}));
+        return;
+      }
+      _bind();
+    });
+  }
+
+  // ── العميل والعنوان ──
+  void _setService(String s) => setState(() {
+    _t.service = s;
+    // التوصيل لعميل مختار: عنوانه الافتراضي إن لم يُكتب عنوان
+    if (s == 'delivery' && _t.address.trim().isEmpty) _applyDefaultAddress();
+  });
+
+  Future<void> _chooseCustomer() async {
+    final c = await pickCustomer(context, initialPhone: _t.customer == null ? _cPhone.text.trim() : '');
+    if (c != null && mounted) _setCustomer(c);
+  }
+
+  void _setCustomer(Customer c) {
+    setState(() {
+      _t.customer = c;
+      _phoneMatch = null;
+      _binding = true;
+      if (_cPhone.text.trim().isEmpty && (c.phone ?? '').isNotEmpty) _cPhone.text = _t.phone = c.phone!;
+      if (_cName.text.trim().isEmpty) _cName.text = _t.name = c.name;
+      _binding = false;
+      _addresses = null;
+      _addressesFor = null;
+    });
+    _loadAddresses();
+  }
+
+  void _removeCustomer() => setState(() {
+    _t
+      ..customer = null
+      ..addressId = null;
+    _addresses = null;
+    _addressesFor = null;
+  });
+
+  Future<void> _loadAddresses() async {
+    final c = _tabs.isEmpty ? null : _t.customer;
+    if (c == null) return;
+    try {
+      final r = await context.read<AppState>().api.get('/customers/${c.id}/addresses');
+      if (!mounted || _t.customer?.id != c.id) return;
+      setState(() {
+        _addresses = [for (final a in (r['addresses'] as List? ?? const [])) (a as Map).cast<String, dynamic>()];
+        _addressesFor = c.id;
+        if (_service == 'delivery' && _t.address.trim().isEmpty) _applyDefaultAddress();
+      });
+    } on ApiException {
+      // بلا اتصال: يُكتب العنوان يدويًا، والخادم يكمله من ملف العميل
+    }
+  }
+
+  void _applyDefaultAddress() {
+    final list = _addresses;
+    if (list == null || list.isEmpty) return;
+    _useAddress(list.firstWhere((a) => a['default'] == true, orElse: () => list.first));
+  }
+
+  /// عنوان محفوظ يملأ طلب التوصيل: النص والموقع (فتُحسب منطقة التوصيل منه)، وجواله واسم المستلم إن كانا فارغين
+  void _useAddress(SavedAddress a) {
+    _binding = true;
+    _t
+      ..addressId = '${a['id']}'
+      ..address = addressText(a)
+      ..lat = (a['lat'] as num?)?.toDouble()
+      ..lng = (a['lng'] as num?)?.toDouble()
+      ..zone = null;
+    _cAddress.text = _t.address;
+    if (_t.phone.trim().isEmpty && '${a['phone'] ?? ''}'.isNotEmpty) _cPhone.text = _t.phone = '${a['phone']}';
+    if (_t.name.trim().isEmpty && '${a['contact'] ?? ''}'.isNotEmpty) _cName.text = _t.name = '${a['contact']}';
+    _binding = false;
+  }
+
+  Future<void> _newAddress() async {
+    final c = _t.customer;
+    if (c == null || _registerId == null) return;
+    final a = await addCustomerAddress(context, customer: c, registerId: _registerId!, phone: _t.phone);
+    if (a == null || !mounted) return;
+    setState(() {
+      _addresses = [...?_addresses, a];
+      _useAddress(a);
+    });
+  }
+
+  Future<void> _map() async {
+    if (_registerId == null) return;
+    final p = await pickOnMap(context, registerId: _registerId!, lat: _t.lat, lng: _t.lng);
+    if (p == null || !mounted) return;
+    setState(() {
+      _t
+        ..lat = p.lat
+        ..lng = p.lng
+        ..zone = p.zone
+        ..addressId = null;
+      // العنوان المجلوب يملأ الحقل إن كان فارغًا، ولا يمسح ما كتبه الكاشير
+      if (_cAddress.text.trim().isEmpty && (p.address ?? '').isNotEmpty) _cAddress.text = p.address!;
+    });
+  }
+
+  /// الجوال المكتوب لعميل مسجل: يُقترح اختياره فيُعبّأ الاسم والعنوان من ملفه
+  void _lookupPhone() {
+    _phoneT?.cancel();
+    final phone = _cPhone.text.replaceAll(RegExp(r'\D'), '');
+    if (_t.customer != null || phone.length < 9) {
+      if (_phoneMatch != null) setState(() => _phoneMatch = null);
+      return;
+    }
+    _phoneT = Timer(const Duration(milliseconds: 500), () async {
+      try {
+        final list = await context.read<AppState>().api.customers(phone);
+        final tail = phone.substring(phone.length - 9);
+        final hit = list.where((p) => (p.phone ?? '').replaceAll(RegExp(r'\D'), '').endsWith(tail)).firstOrNull;
+        if (mounted && _t.customer == null) setState(() => _phoneMatch = hit);
+      } on ApiException {
+        // بلا اتصال: لا اقتراح
+      }
+    });
+  }
+
+  Future<void> _pickTime() async {
+    final now = TimeOfDay.now();
+    final parts = _t.time.split(':');
+    final t = await showTimePicker(
+      context: context,
+      initialTime: parts.length == 2 ? TimeOfDay(hour: int.tryParse(parts[0]) ?? now.hour, minute: int.tryParse(parts[1]) ?? now.minute) : now,
+    );
+    if (t != null && mounted) setState(() => _t.time = '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}');
+  }
+
+  // ── الطاولات والطلبات المفتوحة ──
   Future<void> _openTables() async {
     final id = _registerId;
     if (id == null) return;
@@ -288,6 +656,7 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
       context: context,
       builder: (_) => _TablesDialog(registerId: id),
     );
+    _refreshRestaurant();
     if (picked == null || !mounted) return;
     if (picked.order != null) {
       if (!await _confirmDiscard()) return;
@@ -302,43 +671,67 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
     );
     if (guests == null || !mounted) return;
     setState(() {
-      _order = null;
-      _table = t;
-      _guests = guests;
-      _service = 'dine_in';
+      _t
+        ..order = null
+        ..table = t
+        ..guests = guests
+        ..service = 'dine_in';
     });
   }
 
-  /// طلب محفوظ (طاولة أو سفري مفتوح) يُحمّل في السلة: يُعدَّل ويُرسل الفرق للمطبخ، أو يُدفع ويُغلق
+  /// طلب محفوظ (طاولة أو سفري مفتوح) يُحمّل في الفاتورة الحالية: يُعدَّل ويُرسل الفرق للمطبخ، أو يُدفع ويُغلق
   void _useOrder(Map<String, dynamic> o) {
     final byId = {for (final p in _items) p.id: p};
-    setState(() {
-      _order = o;
-      _service = '${o['service']}';
-      _guests = (o['guests'] as num?)?.toInt();
-      final d = (o['delivery'] as Map?) ?? const {};
-      _cName.text = '${d['name'] ?? ''}';
-      _cPhone.text = '${d['phone'] ?? ''}';
-      _cAddress.text = '${d['address'] ?? ''}';
-      _table = o['table_id'] == null ? null : {'id': o['table_id'], 'name': o['place']};
-      _lines
-        ..clear()
-        ..addAll(
-          (o['items'] as List).map((i) {
-            final q = _d(i['quantity']);
-            return OrderLine(
-              productId: i['product_id'],
-              name: '${i['name']}',
-              unitPrice: byId[i['product_id']]?.price ?? _d(i['price']),
-              quantity: q,
-              note: '${i['note'] ?? ''}',
-              mods: orderMods(i['modifiers']),
-              sent: _d(i['sent'] ?? q),
-              product: byId[i['product_id']],
-            );
-          }),
+    final d = (o['delivery'] as Map?) ?? const {};
+    final t = PosTicket('${o['service']}')
+      ..order = o
+      ..guests = (o['guests'] as num?)?.toInt()
+      ..name = '${d['name'] ?? ''}'
+      ..phone = '${d['phone'] ?? ''}'
+      ..address = '${d['address'] ?? ''}'
+      ..landmark = '${d['landmark'] ?? ''}'
+      ..time = '${d['time'] ?? ''}'
+      ..lat = (d['lat'] as num?)?.toDouble()
+      ..lng = (d['lng'] as num?)?.toDouble()
+      ..zone = d['zone'] as String?
+      ..table = o['table_id'] == null ? null : {'id': o['table_id'], 'name': o['place']};
+    if (o['party_id'] is int) t.customer = Customer(o['party_id'] as int, '${o['party'] ?? ''}', d['phone']?.toString(), null);
+    t.lines.addAll(
+      (o['items'] as List).map((i) {
+        final q = _d(i['quantity']);
+        return OrderLine(
+          productId: i['product_id'],
+          name: '${i['name']}',
+          unitPrice: byId[i['product_id']]?.price ?? _d(i['price']),
+          quantity: q,
+          note: '${i['note'] ?? ''}',
+          mods: orderMods(i['modifiers']),
+          sent: _d(i['sent'] ?? q),
+          product: byId[i['product_id']],
         );
+      }),
+    );
+    setState(() {
+      _tabs[_cur] = t;
+      _bind();
     });
+  }
+
+  /// إلغاء الطلب المفتوح المحمّل (ما وصل المطبخ يحتاج صلاحية الموافقة، والخادم يتحقق)
+  Future<void> _cancelOrder() async {
+    final o = _t.order;
+    if (o == null) return;
+    if (!await _confirm(trf('إلغاء الطلب #:n؟', {'n': '${o['number']}'}), tr('يُلغى الطلب ويُبلَّغ المطبخ بما وصله منه.'), tr('إلغاء الطلب'))) return;
+    if (!mounted) return;
+    try {
+      await context.read<AppState>().api.cancelRestaurantOrder('${o['key']}', (o['revision'] as num?)?.toInt() ?? 0);
+      if (!mounted) return;
+      toast(context, trf('أُلغي الطلب #:n.', {'n': '${o['number']}'}));
+      _newOrder();
+      _refreshRestaurant();
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.message);
+    }
   }
 
   List<Map<String, dynamic>> get _orderItems => [
@@ -346,21 +739,30 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
   ];
 
   /// الطلب كما يُغلق بالفاتورة (الخادم يرسل للمطبخ ما لم يصله في المعاملة نفسها)
-  Map<String, dynamic> get _restaurant => {'service': _service, 'order_id': ?_order?['id'], 'revision': ?_order?['revision'], 'table_id': ?_table?['id'], 'guests': ?_guests, 'delivery': ?_delivery, 'items': _orderItems};
+  Map<String, dynamic> get _restaurant => {
+    'service': _service,
+    'order_id': ?_t.order?['id'],
+    'revision': ?_t.order?['revision'],
+    'table_id': ?_t.table?['id'],
+    'guests': ?_t.guests,
+    'delivery': ?_delivery,
+    'items': _orderItems,
+  };
 
-  /// إرسال للمطبخ قبل الدفع (الطاولات): يحفظ الطلب ويطبع تذاكره على الجهاز إن كانت الطباعة من الجهاز
+  /// إرسال للمطبخ قبل الدفع: يحفظ الطلب (يظهر في «الطلبات» لكل أجهزة الفرع) ويطبع تذاكره على الجهاز إن كانت الطباعة من الجهاز
   Future<void> _sendToKitchen() async {
     if (_lines.isEmpty) return;
     if (_missing case final m?) return toast(context, m);
     setState(() => _busy = true);
     final app = context.read<AppState>();
     try {
-      final o = _order;
+      final o = _t.order;
       final r = await app.api.sendRestaurantOrder({
         'cash_register_id': _registerId,
         'service': _service,
-        'table_id': _table?['id'],
-        'guests': _guests,
+        'table_id': _t.table?['id'],
+        'guests': _t.guests,
+        'party_id': ?_t.customer?.id,
         'delivery': ?_delivery,
         'revision': o?['revision'],
         'items': _orderItems,
@@ -368,39 +770,79 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
       if (!mounted) return;
       final saved = (r['order'] as Map).cast<String, dynamic>();
       toast(context, saved['held'] == true ? trf('حُفظ الطلب #:n. يصل المطبخ بعد الدفع.', {'n': '${saved['number']}'}) : trf('أُرسل الطلب #:n إلى المطبخ.', {'n': '${saved['number']}'}));
+      // الفاتورة تبدأ من جديد قبل الطباعة، فلا تنتظر الشاشة الطابعة
+      _newOrder();
+      _refreshRestaurant();
+      setState(() => _busy = false);
       await _printKitchen(r['ticket_keys'], r['kitchen_print']);
-      if (mounted) _newOrder();
     } on ApiException catch (e) {
       if (mounted) toast(context, e.message);
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted && _busy) setState(() => _busy = false);
     }
   }
 
   Future<void> _printKitchen(dynamic keys, dynamic where) async {
     final app = context.read<AppState>();
-    if (where != 'device' || keys is! List || keys.isEmpty || !app.printer.ready) return;
+    // تلقائيًا كإيصال الفاتورة: طابعة الجهاز مضبوطة والطباعة التلقائية مفعّلة (نافذة طباعة النظام لا تُفتح وحدها)
+    if (where != 'device' || keys is! List || keys.isEmpty || !app.printer.ready || !app.printer.autoPrint) return;
     for (final k in keys) {
       if (!mounted) return;
       await printWithFeedback(context, () => app.printOnDevice('kitchen', '$k'));
     }
   }
 
-  Future<void> _pay() async {
+  Future<void> _pay({bool direct = false}) async {
     if (_lines.isEmpty) return;
     if (_missing case final m?) return toast(context, m);
     final sale = await showDialog<Map<String, dynamic>>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => _PayDialog(registerId: _registerId!, items: _orderItems, restaurant: _restaurant, place: _place, estimate: _total),
+      builder: (_) => _PayDialog(registerId: _registerId!, items: _orderItems, restaurant: _restaurant, place: _place, estimate: _total, customer: _t.customer, note: _t.note, direct: direct),
     );
     if (sale == null || !mounted) return;
-    _newOrder();
-    _refreshSoldOut();
+    if (sale['offline'] != true) _lastSale = {'key': sale['key'], 'number': sale['number'], 'total': sale['total']};
+    // الفاتورة المدفوعة تُغلق: تبويبها يُحذف إن كانت هناك فواتير أخرى، وإلا يبدأ من جديد
+    if (_tabs.length > 1) {
+      setState(() {
+        _tabs.removeAt(_cur);
+        _cur = _cur.clamp(0, _tabs.length - 1);
+        _bind();
+      });
+    } else {
+      _newOrder();
+    }
+    _cartOpen = false;
+    _refreshRestaurant();
     await showDialog(
       context: context,
       builder: (_) => _DoneDialog(sale: sale, onKitchen: () => _printKitchen(sale['kitchen_keys'], sale['kitchen_print'])),
     );
+  }
+
+  Future<void> _reprintLast() async {
+    final s = _lastSale;
+    if (s == null) return toast(context, tr('لا توجد فاتورة صدرت من هذا الجهاز بعد.'));
+    final app = context.read<AppState>();
+    if (!app.printer.available) return toast(context, tr('اضبط الطابعة أولًا من «العمليات» ← إعداد الطابعة.'));
+    await printWithFeedback(context, () => app.printOnDevice('invoice', '${s['key']}', reprint: true));
+  }
+
+  Future<void> _editInvoiceNote() async {
+    final ctrl = TextEditingController(text: _t.note);
+    final note = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(tr('ملاحظة على الفاتورة')),
+        content: TextField(controller: ctrl, autofocus: true, maxLength: 500, maxLines: 3, minLines: 1),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('إلغاء'))),
+          FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: Text(tr('حفظ'))),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (note != null) setState(() => _t.note = note);
   }
 
   /// البيع المحفوظ على الجهاز: مزامنته الآن، والمرفوض من الخادم بسببه (يُعاد أو يُحذف بعد تسجيله يدويًا)
@@ -461,16 +903,12 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
   }
 
   static Map<String, String> get _services => {'dine_in': tr('محلي'), 'takeaway': tr('سفري'), 'pickup': tr('استلام'), 'delivery': tr('توصيل')};
-  static const _serviceIcons = {
-    'dine_in': Icons.local_cafe_outlined,
-    'takeaway': Icons.takeout_dining_outlined,
-    'pickup': Icons.storefront_outlined,
-    'delivery': Icons.delivery_dining_outlined,
-  };
+  static const _serviceIcons = {'dine_in': Icons.local_cafe_outlined, 'takeaway': Icons.takeout_dining_outlined, 'pickup': Icons.storefront_outlined, 'delivery': Icons.delivery_dining_outlined};
 
   String get _place {
-    if (_order != null) return '#${_order!['number']} · ${_order!['place'] ?? _services[_service] ?? ''}';
-    if (_table != null) return '${_table!['name']}';
+    final o = _t.order;
+    if (o != null) return '#${o['number']} · ${o['place'] ?? _services[_service] ?? ''}';
+    if (_t.table != null) return '${_t.table!['name']}';
     return _services[_service] ?? '';
   }
 
@@ -484,104 +922,353 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
       );
     }
     if (app.tabletLocked) return const TabletLockView();
-    final width = MediaQuery.sizeOf(context).width;
-    final cartWidth = width >= 1200 ? 400.0 : 340.0;
+    if (_tabs.isEmpty) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    final size = MediaQuery.sizeOf(context);
+    final phone = size.width < 760;
+    // التصنيفات عمود جانبي كما في الويب، إلا إذا اختار الصندوق صفًا أعلى الأصناف، أو ضاقت الشاشة
+    final catSide = !app.register!.catTop && size.width >= 1100 && _categories.isNotEmpty;
+    final cartWidth = size.width >= 1500 ? 440.0 : (size.width >= 1200 ? 400.0 : 350.0);
+    Widget body;
+    if (phone) {
+      body = _cartOpen
+          ? PopScope(
+              canPop: false,
+              onPopInvokedWithResult: (didPop, _) => didPop ? null : setState(() => _cartOpen = false),
+              child: Column(
+                children: [
+                  _phoneCartBar(c),
+                  Expanded(child: _cart(app, c)),
+                ],
+              ),
+            )
+          : Column(
+              children: [
+                _header(app, c, compact: true),
+                _searchRow(c),
+                _categoryStrip(c),
+                Expanded(child: _grid(c)),
+                _phoneTotalBar(app, c),
+              ],
+            );
+    } else {
+      body = Column(
+        children: [
+          _header(app, c),
+          Expanded(
+            child: Row(
+              children: [
+                if (catSide) ...[SizedBox(width: size.width >= 1500 ? 190 : 160, child: _categoryColumn(c)), VerticalDivider(width: 1, color: c.outlineVariant)],
+                Expanded(
+                  child: Column(
+                    children: [
+                      _searchRow(c),
+                      if (!catSide) _categoryStrip(c),
+                      Expanded(child: _grid(c)),
+                    ],
+                  ),
+                ),
+                VerticalDivider(width: 1, color: c.outlineVariant),
+                SizedBox(width: cartWidth, child: _cart(app, c)),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
     return Listener(
       onPointerDown: (_) => _touch(),
-      child: Scaffold(
-        body: SafeArea(
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  children: [
-                    _topBar(app, c),
-                    _categoryStrip(c),
-                    Expanded(child: _grid(c)),
-                  ],
-                ),
-              ),
-              VerticalDivider(width: 1, color: c.outlineVariant),
-              SizedBox(width: cartWidth, child: _cart(app, c)),
-            ],
-          ),
-        ),
-      ),
+      child: Scaffold(body: SafeArea(child: body)),
     );
   }
 
-  Widget _topBar(AppState app, ColorScheme c) {
-    final tables = _tablesOn(app);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+  // ── الشريط العلوي ──
+  Widget _header(AppState app, ColorScheme c, {bool compact = false}) {
+    final r = app.register!;
+    final logo = app.user?.logo;
+    final since = r.openedAt == null ? null : _time(r.openedAt!.toIso8601String());
+    final identity = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(10),
+          child: logo != null
+              ? Container(
+                  width: 44,
+                  height: 44,
+                  color: Colors.white,
+                  padding: const EdgeInsets.all(3),
+                  child: Image.network(logo, fit: BoxFit.contain, errorBuilder: (_, _, _) => const BrandMark(size: 38)),
+                )
+              : const BrandMark(size: 40),
+        ),
+        const SizedBox(width: 10),
+        Flexible(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: compact ? 220 : (MediaQuery.sizeOf(context).width >= 1500 ? 260 : 190)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  app.user?.establishment ?? '',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+                ),
+                Text(
+                  [r.branch.name, r.name].join(' · '),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12, color: c.onSurfaceVariant),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+    final registerChip = ActionChip(
+      tooltip: tr('تغيير الصندوق'),
+      avatar: Container(
+        width: 9,
+        height: 9,
+        decoration: BoxDecoration(color: r.isOpen ? Colors.green.shade600 : c.outline, shape: BoxShape.circle),
+      ),
+      label: Text(since == null ? r.name : '${r.name} · $since', style: const TextStyle(fontWeight: FontWeight.w600)),
+      onPressed: () => pickRegister(context),
+    );
+    final orders = _openOrders + _parked.length;
+    final ordersMenu = PopupMenuButton<String>(
+      tooltip: tr('الطلبات'),
+      onSelected: (v) => v == 'tables' ? _openTables() : _showParked(),
+      itemBuilder: (_) => [
+        PopupMenuItem(
+          value: 'tables',
+          child: ListTile(leading: const Icon(Icons.table_restaurant_outlined), title: Text(_tablesOn(app) ? tr('الطاولات والطلبات') : tr('الطلبات المفتوحة')), trailing: _count0(_openOrders, c)),
+        ),
+        PopupMenuItem(
+          value: 'parked',
+          child: ListTile(leading: const Icon(Icons.pause_circle_outline_rounded), title: Text(tr('الفواتير المعلقة')), trailing: _count0(_parked.length, c)),
+        ),
+      ],
+      child: _MenuPill(icon: Icons.receipt_long_outlined, label: compact ? null : tr('الطلبات'), badge: orders),
+    );
+    final opsMenu = PopupMenuButton<String>(
+      tooltip: tr('العمليات'),
+      onSelected: (v) {
+        switch (v) {
+          case 'invoices':
+            Navigator.push(context, MaterialPageRoute(builder: (_) => const PosInvoicesScreen()));
+          case 'last':
+            _reprintLast();
+          case 'sessions':
+            Navigator.push(context, MaterialPageRoute(builder: (_) => const SessionsScreen()));
+          case 'printer':
+            Navigator.push(context, MaterialPageRoute(builder: (_) => const PrinterSettingsScreen()));
+          case 'reload':
+            _start(_registerId!);
+          case 'setup':
+            _askSetup(force: true);
+        }
+      },
+      itemBuilder: (_) => [
+        PopupMenuItem(
+          value: 'invoices',
+          child: ListTile(leading: const Icon(Icons.receipt_outlined), title: Text(tr('الفواتير'))),
+        ),
+        PopupMenuItem(
+          value: 'last',
+          child: ListTile(leading: const Icon(Icons.print_outlined), title: Text(tr('طباعة آخر فاتورة'))),
+        ),
+        PopupMenuItem(
+          value: 'sessions',
+          child: ListTile(leading: const Icon(Icons.schedule_rounded), title: Text(tr('الوردية / الإغلاق'))),
+        ),
+        const PopupMenuDivider(),
+        PopupMenuItem(
+          value: 'printer',
+          child: ListTile(leading: const Icon(Icons.settings_outlined), title: Text(tr('إعداد الطابعة'))),
+        ),
+        PopupMenuItem(
+          value: 'reload',
+          child: ListTile(leading: const Icon(Icons.refresh_rounded), title: Text(tr('تحديث القائمة'))),
+        ),
+        if (_dineIn)
+          PopupMenuItem(
+            value: 'setup',
+            child: ListTile(leading: const Icon(Icons.tune_rounded), title: Text(tr('إعداد الجهاز'))),
+          ),
+      ],
+      child: compact ? const Padding(padding: EdgeInsets.all(8), child: Icon(Icons.more_vert_rounded)) : _MenuPill(icon: Icons.apps_rounded, label: tr('العمليات')),
+    );
+    final status = <Widget>[
+      if (app.offlineSales.count > 0)
+        ActionChip(
+          avatar: Icon(app.offlineSales.failed > 0 ? Icons.error_outline_rounded : Icons.cloud_upload_outlined, size: 18),
+          label: Text(trf(':n بانتظار المزامنة', {'n': app.offlineSales.count})),
+          onPressed: _showQueue,
+        )
+      else if (_offlineMenu)
+        Chip(avatar: const Icon(Icons.cloud_off_rounded, size: 18), label: Text(tr('دون اتصال'))),
+    ];
+    final user = ActionChip(
+      avatar: const Icon(Icons.lock_outline_rounded, size: 18),
+      label: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 110),
+        child: Text(app.user?.name ?? '', maxLines: 1, overflow: TextOverflow.ellipsis),
+      ),
+      tooltip: tr('قفل الجهاز وتبديل الموظف'),
+      onPressed: app.lockTablet,
+    );
+    if (compact) {
+      return Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 4, 0),
+            child: Row(
+              children: [
+                Expanded(child: identity),
+                ordersMenu,
+                opsMenu,
+              ],
+            ),
+          ),
+          SizedBox(
+            height: 50,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              children: [registerChip, const SizedBox(width: 6), ..._tabChips(c), ...status],
+            ),
+          ),
+        ],
+      );
+    }
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: c.outlineVariant)),
+      ),
       child: Row(
         children: [
+          identity,
+          const SizedBox(width: 14),
           Expanded(
-            child: TextField(
-              controller: _search,
-              decoration: InputDecoration(
-                prefixIcon: const Icon(Icons.search_rounded),
-                hintText: tr('ابحث باسم الصنف أو رقمه'),
-                isDense: true,
-                suffixIcon: _q.isEmpty
-                    ? null
-                    : IconButton(
-                        onPressed: () {
-                          _search.clear();
-                          _q = '';
-                          _load();
-                        },
-                        icon: const Icon(Icons.close_rounded),
-                      ),
-              ),
-              onChanged: (v) {
-                _debounce?.cancel();
-                _debounce = Timer(const Duration(milliseconds: 300), () {
-                  _q = v.trim();
-                  _load();
-                });
-              },
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(children: _tabChips(c)),
             ),
           ),
-          const SizedBox(width: 10),
-          if (app.offlineSales.count > 0) ...[
-            ActionChip(
-              avatar: Icon(app.offlineSales.failed > 0 ? Icons.error_outline_rounded : Icons.cloud_upload_outlined, size: 18),
-              label: Text(trf(':n بانتظار المزامنة', {'n': app.offlineSales.count})),
-              onPressed: _showQueue,
-            ),
-            const SizedBox(width: 6),
-          ] else if (_offlineMenu) ...[
-            Chip(avatar: const Icon(Icons.cloud_off_rounded, size: 18), label: Text(tr('دون اتصال'))),
-            const SizedBox(width: 6),
-          ],
-          if (tables) ...[FilledButton.tonalIcon(onPressed: _openTables, icon: const Icon(Icons.table_restaurant_outlined), label: Text(tr('الطاولات'))), const SizedBox(width: 6)],
-          ActionChip(avatar: const Icon(Icons.lock_outline_rounded, size: 18), label: Text(app.user?.name ?? ''), tooltip: tr('قفل الجهاز وتبديل الموظف'), onPressed: app.lockTablet),
-          const SizedBox(width: 4),
-          PopupMenuButton<String>(
-            tooltip: tr('المزيد'),
-            onSelected: (v) {
-              if (v == 'setup') _askSetup(force: true);
-              if (v == 'reload') {
-                _start(_registerId!);
-              }
-            },
-            itemBuilder: (_) => [
-              PopupMenuItem(
-                value: 'reload',
-                child: ListTile(leading: const Icon(Icons.refresh_rounded), title: Text(tr('تحديث القائمة'))),
-              ),
-              if (_dineIn)
-                PopupMenuItem(
-                  value: 'setup',
-                  child: ListTile(leading: const Icon(Icons.tune_rounded), title: Text(tr('إعداد الجهاز'))),
-                ),
-            ],
-          ),
+          const SizedBox(width: 8),
+          for (final w in status) ...[w, const SizedBox(width: 6)],
+          ordersMenu,
+          const SizedBox(width: 6),
+          opsMenu,
+          const SizedBox(width: 6),
+          registerChip,
+          const SizedBox(width: 6),
+          user,
         ],
       ),
     );
   }
+
+  static Widget? _count0(int n, ColorScheme c) => n == 0 ? null : Badge(label: Text('$n'));
+
+  /// تبويبات الفواتير: الرقم والإجمالي، والحالية بالحبر، و«+ فاتورة»
+  List<Widget> _tabChips(ColorScheme c) => [
+    for (final (i, t) in _tabs.indexed)
+      Padding(
+        padding: const EdgeInsetsDirectional.only(end: 6),
+        child: InputChip(
+          selected: i == _cur,
+          showCheckmark: false,
+          selectedColor: c.primary,
+          labelStyle: TextStyle(color: i == _cur ? c.onPrimary : null, fontWeight: FontWeight.w700),
+          label: Text(
+            [
+              t.order != null ? '#${t.order!['number']}' : trf('فاتورة :n', {'n': i + 1}),
+              if (t.lines.isNotEmpty) money(t.total),
+            ].join('  '),
+          ),
+          onPressed: () => _switchTab(i),
+          onDeleted: _tabs.length > 1 ? () => _closeTab(i) : null,
+          deleteIconColor: i == _cur ? c.onPrimary : null,
+          deleteButtonTooltipMessage: tr('إغلاق الفاتورة'),
+        ),
+      ),
+    if (_tabs.length < _maxTabs) ActionChip(avatar: const Icon(Icons.add_rounded, size: 18), label: Text(tr('فاتورة')), tooltip: tr('فاتورة جديدة'), onPressed: _newTab),
+  ];
+
+  Widget _searchRow(ColorScheme c) => Padding(
+    padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
+    child: TextField(
+      controller: _search,
+      decoration: InputDecoration(
+        prefixIcon: const Icon(Icons.search_rounded),
+        hintText: tr('ابحث باسم الصنف أو رقمه أو امسح الباركود'),
+        isDense: true,
+        suffixIcon: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (_q.isNotEmpty)
+              IconButton(
+                tooltip: tr('مسح البحث'),
+                onPressed: () {
+                  _search.clear();
+                  _q = '';
+                  _load();
+                },
+                icon: const Icon(Icons.close_rounded),
+              ),
+            IconButton(tooltip: tr('مسح الباركود بالكاميرا'), onPressed: _scan, icon: const Icon(Icons.qr_code_scanner_rounded)),
+          ],
+        ),
+      ),
+      onChanged: (v) {
+        _debounce?.cancel();
+        _debounce = Timer(const Duration(milliseconds: 300), () {
+          _q = v.trim();
+          _load();
+        });
+      },
+    ),
+  );
+
+  /// التصنيفات عمودًا بجانب الأصناف كما في نقطة البيع بالويب
+  Widget _categoryColumn(ColorScheme c) => ListView(
+    padding: const EdgeInsets.all(10),
+    children: [
+      for (final cat in [null, ..._categories])
+        Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Material(
+            color: _category == cat?.id ? c.primary : Colors.transparent,
+            borderRadius: BorderRadius.circular(12),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: () => setState(() => _pickCategory(cat?.id)),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
+                child: Row(
+                  children: [
+                    if (cat == null) ...[Icon(Icons.home_outlined, size: 20, color: _category == null ? c.onPrimary : c.onSurfaceVariant), const SizedBox(width: 8)],
+                    Expanded(
+                      child: Text(
+                        cat?.name ?? tr('الكل'),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontWeight: FontWeight.w700, color: _category == cat?.id ? c.onPrimary : null),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+    ],
+  );
 
   Widget _categoryStrip(ColorScheme c) {
     if (_categories.isEmpty) return const SizedBox(height: 4);
@@ -601,7 +1288,7 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
                 ),
                 selected: _category == cat?.id,
                 showCheckmark: false,
-                onSelected: (_) => _pickCategory(cat?.id),
+                onSelected: (_) => setState(() => _pickCategory(cat?.id)),
               ),
             ),
         ],
@@ -622,15 +1309,16 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
     }
     if (_loading && _items.isEmpty) return const Center(child: CircularProgressIndicator());
     if (_items.isEmpty) return EmptyState(icon: Icons.search_off_rounded, title: tr('لا توجد أصناف مطابقة'));
+    final phone = MediaQuery.sizeOf(context).width < 760;
     return RefreshIndicator(
       onRefresh: () async {
-        _refreshSoldOut();
+        _refreshRestaurant();
         await _load();
       },
       child: GridView.builder(
         controller: _scroll,
         padding: const EdgeInsets.fromLTRB(14, 6, 14, 24),
-        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 190, mainAxisExtent: 210, crossAxisSpacing: 12, mainAxisSpacing: 12),
+        gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: phone ? 180 : 200, mainAxisExtent: phone ? 200 : 220, crossAxisSpacing: 12, mainAxisSpacing: 12),
         itemCount: _items.length + (_more ? 1 : 0),
         itemBuilder: (_, i) {
           if (i >= _items.length) return const Center(child: CircularProgressIndicator());
@@ -641,99 +1329,135 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
     );
   }
 
-  Widget _cart(AppState app, ColorScheme c) {
-    final tables = _tablesOn(app);
-    final unsent = _order == null ? _lines.isNotEmpty : _lines.any((l) => l.quantity != l.sent) || _lines.length != (_order!['items'] as List).length;
-    return Column(
+  // ── الجوال: شريط الإجمالي، ورأس السلة ──
+  Widget _phoneTotalBar(AppState app, ColorScheme c) => Container(
+    padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+    decoration: BoxDecoration(
+      color: c.surface,
+      border: Border(top: BorderSide(color: c.outlineVariant)),
+    ),
+    child: Row(
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(14, 12, 14, 4),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  _place,
-                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+        Expanded(
+          child: InkWell(
+            onTap: () => setState(() => _cartOpen = true),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '$_place · ${trf(':n صنف', {'n': qty(_count)})}',
+                  style: TextStyle(fontSize: 12, color: c.onSurfaceVariant),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
-              ),
-              if (_lines.isNotEmpty || _table != null || _order != null)
-                IconButton(
-                  tooltip: tr('طلب جديد'),
-                  onPressed: () async {
-                    if (await _confirmDiscard()) _newOrder();
-                  },
-                  icon: const Icon(Icons.add_box_outlined),
+                Text(money(_total), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+              ],
+            ),
+          ),
+        ),
+        OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(minimumSize: const Size(0, 50)),
+          onPressed: () => setState(() => _cartOpen = true),
+          icon: const Icon(Icons.shopping_bag_outlined),
+          label: Text(tr('السلة')),
+        ),
+        const SizedBox(width: 8),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(0, 50),
+            textStyle: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+          ),
+          onPressed: _busy || _lines.isEmpty || !app.canSell ? null : _pay,
+          child: Text(tr('الدفع')),
+        ),
+      ],
+    ),
+  );
+
+  Widget _phoneCartBar(ColorScheme c) => Padding(
+    padding: const EdgeInsets.fromLTRB(4, 4, 12, 0),
+    child: Row(
+      children: [
+        IconButton(tooltip: tr('رجوع إلى الأصناف'), onPressed: () => setState(() => _cartOpen = false), icon: const BackButtonIcon()),
+        Expanded(
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(children: _tabChips(c)),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  // ── السلة ──
+  Widget _cart(AppState app, ColorScheme c) {
+    final tables = _tablesOn(app);
+    final o = _t.order;
+    final unsent = o == null ? _lines.isNotEmpty : _lines.any((l) => l.quantity != l.sent) || _lines.length != (o['items'] as List).length;
+    return Column(
+      children: [
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+            children: [
+              // العنوان للطاولة أو الطلب المحمّل فقط (النوع ظاهر في أزراره)، ومعه اختيار الطاولة لمحل بطاولات
+              if (_t.table != null || (tables && o == null))
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        _t.table != null ? _place : tr('طلب جديد'),
+                        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (tables && o == null && _t.table == null) TextButton.icon(onPressed: _openTables, icon: const Icon(Icons.table_restaurant_outlined, size: 20), label: Text(tr('اختر الطاولة'))),
+                  ],
+                ),
+              const SizedBox(height: 6),
+              if (o == null && _t.table == null) _serviceSwitch(),
+              if (o != null) _orderCard(o, c),
+              if (_t.table != null && o == null) _guestsRow(),
+              const SizedBox(height: 8),
+              _customerCard(c),
+              if (_contact && o == null) ...[const SizedBox(height: 8), _contactFields(c)],
+              const Divider(height: 22),
+              if (_lines.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 28),
+                  child: Column(
+                    children: [
+                      Icon(Icons.restaurant_menu_rounded, size: 40, color: c.onSurfaceVariant),
+                      const SizedBox(height: 8),
+                      Text(tr('الطلب فارغ'), style: const TextStyle(fontWeight: FontWeight.w700)),
+                      Text(tr('اضغط على الأصناف لإضافتها.'), style: TextStyle(color: c.onSurfaceVariant)),
+                    ],
+                  ),
+                )
+              else
+                for (final (i, l) in _lines.indexed) ...[_cartLine(l, i, c), if (i < _lines.length - 1) const Divider(height: 1)],
+              if (_t.note.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: InkWell(
+                    onTap: _editInvoiceNote,
+                    child: Row(
+                      children: [
+                        Icon(Icons.notes_rounded, size: 18, color: c.onSurfaceVariant),
+                        const SizedBox(width: 6),
+                        Expanded(child: Text(_t.note, maxLines: 2, overflow: TextOverflow.ellipsis)),
+                        IconButton(tooltip: tr('حذف الملاحظة'), onPressed: () => setState(() => _t.note = ''), icon: const Icon(Icons.close_rounded, size: 18)),
+                      ],
+                    ),
+                  ),
                 ),
             ],
           ),
         ),
-        if (_order == null && _table == null)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-            child: SizedBox(
-              width: double.infinity,
-              child: SegmentedButton<String>(
-                showSelectedIcon: false,
-                // ثلاثة أنواع فأكثر لا تتسع بأيقوناتها في عمود السلة، فيبقى الاسم كاملًا بلا أيقونة، ويصغر خطه إن ضاق
-                style: SegmentedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 6)),
-                segments: [
-                  // بترتيب الويب، وما يتيحه الفرع فقط
-                  for (final s in _services.keys.where(_allowed.contains))
-                    ButtonSegment(
-                      value: s,
-                      icon: _allowed.where(_services.containsKey).length > 2 ? null : Icon(_serviceIcons[s]),
-                      label: FittedBox(fit: BoxFit.scaleDown, child: Text(_services[s]!, maxLines: 1, softWrap: false)),
-                    ),
-                ],
-                selected: {_allowed.contains(_service) ? _service : _firstService},
-                onSelectionChanged: (s) => setState(() => _service = s.first),
-              ),
-            ),
-          ),
-        if (_order == null && _contact)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 6, 14, 0),
-            child: Column(
-              children: [
-                Row(
-                  children: [
-                    Expanded(child: _field(_cName, tr('اسم الزبون'), Icons.person_outline_rounded)),
-                    const SizedBox(width: 8),
-                    Expanded(child: _field(_cPhone, tr('الجوال'), Icons.phone_outlined, phone: true)),
-                  ],
-                ),
-                if (_service == 'delivery') ...[const SizedBox(height: 8), _field(_cAddress, tr('عنوان التوصيل'), Icons.location_on_outlined)],
-              ],
-            ),
-          ),
-        if (_table != null && _order == null)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
-            child: Row(
-              children: [
-                const Icon(Icons.groups_outlined, size: 20),
-                const SizedBox(width: 8),
-                Expanded(child: Text(trf(':n أشخاص', {'n': _guests ?? 1}))),
-                IconButton(onPressed: (_guests ?? 1) > 1 ? () => setState(() => _guests = (_guests ?? 1) - 1) : null, icon: const Icon(Icons.remove_rounded)),
-                IconButton(onPressed: () => setState(() => _guests = (_guests ?? 0) + 1), icon: const Icon(Icons.add_rounded)),
-              ],
-            ),
-          ),
-        const Divider(height: 12),
-        Expanded(
-          child: _lines.isEmpty
-              ? EmptyState(icon: Icons.restaurant_menu_rounded, title: tr('الطلب فارغ'), subtitle: tr('اضغط على الأصناف لإضافتها.'))
-              : ListView.separated(
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  itemCount: _lines.length,
-                  separatorBuilder: (_, _) => const Divider(height: 1),
-                  itemBuilder: (_, i) => _cartLine(_lines[i], i, c),
-                ),
-        ),
         Container(
-          padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
           decoration: BoxDecoration(
             border: Border(top: BorderSide(color: c.outlineVariant)),
           ),
@@ -741,30 +1465,73 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
             children: [
               Row(
                 children: [
-                  Text(trf(':n صنف', {'n': qty(_count)}), style: TextStyle(color: c.onSurfaceVariant)),
-                  const Spacer(),
-                  Text(money(_total), style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
+                  Text(tr('الإجمالي'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      trf(':n صنف', {'n': qty(_count)}),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: c.onSurfaceVariant),
+                    ),
+                  ),
+                  Flexible(
+                    flex: 3,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(money(_total), style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900)),
+                    ),
+                  ),
                 ],
               ),
               const SizedBox(height: 10),
-              // الطاولات: الإرسال للمطبخ قبل الدفع في سطر مستقل فوق «الدفع»
-              if (tables && (_table != null || _order != null)) ...[
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-                  onPressed: _busy || !unsent ? null : _sendToKitchen,
-                  icon: const Icon(Icons.soup_kitchen_outlined),
-                  label: Text(tr('إرسال للمطبخ')),
+              Row(
+                children: [
+                  Expanded(child: _smallBtn(tr('مسح'), Icons.delete_sweep_outlined, _t.isBlank ? null : _clear)),
+                  const SizedBox(width: 6),
+                  Expanded(child: _smallBtn(tr('تعليق'), Icons.pause_circle_outline_rounded, _lines.isEmpty || o != null ? null : _park)),
+                  const SizedBox(width: 6),
+                  Expanded(child: _smallBtn(tr('المعلقة'), Icons.inventory_2_outlined, _showParked, badge: _parked.length)),
+                  const SizedBox(width: 6),
+                  IconButton.outlined(tooltip: tr('ملاحظة على الفاتورة'), onPressed: _editInvoiceNote, icon: const Icon(Icons.edit_note_rounded)),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size.fromHeight(56),
+                        side: BorderSide(color: c.onSurface, width: 2),
+                        textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                      ),
+                      onPressed: _busy || !unsent ? null : _sendToKitchen,
+                      icon: const Icon(Icons.soup_kitchen_outlined),
+                      label: FittedBox(child: Text(tr('إرسال للمطبخ'))),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size.fromHeight(56),
+                        textStyle: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                      ),
+                      onPressed: _busy || _lines.isEmpty || !app.canSell ? null : _pay,
+                      icon: const Icon(Icons.payments_outlined),
+                      label: Text(tr('الدفع')),
+                    ),
+                  ),
+                ],
+              ),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton.icon(
+                  onPressed: _busy || _lines.isEmpty || !app.canSell ? null : () => _pay(direct: true),
+                  icon: const Icon(Icons.bolt_rounded, size: 18),
+                  label: Text(tr('إصدار مباشر نقدًا')),
                 ),
-                const SizedBox(height: 8),
-              ],
-              FilledButton.icon(
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size.fromHeight(56),
-                  textStyle: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
-                ),
-                onPressed: _busy || _lines.isEmpty || !app.canSell ? null : _pay,
-                icon: const Icon(Icons.payments_outlined),
-                label: Text(tr('الدفع')),
               ),
             ],
           ),
@@ -773,15 +1540,325 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
     );
   }
 
-  Widget _field(TextEditingController ctl, String label, IconData icon, {bool phone = false}) => TextField(
-        controller: ctl,
-        keyboardType: phone ? TextInputType.phone : TextInputType.text,
-        textInputAction: TextInputAction.next,
-        decoration: InputDecoration(isDense: true, labelText: label, prefixIcon: Icon(icon, size: 20), border: const OutlineInputBorder()),
+  Widget _smallBtn(String label, IconData icon, VoidCallback? onTap, {int badge = 0}) => OutlinedButton(
+    style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(44), padding: const EdgeInsets.symmetric(horizontal: 6)),
+    onPressed: onTap,
+    child: FittedBox(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 18),
+          const SizedBox(width: 4),
+          Text(label),
+          if (badge > 0) ...[const SizedBox(width: 4), Badge(label: Text('$badge'))],
+        ],
+      ),
+    ),
+  );
+
+  Widget _serviceSwitch() => SizedBox(
+    width: double.infinity,
+    child: SegmentedButton<String>(
+      showSelectedIcon: false,
+      // ثلاثة أنواع فأكثر لا تتسع بأيقوناتها في عمود السلة، فيبقى الاسم كاملًا بلا أيقونة، ويصغر خطه إن ضاق
+      style: SegmentedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 6), minimumSize: const Size(0, 48)),
+      segments: [
+        // بترتيب الويب، وما يتيحه الفرع فقط
+        for (final s in _services.keys.where(_allowed.contains))
+          ButtonSegment(
+            value: s,
+            icon: _allowed.where(_services.containsKey).length > 2 ? null : Icon(_serviceIcons[s]),
+            label: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(_services[s]!, maxLines: 1, softWrap: false, style: const TextStyle(fontWeight: FontWeight.w700)),
+            ),
+          ),
+      ],
+      selected: {_allowed.contains(_service) ? _service : _firstService},
+      onSelectionChanged: (s) => _setService(s.first),
+    ),
+  );
+
+  Widget _guestsRow() => Row(
+    children: [
+      const Icon(Icons.groups_outlined, size: 20),
+      const SizedBox(width: 8),
+      Expanded(child: Text(trf(':n أشخاص', {'n': _t.guests ?? 1}))),
+      IconButton(onPressed: (_t.guests ?? 1) > 1 ? () => setState(() => _t.guests = (_t.guests ?? 1) - 1) : null, icon: const Icon(Icons.remove_rounded)),
+      IconButton(onPressed: () => setState(() => _t.guests = (_t.guests ?? 0) + 1), icon: const Icon(Icons.add_rounded)),
+    ],
+  );
+
+  /// الطلب المفتوح المحمّل: رقمه ونوعه وعميله، وطلب جديد (يبقى الطلب مفتوحًا) وإلغاؤه
+  Widget _orderCard(Map<String, dynamic> o, ColorScheme c) => Container(
+    padding: const EdgeInsets.fromLTRB(12, 10, 6, 4),
+    decoration: BoxDecoration(
+      border: Border.all(color: c.outline),
+      borderRadius: BorderRadius.circular(12),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(trf('طلب رقم :n', {'n': '${o['number']}'}), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+        Text(
+          [o['service_label'] ?? _services[_service], o['party'], o['user'] is Map ? o['user']['name'] : null].where((v) => v != null && '$v'.isNotEmpty).join(' · '),
+          style: TextStyle(color: c.onSurfaceVariant, fontSize: 13),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        Row(
+          children: [
+            TextButton(onPressed: _newOrder, child: Text(tr('طلب جديد'))),
+            const Spacer(),
+            TextButton(
+              style: TextButton.styleFrom(foregroundColor: c.error),
+              onPressed: _cancelOrder,
+              child: Text(tr('إلغاء الطلب')),
+            ),
+          ],
+        ),
+      ],
+    ),
+  );
+
+  /// العميل كما في التجزئة: اختياره أو إضافته، ثم يُعبّأ الجوال والاسم والعنوان من ملفه
+  Widget _customerCard(ColorScheme c) {
+    final cu = _t.customer;
+    if (cu == null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(46), alignment: AlignmentDirectional.centerStart),
+            onPressed: _chooseCustomer,
+            icon: const Icon(Icons.person_add_alt_outlined),
+            label: Text(tr('اختيار العميل أو إضافته')),
+          ),
+          if (_phoneMatch != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: ActionChip(
+                avatar: const Icon(Icons.how_to_reg_outlined, size: 18),
+                label: Text(trf('عميل مسجل بهذا الجوال: :n', {'n': _phoneMatch!.name}), overflow: TextOverflow.ellipsis),
+                onPressed: () => _setCustomer(_phoneMatch!),
+              ),
+            ),
+        ],
       );
+    }
+    return Container(
+      padding: const EdgeInsets.fromLTRB(10, 6, 4, 6),
+      decoration: BoxDecoration(
+        border: Border.all(color: c.outlineVariant),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          CircleAvatar(
+            radius: 18,
+            backgroundColor: c.primary,
+            child: Text(
+              cu.name.isEmpty ? '?' : cu.name.characters.first,
+              style: TextStyle(color: c.onPrimary, fontWeight: FontWeight.w800),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: InkWell(
+              onTap: _chooseCustomer,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    cu.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                  if ((cu.phone ?? '').isNotEmpty)
+                    Text(
+                      cu.phone!,
+                      textDirection: TextDirection.ltr,
+                      style: TextStyle(color: c.onSurfaceVariant, fontSize: 13),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          if (_contact && _t.order == null)
+            IconButton(tooltip: tr('تعديل جوال المستلم واسمه'), isSelected: _editContact, onPressed: () => setState(() => _editContact = !_editContact), icon: const Icon(Icons.edit_outlined)),
+          IconButton(tooltip: tr('تغيير العميل'), onPressed: _chooseCustomer, icon: const Icon(Icons.swap_horiz_rounded)),
+          IconButton(tooltip: tr('إزالة العميل'), onPressed: _removeCustomer, icon: const Icon(Icons.close_rounded)),
+        ],
+      ),
+    );
+  }
+
+  /// الاستلام: الجوال والاسم ووقت الاستلام. التوصيل: الجوال والاسم، وعناوين العميل المحفوظة، والعنوان والخريطة، والعلامة المميزة
+  Widget _contactFields(ColorScheme c) {
+    final delivery = _service == 'delivery';
+    final saved = _addresses ?? const <SavedAddress>[];
+    final picked = saved.where((a) => '${a['id']}' == _t.addressId).firstOrNull;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // مع عميل مختار يُؤخذ الجوال والاسم من ملفه، ويُعدَّلان لمستلم آخر من زر القلم في بطاقته
+        if (_t.customer == null || _editContact)
+          Row(
+            children: [
+              Expanded(child: _field(_cPhone, tr('جوال العميل'), Icons.phone_outlined, phone: true)),
+              const SizedBox(width: 8),
+              Expanded(child: _field(_cName, tr('اسم المستلم'), Icons.person_outline_rounded)),
+            ],
+          ),
+        if (!delivery) ...[
+          if (_t.customer == null || _editContact) const SizedBox(height: 8),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(46), alignment: AlignmentDirectional.centerStart),
+            onPressed: _pickTime,
+            icon: const Icon(Icons.schedule_rounded),
+            label: Text(_t.time.isEmpty ? tr('وقت الاستلام (اختياري)') : trf('وقت الاستلام: :t', {'t': _t.time})),
+          ),
+        ],
+        if (delivery) ...[
+          if (_t.customer != null) ...[
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(tr('عنوان التوصيل'), style: const TextStyle(fontWeight: FontWeight.w700)),
+                ),
+                // العنوان المختار سطر واحد، والقائمة تُفتح بـ«تغيير» فلا تدفع الأصناف بعيدًا
+                if (picked != null && !_allAddresses && saved.length > 1) TextButton(onPressed: () => setState(() => _allAddresses = true), child: Text(trf('تغيير (:n)', {'n': saved.length}))),
+                if (picked != null)
+                  IconButton(
+                    tooltip: tr('عنوان آخر أو من الخريطة'),
+                    onPressed: () => setState(() {
+                      _t
+                        ..addressId = null
+                        ..lat = null
+                        ..lng = null
+                        ..zone = null;
+                      _binding = true;
+                      _cAddress.text = _t.address = '';
+                      _binding = false;
+                    }),
+                    icon: const Icon(Icons.edit_location_alt_outlined),
+                  ),
+                // بلا عنوان مختار يتسع الرأس لاسم الزر، ومعه يبقى أيقونة فلا يزدحم العمود
+                if (picked == null)
+                  TextButton.icon(onPressed: _newAddress, icon: const Icon(Icons.add_rounded, size: 18), label: Text(tr('عنوان جديد')))
+                else
+                  IconButton(tooltip: tr('عنوان جديد'), onPressed: _newAddress, icon: const Icon(Icons.add_location_alt_outlined)),
+              ],
+            ),
+            if (_addresses == null)
+              const LinearProgressIndicator(minHeight: 2)
+            else if (saved.isEmpty)
+              Text(tr('لا توجد عناوين محفوظة لهذا العميل. أضف عنوانًا أو حدده على الخريطة.'), style: TextStyle(fontSize: 12, color: c.onSurfaceVariant))
+            else
+              for (final a in (picked != null && !_allAddresses ? [picked] : saved)) Padding(padding: const EdgeInsets.only(bottom: 6), child: _addressTile(a, c)),
+          ],
+          // بلا عنوان محفوظ مختار: العنوان يُكتب أو يُحدد من الخريطة
+          if (picked == null) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(child: _field(_cAddress, tr('عنوان التوصيل (الحي، الشارع)'), Icons.location_on_outlined)),
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 48),
+                    side: _t.lat != null ? BorderSide(color: c.onSurface, width: 2) : null,
+                  ),
+                  onPressed: _map,
+                  icon: const Icon(Icons.map_outlined),
+                  label: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 90),
+                    child: FittedBox(child: Text(tr('الخريطة'))),
+                  ),
+                ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 8),
+          _field(_cMark, tr('علامة مميزة (اختياري)، مثل: بجوار المسجد'), Icons.flag_outlined),
+          if (_t.lat != null && picked == null)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Row(
+                children: [
+                  const Icon(Icons.location_on_rounded, size: 18),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(_t.zone != null ? trf('منطقة :z', {'z': _t.zone!}) : tr('حُدد الموقع على الخريطة'), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                  ),
+                  TextButton(
+                    onPressed: () => setState(() {
+                      _t
+                        ..lat = null
+                        ..lng = null
+                        ..zone = null;
+                    }),
+                    child: Text(tr('إزالة')),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ],
+    );
+  }
+
+  Widget _addressTile(SavedAddress a, ColorScheme c) {
+    final on = _t.addressId == '${a['id']}';
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: () => setState(() {
+        _useAddress(a);
+        _allAddresses = false;
+      }),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: on ? c.onSurface : c.outlineVariant, width: on ? 2 : 1),
+        ),
+        child: Row(
+          children: [
+            Icon(on ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded, size: 20),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text([a['label'], if (a['default'] == true) tr('الافتراضي')].whereType<Object>().join(' · '), style: const TextStyle(fontWeight: FontWeight.w700)),
+                  if ('${a['line'] ?? ''}'.isNotEmpty)
+                    Text(
+                      '${a['line']}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12, color: c.onSurfaceVariant),
+                    ),
+                ],
+              ),
+            ),
+            if (a['pin'] == true) Icon(Icons.location_on_outlined, size: 18, color: c.onSurfaceVariant),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _field(TextEditingController ctl, String label, IconData icon, {bool phone = false}) => TextField(
+    controller: ctl,
+    keyboardType: phone ? TextInputType.phone : TextInputType.text,
+    textInputAction: TextInputAction.next,
+    decoration: InputDecoration(isDense: true, labelText: label, prefixIcon: Icon(icon, size: 20), border: const OutlineInputBorder()),
+  );
 
   Widget _cartLine(OrderLine l, int i, ColorScheme c) {
-    final locked = l.sent > 0 && l.quantity <= l.sent && _order != null;
+    final locked = l.sent > 0 && l.quantity <= l.sent && _t.order != null;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
@@ -794,8 +1871,8 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
                 Text(l.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
                 if (l.mods.isNotEmpty) Text(l.modsLabel, style: TextStyle(color: c.onSurfaceVariant, fontSize: 13)),
                 if (l.note.isNotEmpty) Text(trf('ملاحظة: :v', {'v': l.note}), style: TextStyle(color: c.onSurfaceVariant, fontSize: 13)),
-                if (_order != null && l.sent > 0) Text(l.quantity == l.sent ? tr('في المطبخ') : trf('في المطبخ :q', {'q': qty(l.sent)}), style: TextStyle(color: c.onSurfaceVariant, fontSize: 12)),
-                if (_order != null && l.sent == 0)
+                if (_t.order != null && l.sent > 0) Text(l.quantity == l.sent ? tr('في المطبخ') : trf('في المطبخ :q', {'q': qty(l.sent)}), style: TextStyle(color: c.onSurfaceVariant, fontSize: 12)),
+                if (_t.order != null && l.sent == 0)
                   Text(
                     tr('جديد'),
                     style: TextStyle(color: c.primary, fontSize: 12, fontWeight: FontWeight.w700),
@@ -809,6 +1886,36 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
             onSelected: (v) => v == 'note' ? _editNote(l) : setState(() => _lines.removeAt(i)),
             itemBuilder: (_) => [if (!locked) PopupMenuItem(value: 'note', child: Text(tr('ملاحظة للمطبخ'))), PopupMenuItem(value: 'remove', child: Text(tr('حذف')))],
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// زر قائمة في الشريط العلوي باسمه وعدّاده (الطلبات، العمليات)
+class _MenuPill extends StatelessWidget {
+  const _MenuPill({required this.icon, required this.label, this.badge = 0});
+
+  final IconData icon;
+  final String? label;
+  final int badge;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        border: Border.all(color: c.outlineVariant),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 18),
+          if (label != null) ...[const SizedBox(width: 6), Text(label!, style: const TextStyle(fontWeight: FontWeight.w600))],
+          if (badge > 0) ...[const SizedBox(width: 6), Badge(label: Text('$badge'))],
+          const Icon(Icons.expand_more_rounded, size: 18),
         ],
       ),
     );
@@ -849,13 +1956,7 @@ class _ProductTile extends StatelessWidget {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    p.image != null && p.image!.isNotEmpty
-                        ? Container(
-                            color: Colors.white,
-                            padding: const EdgeInsets.all(6),
-                            child: Image.network(p.image!, fit: BoxFit.contain, errorBuilder: (_, _, _) => _initial(name, c)),
-                          )
-                        : _initial(name, c),
+                    p.image != null && p.image!.isNotEmpty ? Image.network(p.image!, fit: BoxFit.cover, errorBuilder: (_, _, _) => _initial(name, c)) : _initial(name, c),
                     if (inCart > 0)
                       PositionedDirectional(
                         top: 8,
@@ -919,12 +2020,23 @@ class _ProductTile extends StatelessWidget {
     );
   }
 
+  /// صنف بلا صورة: أول حرف في دائرة على خلفية هادئة، فلا تطغى البطاقة الفارغة على صور الأصناف
   Widget _initial(String name, ColorScheme c) => Container(
-    color: c.surfaceContainerHighest,
+    color: c.surfaceContainerLow,
     alignment: Alignment.center,
-    child: Text(
-      name.isEmpty ? '?' : name.characters.first,
-      style: TextStyle(fontSize: 40, fontWeight: FontWeight.w800, color: c.onSurfaceVariant),
+    child: Container(
+      width: 64,
+      height: 64,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: c.surface,
+        shape: BoxShape.circle,
+        border: Border.all(color: c.outlineVariant),
+      ),
+      child: Text(
+        name.isEmpty ? '?' : name.characters.first,
+        style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: c.onSurfaceVariant),
+      ),
     ),
   );
 }
@@ -1172,14 +2284,19 @@ class _TablesDialogState extends State<_TablesDialog> {
   }
 }
 
-/// الدفع: الإجمالي من الخادم، ثم نقد (بالمبلغ المستلم والباقي) أو شبكة أو تقسيم بينهما
+/// الدفع كما في نافذة الدفع بالويب: الإجمالي من الخادم (بقائمة أسعار العميل)، ثم الطرق المتاحة فقط بترتيبها:
+/// نقد (بالمبلغ المستلم والباقي)، وشبكة (إن وُجد جهاز)، والتحويلات (البنوك والمحافظ وتابي وتمارا وتطبيقات التوصيل برقم العملية)،
+/// والآجل لعميل مختار، والتقسيم بين النقد وطريقة أخرى. وملاحظة الفاتورة، و«إصدار مباشر» يصدرها نقدًا بالمبلغ نفسه بلا خطوات.
 class _PayDialog extends StatefulWidget {
-  const _PayDialog({required this.registerId, required this.items, required this.restaurant, required this.place, required this.estimate});
+  const _PayDialog({required this.registerId, required this.items, required this.restaurant, required this.place, required this.estimate, this.customer, this.note = '', this.direct = false});
 
   final int registerId;
   final List<Map<String, dynamic>> items;
   final Map<String, dynamic> restaurant;
   final String place;
+  final Customer? customer;
+  final String note;
+  final bool direct;
 
   /// إجمالي السلة بأسعار القائمة: يُستخدم دون اتصال بدل إجمالي الخادم
   final double estimate;
@@ -1190,13 +2307,18 @@ class _PayDialog extends StatefulWidget {
 
 class _PayDialogState extends State<_PayDialog> {
   double? _total;
-  List<Map<String, dynamic>> _terminals = [];
-  int? _terminal;
+  List<Map<String, dynamic>> _terminals = [], _accounts = [];
+  int? _terminal, _account;
   String? _error;
   String _method = 'cash';
+
+  /// الطريقة الثانية في التقسيم: card أو transfer
+  String _other = 'card';
   bool _sending = false, _offline = false;
   final _received = TextEditingController();
   final _cashPart = TextEditingController();
+  final _ref = TextEditingController();
+  late final _note = TextEditingController(text: widget.note);
   final _uuid = AppState.newUuid();
 
   @override
@@ -1207,22 +2329,27 @@ class _PayDialogState extends State<_PayDialog> {
 
   @override
   void dispose() {
-    _received.dispose();
-    _cashPart.dispose();
+    for (final c in [_received, _cashPart, _ref, _note]) {
+      c.dispose();
+    }
     super.dispose();
   }
 
   Future<void> _load() async {
     setState(() => _error = null);
     try {
-      final t = await context.read<AppState>().api.saleTotal({'cash_register_id': widget.registerId, 'items': widget.items});
+      final t = await context.read<AppState>().api.saleTotal({'cash_register_id': widget.registerId, 'party_id': ?widget.customer?.id, 'items': widget.items});
       if (!mounted) return;
       setState(() {
         _total = _d(t['total']);
         _terminals = ((t['terminals'] ?? []) as List).cast<Map<String, dynamic>>();
+        _accounts = ((t['accounts'] ?? []) as List).cast<Map<String, dynamic>>();
         _terminal = _terminals.length == 1 ? _terminals.first['id'] as int : null;
+        _account = _accounts.length == 1 ? _accounts.first['id'] as int : null;
+        _other = _terminals.isNotEmpty ? 'card' : 'transfer';
         _offline = false;
       });
+      if (widget.direct) await _confirm();
     } on ApiException catch (e) {
       if (!mounted) return;
       // دون اتصال: الدفع نقدًا بإجمالي القائمة، ويُحفظ البيع على الجهاز حتى يعود الاتصال
@@ -1233,15 +2360,56 @@ class _PayDialogState extends State<_PayDialog> {
         }
         _total = widget.estimate;
         _terminals = [];
+        _accounts = [];
         _method = 'cash';
         _offline = true;
       });
+      if (widget.direct && _offline) await _confirm();
     }
   }
 
   static double _num(TextEditingController c) => double.tryParse(c.text.trim().replaceAll(',', '.')) ?? 0;
 
   double get _paid => _received.text.trim().isEmpty ? (_total ?? 0) : _num(_received);
+
+  Map<String, dynamic>? get _acc => _accounts.where((a) => a['id'] == _account).firstOrNull;
+
+  /// اسم رقم المرجع للحساب (رقم التحويل، رقم العملية، رقم الطلب) وهل هو مطلوب
+  ({String label, bool required}) get _refSpec {
+    final f = ((_acc?['req']?['fields'] as List?) ?? const []).cast<Map>().where((f) => f['key'] == 'reference').firstOrNull;
+    return (label: '${f?['label'] ?? tr('رقم العملية')}', required: f == null || f['required'] == true);
+  }
+
+  /// الحساب يطلب مرفقًا إجباريًا (إيصال التحويل): يُسجَّل من نقطة البيع على الموقع
+  bool get _needsAttachment => ((_acc?['req']?['attachments'] as List?) ?? const []).any((a) => a is Map && a['required'] == true);
+
+  static String _typeLabel(String t) => switch (t) {
+    'bank' => tr('تحويل بنكي'),
+    'wallet' => tr('محفظة'),
+    'bnpl' => tr('ادفع لاحقًا'),
+    'delivery' => tr('تطبيقات التوصيل'),
+    _ => tr('تحويل'),
+  };
+
+  static IconData _typeIcon(String t) => switch (t) {
+    'bank' => Icons.account_balance_outlined,
+    'wallet' => Icons.account_balance_wallet_outlined,
+    'bnpl' => Icons.schedule_rounded,
+    _ => Icons.delivery_dining_outlined,
+  };
+
+  static bool _isTransfer(String m) => m.startsWith('transfer:') || m.startsWith('acc:');
+
+  /// حسابات الطريقة المختارة: حسابات النوع، أو حساب المزود وحده
+  List<Map<String, dynamic>> get _groupAccounts =>
+      _method.startsWith('transfer:') ? _accounts.where((a) => a['type'] == _method.substring(9)).toList() : _accounts.where((a) => 'acc:${a['id']}' == _method).toList();
+
+  void _pickMethod(String key) {
+    _method = key;
+    if (!_isTransfer(key)) return;
+    final list = _groupAccounts;
+    if (!list.any((a) => a['id'] == _account)) _account = list.length == 1 ? list.first['id'] as int : null;
+  }
 
   /// مبالغ سريعة: المبلغ نفسه ثم أقرب الفئات الأعلى منه
   List<double> get _quick {
@@ -1252,6 +2420,15 @@ class _PayDialogState extends State<_PayDialog> {
       if (v > t) out.add(v);
     }
     return out.take(5).toList();
+  }
+
+  Map<String, dynamic>? _otherPayment(double amount) {
+    if (_other == 'card') {
+      if (_terminal == null) return null;
+      return {'method': 'card', 'amount': amount, 'payment_terminal_id': _terminal};
+    }
+    if (_account == null) return null;
+    return {'method': 'transfer', 'amount': amount, 'financial_account_id': _account, if (_ref.text.trim().isNotEmpty) 'reference': _ref.text.trim()};
   }
 
   Future<void> _confirm() async {
@@ -1266,20 +2443,39 @@ class _PayDialogState extends State<_PayDialog> {
       case 'card':
         if (_terminal == null) return toast(context, tr('اختر جهاز الشبكة.'));
         payments = [
-          {'method': 'card', 'amount': total, 'payment_terminal_id': _terminal},
+          {'method': 'card', 'amount': total, 'payment_terminal_id': _terminal, if (_ref.text.trim().isNotEmpty) 'reference': _ref.text.trim()},
+        ];
+      case final m when _isTransfer(m):
+        if (_account == null) return toast(context, tr('اختر الحساب.'));
+        if (_needsAttachment) return toast(context, tr('هذه الطريقة تتطلب إرفاق إيصال، فتُسجَّل من نقطة البيع على الموقع.'));
+        if (_refSpec.required && _ref.text.trim().isEmpty) return toast(context, trf('اكتب :x.', {'x': _refSpec.label}));
+        payments = [_otherPayment(total)!];
+      case 'credit':
+        payments = [
+          {'method': 'credit', 'amount': total},
         ];
       default:
         final cash = _num(_cashPart);
-        if (cash <= 0 || cash >= total) return toast(context, tr('اكتب المبلغ النقدي، والباقي يُدفع بالشبكة.'));
-        if (_terminal == null) return toast(context, tr('اختر جهاز الشبكة.'));
+        if (cash <= 0 || cash >= total) return toast(context, tr('اكتب المبلغ النقدي، والباقي بالطريقة الأخرى.'));
+        final rest = _otherPayment(double.parse((total - cash).toStringAsFixed(2)));
+        if (rest == null) return toast(context, _other == 'card' ? tr('اختر جهاز الشبكة.') : tr('اختر الحساب.'));
+        if (_other == 'transfer' && _refSpec.required && _ref.text.trim().isEmpty) return toast(context, trf('اكتب :x.', {'x': _refSpec.label}));
         payments = [
           {'method': 'cash', 'amount': cash},
-          {'method': 'card', 'amount': double.parse((total - cash).toStringAsFixed(2)), 'payment_terminal_id': _terminal},
+          rest,
         ];
     }
     setState(() => _sending = true);
     final app = context.read<AppState>();
-    final sale = {'cash_register_id': widget.registerId, 'client_uuid': _uuid, 'items': widget.items, 'restaurant': widget.restaurant, 'payments': payments};
+    final sale = {
+      'cash_register_id': widget.registerId,
+      'client_uuid': _uuid,
+      'party_id': ?widget.customer?.id,
+      if (_note.text.trim().isNotEmpty) 'notes': _note.text.trim(),
+      'items': widget.items,
+      'restaurant': widget.restaurant,
+      'payments': payments,
+    };
     try {
       final r = await app.api.sell(sale);
       if (mounted) Navigator.pop(context, r);
@@ -1297,12 +2493,209 @@ class _PayDialogState extends State<_PayDialog> {
     }
   }
 
+  Widget _accountChips([List<Map<String, dynamic>>? list]) => Wrap(
+    spacing: 8,
+    runSpacing: 8,
+    children: [
+      for (final a in list ?? _accounts)
+        ChoiceChip(
+          showCheckmark: false,
+          selected: _account == a['id'],
+          label: Text(
+            '${a['name']}${a['type'] == 'bank' && (a['bank_name'] ?? '').toString().isNotEmpty && a['bank_name'] != a['name'] ? ' · ${a['bank_name']}' : ''}',
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+          avatar: Icon(switch ('${a['type']}') {
+            'bank' => Icons.account_balance_outlined,
+            'wallet' => Icons.account_balance_wallet_outlined,
+            'bnpl' => Icons.schedule_rounded,
+            _ => Icons.delivery_dining_outlined,
+          }, size: 18),
+          tooltip: _typeLabel('${a['type']}'),
+          onSelected: (_) => setState(() => _account = a['id'] as int),
+        ),
+    ],
+  );
+
+  Widget _terminalPick() => _terminals.length > 1
+      ? DropdownButtonFormField<int>(
+          initialValue: _terminal,
+          decoration: InputDecoration(labelText: tr('جهاز الشبكة')),
+          items: [for (final t in _terminals) DropdownMenuItem(value: t['id'] as int, child: Text('${t['name']}'))],
+          onChanged: (v) => setState(() => _terminal = v),
+        )
+      : const SizedBox.shrink();
+
+  Widget _refField({String? label}) => TextField(
+    controller: _ref,
+    textDirection: TextDirection.ltr,
+    decoration: InputDecoration(labelText: label ?? (_refSpec.required ? _refSpec.label : '${_refSpec.label} ${tr('(اختياري)')}')),
+  );
+
   @override
   Widget build(BuildContext context) {
     final c = Theme.of(context).colorScheme;
     final total = _total;
-    final card = _terminals.isNotEmpty;
+    final card = _terminals.isNotEmpty, transfer = _accounts.isNotEmpty, credit = widget.customer != null && !_offline;
     final change = _method == 'cash' && total != null ? (_paid - total).clamp(0, double.infinity).toDouble() : 0.0;
+    final wide = MediaQuery.sizeOf(context).width >= 900;
+    final methods = [
+      ('cash', Icons.payments_outlined, tr('نقد'), true),
+      if (card) ('card', Icons.credit_card_rounded, tr('شبكة'), true),
+      // التحويلات بأنواعها كما في الويب: البنوك، والمحافظ، وتطبيقات التوصيل، وزر لكل مزود «ادفع لاحقًا» (تابي، تمارا)
+      for (final type in const ['bank', 'wallet', 'delivery'])
+        if (_accounts.any((a) => a['type'] == type)) ('transfer:$type', _typeIcon(type), _typeLabel(type), true),
+      for (final a in _accounts.where((a) => a['type'] == 'bnpl')) ('acc:${a['id']}', Icons.schedule_rounded, '${a['name']}', true),
+      if (credit) ('credit', Icons.event_note_outlined, tr('آجل'), true),
+      if (card || transfer) ('split', Icons.call_split_rounded, tr('تقسيم'), true),
+    ];
+    final summary = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          tr('الإجمالي'),
+          textAlign: TextAlign.center,
+          style: TextStyle(color: c.onSurfaceVariant),
+        ),
+        Text(
+          money(total ?? 0),
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 40, fontWeight: FontWeight.w900),
+        ),
+        if (widget.customer != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              trf('العميل: :n', {'n': widget.customer!.name}),
+              textAlign: TextAlign.center,
+              style: TextStyle(color: c.onSurfaceVariant),
+            ),
+          ),
+        const SizedBox(height: 14),
+        // الطرق المتاحة فقط، عمودًا في الشاشة العريضة كقائمة الويب
+        for (final (key, icon, label, _) in methods)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Material(
+              color: _method == key ? c.primary : Colors.transparent,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+                side: BorderSide(color: _method == key ? c.primary : c.outlineVariant),
+              ),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => setState(() => _pickMethod(key)),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+                  child: Row(
+                    children: [
+                      Icon(icon, color: _method == key ? c.onPrimary : null),
+                      const SizedBox(width: 10),
+                      Text(
+                        label,
+                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: _method == key ? c.onPrimary : null),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        if (_offline)
+          Row(
+            children: [
+              const Icon(Icons.cloud_off_rounded, size: 20),
+              const SizedBox(width: 8),
+              Expanded(child: Text(tr('لا يوجد اتصال: الإجمالي بأسعار القائمة، ويُحفظ البيع على الجهاز ويُرسل عند عودة الاتصال.'))),
+            ],
+          ),
+      ],
+    );
+    final detail = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (_method == 'cash') ...[
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final v in _quick)
+                ChoiceChip(
+                  label: Text(v == total ? tr('المبلغ نفسه') : money(v), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                  selected: (_paid - v).abs() < .005,
+                  showCheckmark: false,
+                  onSelected: (_) => setState(() => _received.text = v == total ? '' : v.toStringAsFixed(v == v.roundToDouble() ? 0 : 2)),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _received,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(labelText: tr('المبلغ المستلم'), hintText: (total ?? 0).toStringAsFixed(2)),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Text(tr('الباقي للعميل'), style: TextStyle(color: c.onSurfaceVariant)),
+              const Spacer(),
+              Text(money(change), style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
+            ],
+          ),
+        ],
+        if (_method == 'card') ...[_terminalPick(), const SizedBox(height: 10), _refField(label: tr('رقم الموافقة من جهاز الشبكة (اختياري)'))],
+        if (_isTransfer(_method)) ...[
+          if (_groupAccounts.length > 1) _accountChips(_groupAccounts),
+          const SizedBox(height: 12),
+          if (_needsAttachment) Text(tr('هذه الطريقة تتطلب إرفاق إيصال، فتُسجَّل من نقطة البيع على الموقع.'), style: TextStyle(color: c.error)) else if (_account != null) _refField(),
+        ],
+        if (_method == 'credit') Text(trf('يُسجَّل المبلغ دينًا على :n، ويُتحقق من حد الائتمان عند الإصدار.', {'n': widget.customer?.name ?? ''}), style: TextStyle(color: c.onSurfaceVariant)),
+        if (_method == 'split') ...[
+          TextField(
+            controller: _cashPart,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(labelText: tr('المبلغ النقدي')),
+          ),
+          const SizedBox(height: 10),
+          if (card && transfer)
+            SegmentedButton<String>(
+              segments: [
+                ButtonSegment(value: 'card', icon: const Icon(Icons.credit_card_rounded), label: Text(tr('الباقي بالشبكة'))),
+                ButtonSegment(value: 'transfer', icon: const Icon(Icons.account_balance_outlined), label: Text(tr('الباقي تحويلًا'))),
+              ],
+              selected: {_other},
+              onSelectionChanged: (s) => setState(() => _other = s.first),
+            ),
+          const SizedBox(height: 10),
+          if (_other == 'card')
+            _terminalPick()
+          else ...[
+            _accountChips(),
+            if (_account != null) ...[const SizedBox(height: 10), _refField()],
+          ],
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Text(_other == 'card' ? tr('بالشبكة') : tr('تحويلًا'), style: TextStyle(color: c.onSurfaceVariant)),
+              const Spacer(),
+              Text(money(((total ?? 0) - _num(_cashPart)).clamp(0, total ?? 0).toDouble()), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+            ],
+          ),
+        ],
+        const SizedBox(height: 14),
+        TextField(
+          controller: _note,
+          maxLength: 500,
+          minLines: 1,
+          maxLines: 2,
+          decoration: InputDecoration(labelText: tr('ملاحظة على الفاتورة (اختياري)'), prefixIcon: const Icon(Icons.notes_rounded), counterText: ''),
+        ),
+      ],
+    );
     return AlertDialog(
       title: Row(
         children: [
@@ -1311,7 +2704,7 @@ class _PayDialogState extends State<_PayDialog> {
         ],
       ),
       content: SizedBox(
-        width: 620,
+        width: wide ? 820 : 560,
         child: _error != null
             ? Column(
                 mainAxisSize: MainAxisSize.min,
@@ -1321,107 +2714,31 @@ class _PayDialogState extends State<_PayDialog> {
                   OutlinedButton.icon(onPressed: _load, icon: const Icon(Icons.refresh_rounded), label: Text(tr('إعادة المحاولة'))),
                 ],
               )
-            : total == null
-            ? const SizedBox(height: 160, child: Center(child: CircularProgressIndicator()))
-            : SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      tr('الإجمالي'),
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: c.onSurfaceVariant),
-                    ),
-                    Text(
-                      money(total),
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(fontSize: 38, fontWeight: FontWeight.w900),
-                    ),
-                    const SizedBox(height: 14),
-                    SegmentedButton<String>(
-                      segments: [
-                        ButtonSegment(value: 'cash', icon: const Icon(Icons.payments_outlined), label: Text(tr('نقد'))),
-                        ButtonSegment(value: 'card', enabled: card, icon: const Icon(Icons.credit_card_rounded), label: Text(tr('شبكة'))),
-                        ButtonSegment(value: 'split', enabled: card, icon: const Icon(Icons.call_split_rounded), label: Text(tr('تقسيم'))),
-                      ],
-                      selected: {_method},
-                      onSelectionChanged: (s) => setState(() => _method = s.first),
-                    ),
-                    if (_offline)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: Row(
-                          children: [
-                            const Icon(Icons.cloud_off_rounded, size: 20),
-                            const SizedBox(width: 8),
-                            Expanded(child: Text(tr('لا يوجد اتصال: الإجمالي بأسعار القائمة، ويُحفظ البيع على الجهاز ويُرسل عند عودة الاتصال.'))),
-                          ],
-                        ),
-                      ),
-                    if (!card && !_offline)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 6),
-                        child: Text(tr('لا يوجد جهاز شبكة في هذا الفرع، فالدفع نقدًا.'), style: TextStyle(color: c.onSurfaceVariant, fontSize: 12)),
-                      ),
-                    const SizedBox(height: 16),
-                    if (_method == 'cash') ...[
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          for (final v in _quick)
-                            ChoiceChip(
-                              label: Text(v == total ? tr('المبلغ نفسه') : money(v), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-                              selected: (_paid - v).abs() < .005,
-                              showCheckmark: false,
-                              onSelected: (_) => setState(() => _received.text = v == total ? '' : v.toStringAsFixed(v == v.roundToDouble() ? 0 : 2)),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: _received,
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        onChanged: (_) => setState(() {}),
-                        decoration: InputDecoration(labelText: tr('المبلغ المستلم'), hintText: total.toStringAsFixed(2)),
-                      ),
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          Text(tr('الباقي للعميل'), style: TextStyle(color: c.onSurfaceVariant)),
-                          const Spacer(),
-                          Text(money(change), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
-                        ],
-                      ),
+            : total == null || (widget.direct && _sending)
+            ? SizedBox(
+                height: 160,
+                child: Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const CircularProgressIndicator(),
+                      if (widget.direct) ...[const SizedBox(height: 12), Text(tr('جارٍ إصدار الفاتورة نقدًا…'))],
                     ],
-                    if (_method == 'split') ...[
-                      TextField(
-                        controller: _cashPart,
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        onChanged: (_) => setState(() {}),
-                        decoration: InputDecoration(labelText: tr('المبلغ النقدي')),
-                      ),
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          Text(tr('بالشبكة'), style: TextStyle(color: c.onSurfaceVariant)),
-                          const Spacer(),
-                          Text(money((total - _num(_cashPart)).clamp(0, total).toDouble()), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
-                        ],
-                      ),
-                    ],
-                    if (_method != 'cash' && _terminals.length > 1) ...[
-                      const SizedBox(height: 12),
-                      DropdownButtonFormField<int>(
-                        initialValue: _terminal,
-                        decoration: InputDecoration(labelText: tr('جهاز الشبكة')),
-                        items: [for (final t in _terminals) DropdownMenuItem(value: t['id'] as int, child: Text('${t['name']}'))],
-                        onChanged: (v) => setState(() => _terminal = v),
-                      ),
-                    ],
-                  ],
+                  ),
                 ),
+              )
+            : SingleChildScrollView(
+                // النافذة عرضية على التابلت: الإجمالي والطرق في عمود، وتفاصيل الطريقة في الآخر، فلا تطول ولا يُقص زر التأكيد
+                child: wide
+                    ? Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SizedBox(width: 300, child: summary),
+                          const SizedBox(width: 24),
+                          Expanded(child: detail),
+                        ],
+                      )
+                    : Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [summary, const SizedBox(height: 8), detail]),
               ),
       ),
       actions: [
@@ -1434,7 +2751,7 @@ class _PayDialogState extends State<_PayDialog> {
             ),
             onPressed: total == null || _sending ? null : _confirm,
             icon: _sending ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.check_rounded),
-            label: Text(tr('تأكيد الدفع')),
+            label: Text(total == null ? tr('تأكيد الدفع') : trf('تأكيد الدفع · :t', {'t': money(total)})),
           ),
         ),
       ],

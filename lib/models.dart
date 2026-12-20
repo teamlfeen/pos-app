@@ -35,6 +35,7 @@ class User {
     required this.vatNumber,
     this.workshop = false,
     this.courier = false,
+    this.logo,
     required this.branches,
   });
 
@@ -51,6 +52,7 @@ class User {
       vatNumber: est['vat_number']?.toString(),
       workshop: est['workshop'] == true,
       courier: est['courier'] == true,
+      logo: est['logo'] is String && (est['logo'] as String).isNotEmpty ? est['logo'] as String : null,
       branches: ((j['branches'] ?? []) as List).map((e) => Branch.fromJson(e)).toList(),
     );
   }
@@ -63,6 +65,9 @@ class User {
   final String establishment;
   final bool pricesIncludeVat;
   final String? vatNumber;
+
+  /// شعار المنشأة في شريط نقطة البيع كما في الويب (TAS-3695)، أو null
+  final String? logo;
   /// إضافة الورشة مفعّلة: يظهر «استلام السيارات» لموظف المعاينة
   final bool workshop;
   /// إضافة شركة الشحن مفعّلة: تظهر «الشحنات» للمندوب وموظف المحطة (TAS-3370)
@@ -79,7 +84,7 @@ class User {
 }
 
 class Register {
-  Register({required this.id, this.key = '', required this.code, required this.name, required this.branch, required this.location, required this.isOpen, this.restaurant = false, this.services = const ['takeaway', 'dine_in']});
+  Register({required this.id, this.key = '', required this.code, required this.name, required this.branch, required this.location, required this.isOpen, this.restaurant = false, this.services = const ['takeaway', 'dine_in'], this.openedAt, this.catTop = false});
 
   factory Register.fromJson(Map<String, dynamic> j) => Register(
         id: j['id'],
@@ -92,6 +97,8 @@ class Register {
         restaurant: j['restaurant'] == true,
         // خادم قديم بلا services: سفري ومحلي كما كان
         services: j['services'] is List && (j['services'] as List).isNotEmpty ? [for (final s in j['services'] as List) '$s'] : const ['takeaway', 'dine_in'],
+        openedAt: DateTime.tryParse('${j['opened_at'] ?? ''}')?.toLocal(),
+        catTop: j['cat_layout'] == 'top',
       );
 
   final int id;
@@ -108,6 +115,12 @@ class Register {
 
   /// أنواع الطلب المتاحة في الفرع كما في الويب (dine_in، takeaway، pickup، delivery)
   final List<String> services;
+
+  /// وقت فتح الوردية (شارة الصندوق في شريط البيع)
+  final DateTime? openedAt;
+
+  /// التصنيفات صف أعلى الأصناف بدل العمود الجانبي (إعداد الصندوق في الويب)
+  final bool catTop;
 }
 
 class Category {

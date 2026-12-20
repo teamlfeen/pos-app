@@ -83,6 +83,8 @@ class _HomeShellState extends State<HomeShell> {
     // الكاشير اللوحي للمطاعم والمقاهي (TAS-3624): على الشاشة العريضة مع صندوق مطعم وصلاحية البيع، وتبويب الطاولات فقط لمحل بطاولات
     // الجهاز اللوحي بالوضعين: أقصر ضلع ≥ 600 (الآيباد رأسيًا أضيق من حد الشاشة العريضة)
     final tablet = MediaQuery.sizeOf(context).shortestSide >= 600 && restaurant && context.select<AppState, bool>((a) => a.canSell);
+    // شاشة البيع نفسها على الجوال لصندوق المطعم (TAS-3695): الأصناف بالشاشة كلها والسلة من شريطها السفلي
+    final posScreen = restaurant && context.select<AppState, bool>((a) => a.canSell);
     // فرع بلا «محلي» (المطبخ السحابي) لا طاولات له، واللوحي المضبوط «بدون طاولات» كذلك
     final dineIn = context.select<AppState, bool>((a) => a.register?.services.contains('dine_in') ?? true);
     final noTables = !dineIn || (tablet && context.select<AppState, bool?>((a) => a.tabletTables) == false);
@@ -93,7 +95,7 @@ class _HomeShellState extends State<HomeShell> {
     final c = Theme.of(context).colorScheme;
     // ترتيب العرض ← رقم التبويب (الأرقام ثابتة لـ goTo). على الشاشة العريضة السلة بجانب البيع، و«الاستلام» في الشريط.
     // موظف الاستقبال وحده (TAS-3286): الاستلام وحسابي فقط، ويبدأ بالاستلام
-    final order = intakeOnly ? [5, 3] : [if (restaurant && !noTables) 4, 0, if (!side && !tablet) 1, 2, if (wide && workshop) 5, 3];
+    final order = intakeOnly ? [5, 3] : [if (restaurant && !noTables) 4, 0, if (!side && !posScreen) 1, 2, if (wide && workshop) 5, 3];
     final shown = _tab == 1 && side ? 0 : _tab;
     if (!order.contains(shown)) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? setState(() => _tab = order.first) : null);
     Widget badge(int n, IconData icon, {bool selected = false}) => Badge(
@@ -116,7 +118,7 @@ class _HomeShellState extends State<HomeShell> {
       // السلة برسائلها الخاصة، وإلا ظهر التنبيه في الجهتين
       intakeOnly
           ? const SizedBox()
-          : tablet
+          : posScreen
               ? const TabletPosScreen()
               : side
                   ? Row(children: [const Expanded(child: CatalogScreen()), const VerticalDivider(width: 1), SizedBox(width: wide ? 400 : 340, child: const ScaffoldMessenger(child: CartScreen()))])

@@ -1417,7 +1417,8 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
                   ],
                 ),
               const SizedBox(height: 6),
-              if (o == null && _t.table == null) _serviceSwitch(),
+              // نوع واحد يتيحه الفرع يُختار تلقائيًا بلا شريط (TAS-3699)
+              if (o == null && _t.table == null && _allowed.where(_services.containsKey).length > 1) _serviceSwitch(),
               if (o != null) _orderCard(o, c),
               if (_t.table != null && o == null) _guestsRow(),
               const SizedBox(height: 8),

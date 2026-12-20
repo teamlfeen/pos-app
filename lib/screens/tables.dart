@@ -970,6 +970,7 @@ class ModifiersSheetState extends State<ModifiersSheet> {
                       Padding(
                         padding: const EdgeInsets.only(bottom: 6),
                         child: Row(children: [
+                          if (o.image != null) ...[ProductThumb(image: o.image, size: 36, child: const SizedBox()), const SizedBox(width: 8)],
                           Expanded(child: Text(o.price > 0 ? '${o.name}  +${money(o.price)}' : o.name)),
                           IconButton.outlined(
                             visualDensity: VisualDensity.compact,
@@ -988,6 +989,7 @@ class ModifiersSheetState extends State<ModifiersSheet> {
                     Wrap(spacing: 8, runSpacing: 8, children: [
                     for (final o in g.options)
                       FilterChip(
+                        avatar: o.image != null ? ProductThumb(image: o.image, size: 24, child: const SizedBox()) : null,
                         label: Text(o.price > 0 ? '${o.name}  +${money(o.price)}' : o.name),
                         selected: _picked[g.id]!.contains(o.id),
                         labelStyle: TextStyle(color: _picked[g.id]!.contains(o.id) ? c.onPrimary : null),

@@ -506,7 +506,7 @@ class ModifierGroup {
         max: (j['max'] as num?)?.toInt(),
         allowQty: j['allow_qty'] == true,
         options: ((j['options'] ?? []) as List)
-            .map((o) => ModifierOption(id: o['id'], name: '${o['name']}', price: _d(o['price']), isDefault: o['default'] == true, maxQty: (o['max_qty'] as num?)?.toInt()))
+            .map((o) => ModifierOption(id: o['id'], name: '${o['name']}', price: _d(o['price']), isDefault: o['default'] == true, maxQty: (o['max_qty'] as num?)?.toInt(), image: o['image'] as String?))
             .toList(),
       );
 
@@ -521,7 +521,7 @@ class ModifierGroup {
 }
 
 class ModifierOption {
-  ModifierOption({required this.id, required this.name, required this.price, this.isDefault = false, this.maxQty});
+  ModifierOption({required this.id, required this.name, required this.price, this.isDefault = false, this.maxQty, this.image});
 
   final int id;
   final String name;
@@ -530,4 +530,7 @@ class ModifierOption {
 
   /// حد هذا الخيار في مجموعة التكرار بعدد (null = بلا حد)
   final int? maxQty;
+
+  /// صورة الخيار (المرفوعة له أو صورة الصنف المرتبط، TAS-3647)
+  final String? image;
 }

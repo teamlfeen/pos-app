@@ -676,10 +676,16 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
               width: double.infinity,
               child: SegmentedButton<String>(
                 showSelectedIcon: false,
+                // ثلاثة أنواع فأكثر لا تتسع بأيقوناتها في عمود السلة، فيبقى الاسم كاملًا بلا أيقونة، ويصغر خطه إن ضاق
+                style: SegmentedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 6)),
                 segments: [
                   // بترتيب الويب، وما يتيحه الفرع فقط
                   for (final s in _services.keys.where(_allowed.contains))
-                    ButtonSegment(value: s, icon: Icon(_serviceIcons[s]), label: Text(_services[s]!, maxLines: 1, overflow: TextOverflow.ellipsis)),
+                    ButtonSegment(
+                      value: s,
+                      icon: _allowed.where(_services.containsKey).length > 2 ? null : Icon(_serviceIcons[s]),
+                      label: FittedBox(fit: BoxFit.scaleDown, child: Text(_services[s]!, maxLines: 1, softWrap: false)),
+                    ),
                 ],
                 selected: {_allowed.contains(_service) ? _service : _firstService},
                 onSelectionChanged: (s) => setState(() => _service = s.first),

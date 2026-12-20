@@ -188,6 +188,16 @@ void main() {
     expect(find.text('الطاولات'), findsNothing);
   });
 
+  testWidgets('أربعة أنواع طلب في عمود السلة: كل اسم كامل غير مقصوص، وبلا أيقونات', (t) async {
+    await _pump(t, tables: false, services: ['dine_in', 'takeaway', 'pickup', 'delivery']);
+    for (final l in ['محلي', 'سفري', 'استلام', 'توصيل']) {
+      final f = find.descendant(of: find.byType(SegmentedButton<String>), matching: find.text(l));
+      final tp = TextPainter(text: TextSpan(text: l, style: DefaultTextStyle.of(t.element(f)).style.merge(t.widget<Text>(f).style)), textDirection: TextDirection.rtl)..layout();
+      expect(t.getSize(f).width, greaterThanOrEqualTo(tp.width - 0.5), reason: l);
+    }
+    expect(find.byIcon(Icons.takeout_dining_outlined), findsNothing);
+  });
+
   testWidgets('القفل: رمز خاطئ يُرفض، ورمز موظف آخر يبدّل المستخدم على الصندوق نفسه', (t) async {
     final (app, sent) = await _pump(t);
     await t.tap(find.text('سالم'));

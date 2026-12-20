@@ -201,11 +201,41 @@ class DevicePrinter extends ChangeNotifier {
     return null;
   }
 
-  /// يرسم الإيصال ويطبعه. يرمي [PrinterException] برسالة للموظف
-  Future<void> printJob(PrintJob job) async {
-    if (busy) throw PrinterException(tr('الطابعة مشغولة بإيصال آخر.'));
+  /// المهام المنتظرة: كل طباعة تنتظر التي قبلها بدل رفضها (الإيصال ثم تذاكر المطبخ، أو ضغطة طباعة أثناء التلقائية)
+  Future<void> _queue = Future.value();
+  int _pending = 0;
+
+  /// حد زمني لكل مهمة: طابعة لا ترد أو نافذة طباعة لم تُغلق لا تحبس ما بعدها
+  static Duration jobTimeout = const Duration(seconds: 90);
+
+  /// للاختبار: بديل عن الطباعة الفعلية
+  @visibleForTesting
+  Future<void> Function(PrintJob job)? runner;
+
+  /// يرسم الإيصال ويطبعه بالترتيب. يرمي [PrinterException] برسالة للموظف
+  Future<void> printJob(PrintJob job) {
+    final previous = _queue;
+    final done = Completer<void>();
+    _queue = done.future;
+    _pending++;
     busy = true;
     notifyListeners();
+    return () async {
+      try {
+        await previous;
+        // نافذة طباعة النظام ينتظر فيها الموظف ما يشاء، فلا حد لها
+        final dialog = target.kind == 'os' || (job.size == 'a4' && target.kind != 'device');
+        final run = (runner ?? _run)(job);
+        await (dialog ? run : run.timeout(jobTimeout, onTimeout: () => throw PrinterException(tr('الطابعة لم تستجب. تأكد أنها مشغّلة ومتصلة ثم أعد الطباعة.'))));
+      } finally {
+        done.complete();
+        if (--_pending == 0) busy = false;
+        notifyListeners();
+      }
+    }();
+  }
+
+  Future<void> _run(PrintJob job) async {
     try {
       final issue = await problem();
       if (issue != null) throw PrinterException(issue);
@@ -235,9 +265,6 @@ class DevicePrinter extends ChangeNotifier {
       rethrow;
     } catch (e) {
       throw PrinterException(trf('تعذّرت الطباعة: :error', {'error': e}));
-    } finally {
-      busy = false;
-      notifyListeners();
     }
   }
 }

@@ -271,7 +271,7 @@ const kEnGeneral = <String, String>{
   'غطاء الطابعة مفتوح. أغلقه ثم أعد الطباعة.': 'The printer cover is open. Close it, then print again.',
   'الطابعة ساخنة. انتظر دقيقة ثم أعد الطباعة.': 'The printer is hot. Wait a minute, then print again.',
   'طابعة الجهاز لا تستجيب. أعد تشغيل الجهاز ثم حاول مرة أخرى.': 'The device printer is not responding. Restart the device and try again.',
-  'الطابعة مشغولة بإيصال آخر.': 'The printer is busy with another receipt.',
+  'الطابعة لم تستجب. تأكد أنها مشغّلة ومتصلة ثم أعد الطباعة.': 'The printer did not respond. Make sure it is on and connected, then print again.',
   'تعذّرت الطباعة: :error': 'Printing failed: :error',
   'تأخر تحميل الإيصال. تحقق من الاتصال.': 'Loading the receipt took too long. Check the connection.',
   'انتهت صلاحية رابط الطباعة. أعد المحاولة.': 'The print link has expired. Try again.',

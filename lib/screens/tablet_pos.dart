@@ -52,6 +52,10 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
 
   /// أنواع الطلب المتاحة في فرع الصندوق كما في الويب، وسفري أولًا إن وُجد
   List<String> get _allowed => context.read<AppState>().register?.services ?? const ['takeaway', 'dine_in'];
+
+  /// الطاولات لفرع يقدّم «محلي» فقط (المطبخ السحابي بلا صالة فلا يُسأل عنها)
+  bool get _dineIn => _allowed.contains('dine_in');
+  bool _tablesOn(AppState app) => _dineIn && (app.tabletTables ?? false);
   String get _firstService => _allowed.contains('takeaway') ? 'takeaway' : _allowed.first;
   bool get _contact => _service == 'pickup' || _service == 'delivery';
   Map<String, dynamic>? get _delivery {
@@ -144,7 +148,7 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
   /// أول تشغيل على هذا الجهاز: نوع المحل (بطاولات أو بدونها)، ويُغيَّر بعدها من القائمة
   Future<void> _askSetup({bool force = false}) async {
     final app = context.read<AppState>();
-    if (!force && app.tabletTables != null) return;
+    if (!_dineIn || (!force && app.tabletTables != null)) return;
     final tables = await showDialog<bool>(
       context: context,
       barrierDismissible: force,
@@ -507,7 +511,7 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
   }
 
   Widget _topBar(AppState app, ColorScheme c) {
-    final tables = app.tabletTables ?? false;
+    final tables = _tablesOn(app);
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
       child: Row(
@@ -567,10 +571,11 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
                 value: 'reload',
                 child: ListTile(leading: const Icon(Icons.refresh_rounded), title: Text(tr('تحديث القائمة'))),
               ),
-              PopupMenuItem(
-                value: 'setup',
-                child: ListTile(leading: const Icon(Icons.tune_rounded), title: Text(tr('إعداد الجهاز'))),
-              ),
+              if (_dineIn)
+                PopupMenuItem(
+                  value: 'setup',
+                  child: ListTile(leading: const Icon(Icons.tune_rounded), title: Text(tr('إعداد الجهاز'))),
+                ),
             ],
           ),
         ],
@@ -637,7 +642,7 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
   }
 
   Widget _cart(AppState app, ColorScheme c) {
-    final tables = app.tabletTables ?? false;
+    final tables = _tablesOn(app);
     final unsent = _order == null ? _lines.isNotEmpty : _lines.any((l) => l.quantity != l.sent) || _lines.length != (_order!['items'] as List).length;
     return Column(
       children: [

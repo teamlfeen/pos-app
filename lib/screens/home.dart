@@ -83,7 +83,9 @@ class _HomeShellState extends State<HomeShell> {
     // الكاشير اللوحي للمطاعم والمقاهي (TAS-3624): على الشاشة العريضة مع صندوق مطعم وصلاحية البيع، وتبويب الطاولات فقط لمحل بطاولات
     // الجهاز اللوحي بالوضعين: أقصر ضلع ≥ 600 (الآيباد رأسيًا أضيق من حد الشاشة العريضة)
     final tablet = MediaQuery.sizeOf(context).shortestSide >= 600 && restaurant && context.select<AppState, bool>((a) => a.canSell);
-    final noTables = tablet && context.select<AppState, bool?>((a) => a.tabletTables) == false;
+    // فرع بلا «محلي» (المطبخ السحابي) لا طاولات له، واللوحي المضبوط «بدون طاولات» كذلك
+    final dineIn = context.select<AppState, bool>((a) => a.register?.services.contains('dine_in') ?? true);
+    final noTables = !dineIn || (tablet && context.select<AppState, bool?>((a) => a.tabletTables) == false);
     // السلة بجانب الأصناف كما في الويب: على الشاشة العريضة، وعلى أي جهاز لوحي بالوضعين (الآيباد رأسيًا أضيق من 840)
     final side = sideCart(context);
     // الجهاز المقفل لا يظهر منه شيء غير القفل (لا تنقّل إلى «حسابي» أو الطاولات بلا رمز)

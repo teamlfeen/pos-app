@@ -177,6 +177,17 @@ void main() {
     expect(find.text('الطاولات'), findsOneWidget);
   });
 
+  testWidgets('فرع بلا «محلي» (مطبخ سحابي) لا يسأل عن الطاولات ولا يعرض زرها حتى لو ضُبط الجهاز بطاولات', (t) async {
+    await _pump(t, tables: null, services: ['delivery']);
+    expect(find.text('إعداد الكاشير على هذا الجهاز'), findsNothing);
+    expect(find.text('الطاولات'), findsNothing);
+  });
+
+  testWidgets('جهاز مضبوط «مع طاولات» على فرع سحابي: لا زر طاولات', (t) async {
+    await _pump(t, tables: true, services: ['delivery', 'pickup']);
+    expect(find.text('الطاولات'), findsNothing);
+  });
+
   testWidgets('القفل: رمز خاطئ يُرفض، ورمز موظف آخر يبدّل المستخدم على الصندوق نفسه', (t) async {
     final (app, sent) = await _pump(t);
     await t.tap(find.text('سالم'));

@@ -902,7 +902,7 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
     return t == null ? '' : '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
   }
 
-  static Map<String, String> get _services => {'dine_in': tr('محلي'), 'takeaway': tr('سفري'), 'pickup': tr('استلام'), 'delivery': tr('توصيل')};
+  static Map<String, String> get _services => {'dine_in': tr('محلي'), 'takeaway': tr('سفري'), 'pickup': trIn('استلام', 'service'), 'delivery': tr('توصيل')};
   static const _serviceIcons = {'dine_in': Icons.local_cafe_outlined, 'takeaway': Icons.takeout_dining_outlined, 'pickup': Icons.storefront_outlined, 'delivery': Icons.delivery_dining_outlined};
 
   String get _place {

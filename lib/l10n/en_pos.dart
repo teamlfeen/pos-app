@@ -1,6 +1,7 @@
 /// English for the restaurant sale screen at the web POS level (TAS-3695): open invoices, parked invoices, the customer and address, the map and payment
 const kEnPos = <String, String>{
   // Open invoices and parking
+  'استلام@service': 'Pickup',
   'الحد :n فواتير مفتوحة. ادفع إحداها أو علّقها.': 'Up to :n open invoices. Pay or park one of them.',
   'إغلاق الفاتورة؟': 'Close the invoice?',
   'إغلاق': 'Close',

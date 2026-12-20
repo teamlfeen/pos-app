@@ -9,6 +9,9 @@ class L10n {
 
 String tr(String ar) => L10n.en ? (kEn[ar] ?? ar) : ar;
 
+/// نص له أكثر من معنى بالإنجليزية: «استلام» نوع الطلب (Pickup) غير استلام البضاعة (Receive). المفتاح «النص@السياق» ثم النص وحده
+String trIn(String ar, String context) => L10n.en ? (kEn['$ar@$context'] ?? kEn[ar] ?? ar) : ar;
+
 /// نص بمتغيرات: tr2('بقي :n يوم', {'n': 3})
 String trf(String ar, Map<String, Object> args) {
   var s = tr(ar);

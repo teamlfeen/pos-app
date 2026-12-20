@@ -380,7 +380,7 @@ class _TableOrderScreenState extends State<TableOrderScreen> {
   final _notes = TextEditingController();
   bool _busy = false, _changed = false;
 
-  static Map<String, String> get _services => {'dine_in': tr('محلي'), 'takeaway': tr('سفري'), 'pickup': tr('استلام'), 'delivery': tr('توصيل')};
+  static Map<String, String> get _services => {'dine_in': tr('محلي'), 'takeaway': tr('سفري'), 'pickup': trIn('استلام', 'service'), 'delivery': tr('توصيل')};
 
   @override
   void initState() {

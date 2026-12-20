@@ -52,8 +52,10 @@ class ReceiptRenderer(
                     """
                     (async () => {
                       try {
-                        await document.fonts.ready;
-                        await Promise.all([...document.images].map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; })));
+                        // الخطوط والصور بحد أقصى 4 ثوانٍ: صورة لا تكتمل (شعار بطيء) لا تؤخر الطباعة
+                        const cap = new Promise(r => setTimeout(r, 4000));
+                        await Promise.race([document.fonts.ready, cap]);
+                        await Promise.race([Promise.all([...document.images].map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; }))), cap]);
                         const z = window.innerWidth / ($mm * 96 / 25.4);
                         document.body.style.zoom = String(z);
                         await new Promise(r => setTimeout(r, 80));

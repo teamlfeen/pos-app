@@ -370,7 +370,11 @@ class BluetoothPrinter {
 
   static Future<String> send(PrinterTarget t, Uint8List bytes) async {
     try {
-      return await _channel.invokeMethod<String>('btSend', {'address': t.address, 'bytes': bytes, 'mode': t.mode}) ?? t.mode;
+      // حد أعلى للانتظار: طابعة لا ترد لا تُبقي «جارٍ الطباعة» بلا نهاية
+      return await _channel
+              .invokeMethod<String>('btSend', {'address': t.address, 'bytes': bytes, 'mode': t.mode})
+              .timeout(const Duration(seconds: 75), onTimeout: () => throw PrinterException(message('timeout', t.name))) ??
+          t.mode;
     } on PlatformException catch (e) {
       throw PrinterException(message(e.code, t.name));
     }
@@ -394,20 +398,60 @@ class EscPos {
 
   static const _band = 128;
 
-  /// صورة أبيض وأسود ([rgba] بعد [ReceiptRenderer.threshold]) بأمر GS v 0 من السطر [from]، شرائح من 128 سطرًا (حدّ ذاكرة طابعات كثيرة)
+  /// أقل فراغ أبيض (بالأسطر) يُرسل تغذية ورق بدل صورة
+  static const _gap = 8;
+
+  /// صورة أبيض وأسود ([rgba] بعد [ReceiptRenderer.threshold]) بأمر GS v 0 من السطر [from]، شرائح من 128 سطرًا (حدّ ذاكرة طابعات كثيرة).
+  /// الفراغ الأبيض بين الأسطر (8 أسطر فأكثر) يُرسل أمر تغذية ESC J بدل نقاطه البيضاء: إيصال 80 بعرض 576 نقطة نصفه فراغ تقريبًا،
+  /// فيصل إلى طابعة البلوتوث بنحو نصف البيانات ويُطبع أسرع (طلب حسن 20/12: «يتأخر في الطباعة»)
   static Uint8List raster(Uint8List rgba, int w, int rows, {int from = 0}) {
     final bw = (w + 7) >> 3;
     final out = BytesBuilder();
-    for (var y0 = from; y0 < rows; y0 += _band) {
-      final h = min(_band, rows - y0);
+    final blank = List<bool>.generate(rows, (y) {
+      for (var x = 0; x < w; x++) {
+        if (rgba[(y * w + x) * 4] < 128) return false;
+      }
+      return true;
+    });
+    int run(int y) {
+      var e = y;
+      while (e < rows && blank[e]) {
+        e++;
+      }
+      return e - y;
+    }
+
+    var y = from;
+    while (y < rows) {
+      final gap = run(y);
+      if (gap >= _gap) {
+        for (var n = gap; n > 0; n -= 255) {
+          out.add([0x1b, 0x4a, min(255, n)]);
+        }
+        y += gap;
+        continue;
+      }
+      // شريحة حبر حتى 128 سطرًا، وتنتهي قبل أول فراغ طويل
+      var end = y;
+      while (end < rows && end - y < _band) {
+        if (blank[end]) {
+          final g = run(end);
+          if (g >= _gap) break;
+          end = min(end + g, y + _band);
+        } else {
+          end++;
+        }
+      }
+      final h = end - y;
       out.add([0x1d, 0x76, 0x30, 0, bw & 0xff, bw >> 8, h & 0xff, h >> 8]);
       final data = Uint8List(bw * h);
-      for (var y = 0; y < h; y++) {
+      for (var r = 0; r < h; r++) {
         for (var x = 0; x < w; x++) {
-          if (rgba[((y0 + y) * w + x) * 4] < 128) data[y * bw + (x >> 3)] |= 0x80 >> (x & 7);
+          if (rgba[((y + r) * w + x) * 4] < 128) data[r * bw + (x >> 3)] |= 0x80 >> (x & 7);
         }
       }
       out.add(data);
+      y = end;
     }
     return out.takeBytes();
   }

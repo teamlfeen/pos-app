@@ -27,6 +27,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /**
@@ -155,11 +156,12 @@ object BluetoothPrinters {
         if (a == null) return reply(null, "unsupported", "no adapter")
         if (!canConnect(context)) return reply(null, "permission", "BLUETOOTH_CONNECT")
         if (!a.isEnabled) return reply(null, "off", "adapter off")
-        Thread {
+        // أوامر الطباعة بالترتيب على خيط واحد: الإيصال التالي ينتظر إغلاق اتصال السابق (الطابعة تقبل اتصالًا واحدًا)
+        queue.execute {
             val d = runCatching { a.getRemoteDevice(address) }.getOrNull()
             if (d == null) {
                 log("send $address: bad address")
-                return@Thread reply(null, "address", address)
+                return@execute reply(null, "address", address)
             }
             runCatching { a.cancelDiscovery() }
             val kind = type(d)
@@ -173,18 +175,30 @@ object BluetoothPrinters {
             }
             var last = ""
             for (m in order) {
-                val error = if (m == "spp") sendSpp(d, bytes) else sendBle(context, d, bytes)
+                // يرد على التطبيق فور وصول البيانات كلها، ثم ينتظر قليلًا قبل إغلاق الاتصال (فلا ينتظر الموظف ذلك)
+                var replied = false
+                val sent = {
+                    replied = true
+                    log("sent via $m")
+                    reply(m, null, null)
+                }
+                val error = if (m == "spp") sendSpp(d, bytes, sent) else sendBle(context, d, bytes, sent)
                 if (error == null) {
                     log("ok via $m")
-                    return@Thread reply(m, null, null)
+                    if (!replied) reply(m, null, null)
+                    return@execute
                 }
+                // خطأ بعد الإرسال (عند الإغلاق): وصلت البيانات ورُدّ بالنجاح
+                if (replied) return@execute
                 last = error
             }
             reply(null, "connect", last)
-        }.start()
+        }
     }
 
-    private fun sendSpp(d: BluetoothDevice, bytes: ByteArray): String? {
+    private val queue = Executors.newSingleThreadExecutor()
+
+    private fun sendSpp(d: BluetoothDevice, bytes: ByteArray, sent: () -> Unit): String? {
         val ways = listOf<Pair<String, () -> BluetoothSocket>>(
             "secure" to { d.createRfcommSocketToServiceRecord(SPP) },
             "insecure" to { d.createInsecureRfcommSocketToServiceRecord(SPP) },
@@ -205,6 +219,7 @@ object BluetoothPrinters {
                     i += n
                 }
                 out.flush()
+                sent()
                 // طابعات كثيرة تُسقط ما في ذاكرتها إن أُغلق الاتصال فورًا
                 Thread.sleep(minOf(4000L, 600L + bytes.size / 20))
                 return null
@@ -218,7 +233,7 @@ object BluetoothPrinters {
         return last
     }
 
-    private fun sendBle(context: Context, d: BluetoothDevice, bytes: ByteArray): String? {
+    private fun sendBle(context: Context, d: BluetoothDevice, bytes: ByteArray, sent: () -> Unit): String? {
         val connected = CountDownLatch(1)
         val ready = CountDownLatch(1)
         var written = CountDownLatch(1)
@@ -294,6 +309,7 @@ object BluetoothPrinters {
                 if (!written.await(5, TimeUnit.SECONDS) || status.isNotEmpty()) return "ble write: ${status.ifEmpty { "timeout" }}".also { log(it) }
                 i += part.size
             }
+            sent()
             Thread.sleep(minOf(4000L, 600L + bytes.size / 20))
             return null
         } catch (e: Exception) {

@@ -17,11 +17,11 @@ Future<void> main() async {
   final prefs = await SharedPreferences.getInstance();
   // نسخة الويب تُخدم من نفس سيرفر الكاشير، فعنوانه هو الافتراضي
   final state = AppState(prefs, defaultServer: kIsWeb ? Uri.base.origin : null);
-  runApp(ChangeNotifierProvider.value(value: state..boot(), child: const SabeelStaffApp()));
+  runApp(ChangeNotifierProvider.value(value: state..boot(), child: const LfeenStaffApp()));
 }
 
-class SabeelStaffApp extends StatelessWidget {
-  const SabeelStaffApp({super.key});
+class LfeenStaffApp extends StatelessWidget {
+  const LfeenStaffApp({super.key});
 
   @override
   Widget build(BuildContext context) {

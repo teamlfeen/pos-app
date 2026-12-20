@@ -84,7 +84,7 @@ Future<(AppState, List<String>)> _app(WidgetTester t, {bool dashboard = true}) a
   t.view.physicalSize = const Size(1170, 2532);
   t.view.devicePixelRatio = 3;
   addTearDown(t.view.reset);
-  await t.pumpWidget(ChangeNotifierProvider.value(value: app, child: const SabeelStaffApp()));
+  await t.pumpWidget(ChangeNotifierProvider.value(value: app, child: const LfeenStaffApp()));
   await t.pump(const Duration(milliseconds: 100));
   await t.pump(const Duration(milliseconds: 100));
   return (app, seen);

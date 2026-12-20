@@ -276,15 +276,22 @@ class NetworkPrinter {
 
   /// الإيصال بأوامر ESC/POS النقطية (للشبكة والبلوتوث)
   static Future<Uint8List> escpos(PrintJob job) async {
-    final html = await PrintPage.fetch(job.url);
-    // convertHtml: WebView النظام يرسم الصفحة كما يطبعها المتصفح (mPDF في الخادم لا يدعم CSS قوالب الإيصال)
-    // ignore: deprecated_member_use
-    final pdf = await Printing.convertHtml(html: html, baseUrl: job.url, format: PdfPageFormat(job.mm * PdfPageFormat.mm, 1000 * PdfPageFormat.mm, marginAll: 0));
     final out = BytesBuilder()..add(EscPos.init);
-    await for (final page in Printing.raster(pdf, dpi: job.dots / (job.mm / 25.4))) {
-      final rgba = Uint8List.fromList(page.pixels);
-      final rows = ReceiptRenderer.threshold(rgba, page.width, page.height);
-      out.add(EscPos.raster(rgba, page.width, rows));
+    if (ReceiptRenderer.supported) {
+      // أندرويد (BUG-4575): الرسم بعرض [PrintJob.dots] نقطة فعلية كطابعة الجهاز. طباعة WebView إلى PDF (convertHtml)
+      // تختلف نتيجتها باختلاف الجهاز: في تابلت HONOR خرج إيصال 80 بنصف عرض الورقة مقصوصًا من اليسار وقبله فراغ طويل
+      final page = await ReceiptRenderer.bitmap(job);
+      out.add(EscPos.raster(page.rgba, page.width, page.rows, from: page.top));
+    } else {
+      final html = await PrintPage.fetch(job.url);
+      // convertHtml: WebView النظام يرسم الصفحة كما يطبعها المتصفح (mPDF في الخادم لا يدعم CSS قوالب الإيصال)
+      // ignore: deprecated_member_use
+      final pdf = await Printing.convertHtml(html: html, baseUrl: job.url, format: PdfPageFormat(job.mm * PdfPageFormat.mm, 1000 * PdfPageFormat.mm, marginAll: 0));
+      await for (final page in Printing.raster(pdf, dpi: job.dots / (job.mm / 25.4))) {
+        final rgba = Uint8List.fromList(page.pixels);
+        final rows = ReceiptRenderer.threshold(rgba, page.width, page.height);
+        out.add(EscPos.raster(rgba, page.width, rows, from: ReceiptRenderer.top(rgba, page.width, rows)));
+      }
     }
     out.add(EscPos.feedAndCut);
     return out.takeBytes();
@@ -387,11 +394,11 @@ class EscPos {
 
   static const _band = 128;
 
-  /// صورة أبيض وأسود ([rgba] بعد [ReceiptRenderer.threshold]) بأمر GS v 0، شرائح من 128 سطرًا (حدّ ذاكرة طابعات كثيرة)
-  static Uint8List raster(Uint8List rgba, int w, int rows) {
+  /// صورة أبيض وأسود ([rgba] بعد [ReceiptRenderer.threshold]) بأمر GS v 0 من السطر [from]، شرائح من 128 سطرًا (حدّ ذاكرة طابعات كثيرة)
+  static Uint8List raster(Uint8List rgba, int w, int rows, {int from = 0}) {
     final bw = (w + 7) >> 3;
     final out = BytesBuilder();
-    for (var y0 = 0; y0 < rows; y0 += _band) {
+    for (var y0 = from; y0 < rows; y0 += _band) {
       final h = min(_band, rows - y0);
       out.add([0x1d, 0x76, 0x30, 0, bw & 0xff, bw >> 8, h & 0xff, h >> 8]);
       final data = Uint8List(bw * h);
@@ -446,7 +453,21 @@ class ReceiptRenderer {
   static const _stripRows = 1000;
   static const _channel = MethodChannel('lfeen/receipt');
 
-  static Future<List<Uint8List>> render(PrintJob job) async {
+  /// الرسم بعرض النقاط متاح في أندرويد (MainActivity)
+  static bool get supported => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  static Future<List<Uint8List>> render(PrintJob job) async => strips(await _png(job), job.dots);
+
+  /// الإيصال أبيض وأسود بعرض [PrintJob.dots]: [rows] حتى آخر سطر فيه حبر، و[top] أول سطر فيه حبر (بهامش صغير)
+  static Future<({Uint8List rgba, int width, int rows, int top})> bitmap(PrintJob job) async {
+    final codec = await ui.instantiateImageCodec(await _png(job), targetWidth: job.dots);
+    final image = (await codec.getNextFrame()).image;
+    final rgba = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!.buffer.asUint8List();
+    final rows = threshold(rgba, image.width, image.height);
+    return (rgba: rgba, width: image.width, rows: rows, top: top(rgba, image.width, rows));
+  }
+
+  static Future<Uint8List> _png(PrintJob job) async {
     Uint8List? png;
     try {
       png = await _channel
@@ -461,7 +482,7 @@ class ReceiptRenderer {
       });
     }
     if (png == null) throw PrinterException(tr('تعذّر رسم الإيصال.'));
-    return strips(png, job.dots);
+    return png;
   }
 
   /// صورة الإيصال بعرض [dots]، أبيض وأسود (النص حاد بلا تنقيط)، بلا الفراغ الأبيض في آخرها، مقسّمة شرائح PNG
@@ -499,5 +520,15 @@ class ReceiptRenderer {
       }
     }
     return last < 0 ? min(h, 1) : min(h, last + 1 + 12);
+  }
+
+  /// أول سطر فيه حبر في [rgba] بعد [threshold] (بهامش صغير)، فلا يخرج ورق فارغ قبل الإيصال
+  static int top(Uint8List rgba, int w, int rows, {int margin = 12}) {
+    for (var y = 0; y < rows; y++) {
+      for (var x = 0; x < w; x++) {
+        if (rgba[(y * w + x) * 4] == 0) return max(0, y - margin);
+      }
+    }
+    return 0;
   }
 }

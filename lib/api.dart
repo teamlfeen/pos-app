@@ -126,6 +126,8 @@ class Api {
   Future<Map<String, dynamic>> post(String path, [Map<String, dynamic>? data]) =>
       _send(() => _http.post(_uri(path), headers: _headers, body: jsonEncode(data ?? {})));
 
+  Future<Map<String, dynamic>> delete(String path) => _send(() => _http.delete(_uri(path), headers: _headers));
+
   /// تجديد واحد مشترك: الطلبات التي ردّت 401 معًا تنتظر الطلب نفسه، لأن الرفرش يُستخدم مرة واحدة
   /// (إرساله مرتين يلغي الجلسة). true = جُدّد، false = رُفض، null = لا اتصال (تبقى الجلسة).
   Future<bool?> _renew(String failedToken) {
@@ -421,6 +423,14 @@ class Api {
 
   /// طابعات الشبكة (ESC/POS) في فروع المستخدم: [{id, name, host, port, paper, branch}]
   Future<List<Map<String, dynamic>>> printers() async => [for (final p in (await get('/printers'))['data'] as List) (p as Map).cast<String, dynamic>()];
+
+  /// «الأجهزة والربط» (TAS-3715): ما يفحصه الخادم للصندوق: register وshift وterminal وkitchen وscreen، لكل منها state وtitle وproblem وfix
+  Future<Map<String, dynamic>> diagnostics(int registerId) async => (await get('/pos/diagnostics', {'register': registerId}))['data'];
+
+  /// شاشة العميل المربوطة بالصندوق: ربطها بالكود الظاهر عليها، وفك ربطها، وإرسال السلة أو «شكرًا» إليها (state.type = cart | done)
+  Future<Map<String, dynamic>> claimScreen(int registerId, String code) => post('/pos/screens/claim', {'register': registerId, 'code': code});
+  Future<Map<String, dynamic>> unlinkScreen(String key) => delete('/pos/screens/$key');
+  Future<Map<String, dynamic>> pushScreen(int registerId, Map<String, dynamic> state) => post('/pos/screens-push', {'register': registerId, 'state': state});
 
   Future<Map<String, dynamic>> registerSession(int registerId) async => (await get('/registers/$registerId/session'))['data'];
 

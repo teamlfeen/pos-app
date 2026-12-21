@@ -49,7 +49,7 @@ Future<(AppState, List<Map<String, dynamic>>)> _pump(WidgetTester t, {bool? tabl
           }),
         '/api/v1/products' => _json({
             'data': [
-              {'id': 1, 'name': 'لاتيه', 'price': 15},
+              {'id': 1, 'name': 'لاتيه', 'price': 15, 'vat_rate': 15},
               {'id': 2, 'name': 'كرواسون', 'price': 9},
               {'id': 3, 'name': 'رسوم التوصيل', 'sku': 'DELIVERY', 'type': 'service', 'price': 0},
             ],
@@ -861,4 +861,36 @@ void main() {
     await t.tapAt(const Offset(1280 - 60, 800 - 60));
     expect(taps, 1);
   });
+
+  testWidgets('شاشة العميل المربوطة (TAS-3715): السلة وإجماليها تُرسل إليها مع كل تغيير، و«شكرًا» برقم الفاتورة والباقي بعد الدفع', (t) async {
+    final (_, sent) = await _pump(t, extra: {
+      '/api/v1/pos/screens': {
+        'screens': [
+          {'key': 'abcdefghijklmnopqrst', 'device': 'Android'},
+        ],
+      },
+      'POST /api/v1/pos/screens-push': {'screens': 1},
+    });
+    await t.tap(find.text('لاتيه'));
+    await t.tap(find.text('لاتيه').first);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 400));
+    // تغييران متتاليان = إرسال واحد
+    final pushes = sent.where((s) => s['path'] == '/api/v1/pos/screens-push').toList();
+    expect(pushes, hasLength(1));
+    final st = pushes.single['state'] as Map<String, dynamic>;
+    expect(pushes.single['register'], 5);
+    // منشأة أسعارها بلا ضريبة: الشاشة تعرض الصافي والضريبة والإجمالي الذي يدفعه العميل
+    expect([st['type'], st['net'], st['vat'], st['total'], st['lines'][0]['name'], st['lines'][0]['qty'], st['lines'][0]['total']], ['cart', 30.0, 4.5, 34.5, 'لاتيه', 2.0, 30.0]);
+
+    await t.tap(find.text('الدفع'));
+    await t.pumpAndSettle();
+    await t.enterText(find.widgetWithText(TextField, 'المبلغ المستلم'), '50');
+    await t.tap(find.textContaining('تأكيد الدفع'));
+    await t.pumpAndSettle();
+    final done = sent.where((s) => s['path'] == '/api/v1/pos/screens-push').map((s) => s['state'] as Map).firstWhere((s) => s['type'] == 'done');
+    expect([done['number'], done['total'], done['change']], ['INV-00009', 30.0, 20.0]);
+    await t.pump(const Duration(milliseconds: 400));
+  });
 }
+

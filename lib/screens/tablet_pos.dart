@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -12,6 +13,7 @@ import '../numbers.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'checkout.dart' show printWithFeedback;
+import 'devices.dart';
 import 'pos_invoices.dart';
 import 'pos_parts.dart';
 import 'printer_settings.dart';
@@ -232,6 +234,7 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
     _debounce?.cancel();
     _phoneT?.cancel();
     _saveT?.cancel();
+    _castT?.cancel();
     _persist();
     for (final c in [_search, _cName, _cPhone, _cAddress, _cMark]) {
       c.dispose();
@@ -258,6 +261,86 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
     _refreshRestaurant();
     _load();
     _loadFavorites(id);
+    _screenCheck();
+  }
+
+  // ── شاشة العميل (TAS-3715): السلة وإجماليها تُرسل إلى الشاشات المربوطة بالصندوق كما في نقطة البيع بالويب، و«شكرًا» بعد الدفع ──
+  bool _screens = false;
+  Timer? _castT;
+  String _castSig = '';
+
+  /// هل للصندوق شاشة عميل مربوطة؟ عند الفتح وبعد «الأجهزة والربط»
+  Future<void> _screenCheck() async {
+    final app = context.read<AppState>();
+    final id = app.register?.id;
+    if (id == null) return;
+    try {
+      final r = await app.api.get('/pos/screens', {'register': id});
+      _screens = (r['screens'] as List? ?? const []).isNotEmpty;
+      _castSig = '';
+      if (_screens && mounted) setState(() {});
+    } on ApiException {
+      // دون اتصال: لا شاشة تُحدَّث
+    }
+  }
+
+  /// حالة السلة كما تعرضها شاشة العميل (pos-display): الأسطر والصافي والضريبة والإجمالي والعميل
+  Map<String, dynamic> _screenState() {
+    final incl = context.read<AppState>().pricesIncludeVat;
+    var vat = 0.0, total = 0.0, save = 0.0;
+    for (final l in _lines) {
+      final r = l.product?.vatRate ?? 15;
+      final v = incl ? l.total * r / (100 + r) : l.total * r / 100;
+      vat += v;
+      total += incl ? l.total : l.total + v;
+      save += l.discount;
+    }
+    final party = _t.customer?.name ?? '';
+    return {
+      'type': 'cart', 'party': party, 'goal': '', 'net': total - vat, 'vat': vat, 'total': total, 'paid': 0, 'rest': total, 'paying': false, 'methods': const [], 'save': save, 'points': null,
+      'lines': [
+        for (final l in _lines)
+          {
+            'name': l.mods.isEmpty ? l.name : '${l.name} (${l.modsLabel})',
+            'unit': l.product?.unit ?? '',
+            'qty': l.quantity,
+            'price': l.quantity == 0 ? l.unitPrice : l.gross / l.quantity,
+            'total': l.total,
+            'promo': null,
+            'save': l.discount,
+          },
+      ],
+    };
+  }
+
+  /// يُستدعى مع كل بناء: يرسل السلة إن تغيّرت (بعد 300 مللي ثانية من آخر تغيير)
+  void _cast() {
+    if (!_screens || _tabs.isEmpty) return;
+    final st = _screenState();
+    final sig = jsonEncode(st);
+    if (sig == _castSig) return;
+    _castSig = sig;
+    _castT?.cancel();
+    _castT = Timer(const Duration(milliseconds: 300), () => _push(st));
+  }
+
+  Future<void> _push(Map<String, dynamic> st) async {
+    final app = context.read<AppState>();
+    final id = app.register?.id;
+    if (id == null) return;
+    try {
+      final r = await app.api.pushScreen(id, st);
+      if (r['screens'] == 0) _screens = false;
+    } on ApiException {
+      _castSig = ''; // يُعاد الإرسال مع التغيير التالي
+    }
+  }
+
+  /// «شكرًا» برقم الفاتورة وإجماليها والباقي للعميل
+  void _castDone(Map<String, dynamic> sale) {
+    if (!_screens || sale['offline'] == true) return;
+    _castT?.cancel();
+    _push({'type': 'done', 'methods': const [], 'number': '${sale['number'] ?? ''}', 'total': _d(sale['total']), 'change': _d(sale['change_due']), 'qr': sale['public_qr']});
   }
 
   /// أصناف «الأكثر استخدامًا» بترتيب الخادم (تُحفظ على الجهاز لتظهر دون اتصال)
@@ -851,6 +934,7 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
     );
     if (sale == null || !mounted) return;
     if (sale['offline'] != true) _lastSale = {'key': sale['key'], 'number': sale['number'], 'total': sale['total']};
+    _castDone(sale);
     // الفاتورة المدفوعة تُغلق: تبويبها يُحذف إن كانت هناك فواتير أخرى، وإلا يبدأ من جديد
     if (_tabs.length > 1) {
       setState(() {
@@ -965,6 +1049,7 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
     final c = Theme.of(context).colorScheme;
+    _cast();
     if (app.register == null) {
       return Scaffold(
         body: EmptyState(icon: Icons.point_of_sale_outlined, title: tr('اختر الصندوق أولًا'), subtitle: tr('من «حسابي» ← الصندوق.')),
@@ -1105,6 +1190,8 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
           case 'sessions':
             // الوردية لا الأجهزة المتصلة (TAS-3705): كان العنصر يفتح SessionsScreen فلا يجد الكاشير الإغلاق
             Navigator.push(context, MaterialPageRoute(builder: (_) => const ShiftScreen()));
+          case 'devices':
+            Navigator.push(context, MaterialPageRoute(builder: (_) => const DevicesScreen())).then((_) => _screenCheck());
           case 'printer':
             Navigator.push(context, MaterialPageRoute(builder: (_) => const PrinterSettingsScreen()));
           case 'reload':
@@ -1127,6 +1214,11 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
           child: ListTile(leading: const Icon(Icons.schedule_rounded), title: Text(tr('الوردية / الإغلاق'))),
         ),
         const PopupMenuDivider(),
+        // الأجهزة والربط (TAS-3715): فحص الخادم والمزامنة والطابعة وجهاز الشبكة وشاشة العميل والمطبخ والوردية، ومعه شارة إن كان هناك ما لم يُرفع
+        PopupMenuItem(
+          value: 'devices',
+          child: ListTile(leading: const Icon(Icons.settings_input_component_outlined), title: Text(tr('الأجهزة والربط'))),
+        ),
         PopupMenuItem(
           value: 'printer',
           child: ListTile(leading: const Icon(Icons.settings_outlined), title: Text(tr('إعداد الطابعة'))),

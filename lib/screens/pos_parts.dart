@@ -88,13 +88,13 @@ class PosTicket {
     for (final l in (j['lines'] as List? ?? const [])) {
       t.lines.add(
         OrderLine(
-          productId: l['product_id'] as int,
-          name: '${l['name']}',
-          unitPrice: _d(l['price']),
-          quantity: _d(l['quantity']),
-          note: '${l['note'] ?? ''}',
-          mods: [for (final m in (l['mods'] as List? ?? const [])) (id: m['id'] as int, name: '${m['name']}', price: _d(m['price']))],
-        )
+            productId: l['product_id'] as int,
+            name: '${l['name']}',
+            unitPrice: _d(l['price']),
+            quantity: _d(l['quantity']),
+            note: '${l['note'] ?? ''}',
+            mods: [for (final m in (l['mods'] as List? ?? const [])) (id: m['id'] as int, name: '${m['name']}', price: _d(m['price']))],
+          )
           ..discountValue = _d(l['discount'])
           ..discountPct = l['discount_pct'] == true,
       );
@@ -243,21 +243,31 @@ class _CustomerDialogState extends State<_CustomerDialog> {
               )
             : Column(
                 children: [
-                  // البحث وبجانبه «+ إضافة» دائمًا، وEnter بلا نتائج يضيف ما كُتب (كما في التجزئة)
+                  // البحث وبداخله «+ إضافة» كما في الويب: زر كبسولة بهامش متساوٍ داخل الحقل، وEnter بلا نتائج يضيف ما كُتب (كما في التجزئة)
                   TextField(
                     controller: _q,
                     autofocus: true,
                     textInputAction: TextInputAction.search,
+                    textAlignVertical: TextAlignVertical.center,
                     decoration: InputDecoration(
                       prefixIcon: const Icon(Icons.search_rounded),
                       hintText: tr('ابحث بالاسم أو الجوال'),
-                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
                       suffixIcon: Padding(
-                        padding: const EdgeInsetsDirectional.only(end: 6),
-                        child: FilledButton(
-                          onPressed: _startAdd,
-                          style: FilledButton.styleFrom(minimumSize: const Size(0, 34), padding: const EdgeInsets.symmetric(horizontal: 12), visualDensity: VisualDensity.compact),
-                          child: Text('+ ${tr('إضافة')}'),
+                        padding: const EdgeInsetsDirectional.only(end: 7),
+                        child: Align(
+                          widthFactor: 1,
+                          heightFactor: 1,
+                          child: FilledButton(
+                            onPressed: _startAdd,
+                            style: FilledButton.styleFrom(
+                              minimumSize: const Size(0, 38),
+                              padding: const EdgeInsets.symmetric(horizontal: 16),
+                              shape: const StadiumBorder(),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            child: Text('+ ${tr('إضافة')}', style: const TextStyle(fontSize: 14)),
+                          ),
                         ),
                       ),
                     ),

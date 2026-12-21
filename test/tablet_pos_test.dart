@@ -308,7 +308,7 @@ void main() {
     expect(find.text('+ خصم'), findsNothing);
   });
 
-  testWidgets('فرع سحابي (طلب حسن 20/12): أنواع الطلب كما في الويب، والتوصيل يطلب جوال الزبون أو عنوانه ويرسلهما مع الطلب', (t) async {
+  testWidgets('فرع سحابي (طلب حسن 20/12): أنواع الطلب كما في الويب، والتوصيل يطلب العميل أو عنوانه ويرسله مع الطلب', (t) async {
     final (_, sent) = await _pump(t, services: ['delivery', 'pickup']);
     expect(find.text('توصيل'), findsWidgets);
     expect(find.text('استلام'), findsWidgets);
@@ -317,12 +317,17 @@ void main() {
 
     await t.tap(find.text('لاتيه'));
     await t.pump();
+    // حقل عميل واحد كما في الويب (طلب حسن 21/12: حقلا الجوال والاسم «ماله داعي»): الدفع بلا عميل ولا عنوان يفتح اختيار العميل
+    expect(find.widgetWithText(TextField, 'جوال العميل'), findsNothing);
+    expect(find.widgetWithText(TextField, 'اسم المستلم'), findsNothing);
     await t.tap(find.text('الدفع'));
     await t.pumpAndSettle();
-    expect(find.text('اكتب جوال الزبون أو عنوان التوصيل.'), findsOneWidget);
+    expect(find.text('اختيار العميل'), findsOneWidget);
+    await t.tap(find.descendant(of: find.byType(AlertDialog), matching: find.byIcon(Icons.close_rounded)));
+    await t.pumpAndSettle();
+    expect(find.text('اختر العميل أو اكتب عنوان التوصيل.'), findsOneWidget);
     expect(find.textContaining('تأكيد الدفع'), findsNothing);
 
-    await t.enterText(find.widgetWithText(TextField, 'جوال العميل'), '0500000001');
     await t.enterText(find.widgetWithText(TextField, 'عنوان التوصيل (الحي، الشارع)'), 'حي النرجس');
     await t.pump(const Duration(seconds: 3)); // يختفي التنبيه السابق
     await t.pumpAndSettle();
@@ -333,7 +338,7 @@ void main() {
     await t.pumpAndSettle();
     final sale = sent.firstWhere((s) => s['path'] == '/api/v1/pos/sales');
     expect(sale['restaurant']['service'], 'delivery');
-    expect(sale['restaurant']['delivery'], {'phone': '0500000001', 'address': 'حي النرجس'});
+    expect(sale['restaurant']['delivery'], {'address': 'حي النرجس'});
   });
 
   testWidgets('المقهى: الأصناف بصورها، والنافد معطّل، والدفع نقدًا يغلق طلب السفري ويعرض رقمه للنداء والباقي', (t) async {
@@ -626,7 +631,7 @@ void main() {
       expect(find.text('0567778888'), findsOneWidget); // في بطاقة العميل
     });
 
-    // طلب حسن 21/12: «مش نفس التجزئة عند إضافة عميل مش موجود» — زر «+ إضافة» بجانب البحث، وبلا نتائج زر رئيسي يضيف ما كُتب
+    // طلب حسن 21/12: «مش نفس التجزئة عند إضافة عميل مش موجود» — زر «+ إضافة» داخل البحث كما في الويب (كبسولة بهامش متساوٍ، طلب حسن 21/12: «شكله مش أفضل شي»)، وبلا نتائج زر رئيسي يضيف ما كُتب
     testWidgets('عميل غير موجود كما في التجزئة: «إضافة «…» كعميل جديد» يبدأ النموذج بما كُتب (الاسم، أو الجوال للأرقام)', (t) async {
       await _pump(t, services: ['pickup'], extra: {'GET /api/v1/customers': {'data': []}});
       await t.tap(find.text('اختيار العميل أو إضافته'));

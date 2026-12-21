@@ -110,8 +110,8 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
   String? get _missing {
     if (_t.order != null || !_contact) return null;
     final c = _t.customer;
-    if (_service == 'pickup' && _t.phone.trim().isEmpty && (c?.phone ?? '').isEmpty) return tr('اكتب جوال الزبون لطلب الاستلام.');
-    if (_service == 'delivery' && _t.address.trim().isEmpty && _t.phone.trim().isEmpty && c == null && _t.lat == null) return tr('اكتب جوال الزبون أو عنوان التوصيل.');
+    if (_service == 'pickup' && _t.phone.trim().isEmpty && (c?.phone ?? '').isEmpty) return tr('اختر عميلًا بجوال لطلب الاستلام.');
+    if (_service == 'delivery' && _t.address.trim().isEmpty && _t.phone.trim().isEmpty && c == null && _t.lat == null) return tr('اختر العميل أو اكتب عنوان التوصيل.');
     return null;
   }
 
@@ -783,10 +783,22 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
     return names.contains(s['unit']) ? tr(fixed[s['key']] ?? 'اختر الطاولة') : trf('اختر :unit', {'unit': '${s['unit']}'});
   }
 
+  /// نقص بيانات الاستلام أو التوصيل: بلا عميل تُفتح نافذة اختياره مباشرة (كما في الويب)، وإلا رسالة. true = يكمل
+  Future<bool> _ensureContact() async {
+    if (_missing == null) return true;
+    if (_t.customer == null) await _chooseCustomer();
+    if (!mounted) return false;
+    if (_missing case final m?) {
+      toast(context, m);
+      return false;
+    }
+    return true;
+  }
+
   /// إرسال للمطبخ قبل الدفع: يحفظ الطلب (يظهر في «الطلبات» لكل أجهزة الفرع) ويطبع تذاكره على الجهاز إن كانت الطباعة من الجهاز
   Future<void> _sendToKitchen() async {
     if (_lines.isEmpty) return;
-    if (_missing case final m?) return toast(context, m);
+    if (!await _ensureContact() || !mounted) return;
     setState(() => _busy = true);
     final app = context.read<AppState>();
     try {
@@ -829,7 +841,7 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
 
   Future<void> _pay({bool direct = false}) async {
     if (_lines.isEmpty) return;
-    if (_missing case final m?) return toast(context, m);
+    if (!await _ensureContact() || !mounted) return;
     final sale = await showDialog<Map<String, dynamic>>(
       context: context,
       barrierDismissible: false,
@@ -961,8 +973,8 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
     if (_tabs.isEmpty) return const Scaffold(body: Center(child: CircularProgressIndicator()));
     final size = MediaQuery.sizeOf(context);
     final phone = size.width < 760;
-    // التصنيفات عمود جانبي كما في الويب، إلا إذا اختار الصندوق صفًا أعلى الأصناف، أو ضاقت الشاشة
-    final catSide = !app.register!.catTop && size.width >= 1100 && _categories.isNotEmpty;
+    // التصنيفات عمود جانبي كما في الويب (والأجهزة اللوحية الأفقية)، إلا إذا اختار الصندوق صفًا أعلى الأصناف، أو ضاقت الشاشة
+    final catSide = !app.register!.catTop && size.width >= 900 && _categories.isNotEmpty;
     final cartWidth = size.width >= 1500 ? 440.0 : (size.width >= 1200 ? 400.0 : 350.0);
     Widget body;
     if (phone) {
@@ -994,7 +1006,7 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
           Expanded(
             child: Row(
               children: [
-                if (catSide) ...[SizedBox(width: size.width >= 1500 ? 190 : 160, child: _categoryColumn(c)), VerticalDivider(width: 1, color: c.outlineVariant)],
+                if (catSide) ...[SizedBox(width: size.width >= 1500 ? 190 : (size.width >= 1200 ? 160 : 140), child: _categoryColumn(c)), VerticalDivider(width: 1, color: c.outlineVariant)],
                 Expanded(
                   child: Column(
                     children: [
@@ -1778,8 +1790,8 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // مع عميل مختار يُؤخذ الجوال والاسم من ملفه، ويُعدَّلان لمستلم آخر من زر القلم في بطاقته
-        if (_t.customer == null || _editContact)
+        // الجوال والاسم من ملف العميل (حقل عميل واحد كما في الويب)، ويُعدَّلان لمستلم آخر من زر القلم في بطاقته
+        if (_t.customer != null && _editContact)
           Row(
             children: [
               Expanded(child: _field(_cPhone, tr('جوال العميل'), Icons.phone_outlined, phone: true)),
@@ -1788,7 +1800,7 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
             ],
           ),
         if (!delivery) ...[
-          if (_t.customer == null || _editContact) const SizedBox(height: 8),
+          if (_t.customer != null && _editContact) const SizedBox(height: 8),
           OutlinedButton.icon(
             style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(46), alignment: AlignmentDirectional.centerStart),
             onPressed: _pickTime,

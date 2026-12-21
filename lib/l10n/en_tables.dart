@@ -201,8 +201,8 @@ const kEnTables = <String, String>{
   ':n بانتظار المزامنة': ':n waiting to sync',
   'اسم الزبون': 'Customer name',
   'عنوان التوصيل': 'Delivery address',
-  'اكتب جوال الزبون لطلب الاستلام.': "Enter the customer's mobile for a pickup order.",
-  'اكتب جوال الزبون أو عنوان التوصيل.': "Enter the customer's mobile or the delivery address.",
+  'اختر عميلًا بجوال لطلب الاستلام.': 'Choose a customer with a mobile number for a pickup order.',
+  'اختر العميل أو اكتب عنوان التوصيل.': 'Choose the customer or enter the delivery address.',
   // Dine-in seating ways (TAS-3703)
   'اختر المكان': 'Choose a place',
   'اختر الجلسة': 'Choose a lounge',

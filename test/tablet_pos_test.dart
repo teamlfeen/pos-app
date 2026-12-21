@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
 import 'package:sabeel_staff/models.dart';
+import 'package:sabeel_staff/screens/shift.dart';
 import 'package:sabeel_staff/screens/tablet_pos.dart';
 import 'package:sabeel_staff/state.dart';
 import 'package:sabeel_staff/theme.dart';
@@ -655,5 +656,26 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('كرواسون'), findsOneWidget);
     });
+  });
+
+  testWidgets('«الوردية / الإغلاق» في العمليات يفتح شاشة الوردية لا الأجهزة المتصلة (TAS-3705)', (t) async {
+    await _pump(t, permissions: ['sell', 'open-registers'], extra: {
+      '/api/v1/registers/5/session': {
+        'data': {
+          'register': {'id': 5, 'key': 'r', 'name': 'صندوق 1'},
+          'session': null,
+          'can_open': true,
+          'denominations': [500, 100],
+          'count_denominations': false,
+        },
+      },
+    });
+    await t.tap(find.byTooltip('العمليات'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('الوردية / الإغلاق'));
+    await t.pumpAndSettle();
+    expect(find.byType(ShiftScreen), findsOneWidget);
+    expect(find.text('الأجهزة المتصلة'), findsNothing);
+    expect(find.byKey(const Key('shift-open')), findsOneWidget);
   });
 }

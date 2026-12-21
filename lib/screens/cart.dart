@@ -13,9 +13,9 @@ import '../widgets.dart';
 import '../l10n.dart';
 import 'checkout.dart';
 import 'home.dart';
-import 'pos_invoices.dart';
 import 'quote.dart';
 import 'requests.dart';
+import 'shift.dart';
 
 class CartScreen extends StatefulWidget {
   const CartScreen({super.key});
@@ -127,7 +127,7 @@ class _CartScreenState extends State<CartScreen> {
                         label: Text(tr('الدفع وإصدار الفاتورة')),
                       )
                     : OutlinedButton.icon(
-                        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PosInvoicesScreen())),
+                        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ShiftScreen())),
                         icon: const Icon(Icons.lock_open_rounded),
                         label: Text(tr('افتح الوردية للبيع من الجهاز')),
                       ),

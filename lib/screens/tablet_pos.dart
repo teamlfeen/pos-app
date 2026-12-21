@@ -15,7 +15,7 @@ import 'pos_invoices.dart';
 import 'pos_parts.dart';
 import 'printer_settings.dart';
 import 'registers.dart' show pickRegister;
-import 'sessions.dart';
+import 'shift.dart';
 import 'tables.dart';
 
 double _d(dynamic v) => v == null ? 0 : (v is num ? v.toDouble() : double.tryParse('$v') ?? 0);
@@ -1064,7 +1064,8 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
           case 'last':
             _reprintLast();
           case 'sessions':
-            Navigator.push(context, MaterialPageRoute(builder: (_) => const SessionsScreen()));
+            // الوردية لا الأجهزة المتصلة (TAS-3705): كان العنصر يفتح SessionsScreen فلا يجد الكاشير الإغلاق
+            Navigator.push(context, MaterialPageRoute(builder: (_) => const ShiftScreen()));
           case 'printer':
             Navigator.push(context, MaterialPageRoute(builder: (_) => const PrinterSettingsScreen()));
           case 'reload':

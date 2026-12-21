@@ -424,6 +424,12 @@ class Api {
   Future<Map<String, dynamic>> openSession(int registerId, double openingCash) async =>
       (await post('/registers/$registerId/session', {'opening_cash': openingCash}))['data'];
 
-  Future<Map<String, dynamic>> closeSession(String key, double countedCash, {String? notes}) async =>
-      (await post('/sessions/$key/close', {'counted_cash': countedCash, 'notes': notes}))['data'];
+  /// الإغلاق بالنقد المعدود أو بعدّ الفئات {قيمة: عدد}، ومطابقة أجهزة الشبكة {id: إجمالي تقرير الجهاز} (TAS-3705)
+  Future<Map<String, dynamic>> closeSession(String key, {double? countedCash, Map<String, int>? denominations, Map<String, double>? terminals, String? notes}) async =>
+      (await post('/sessions/$key/close', {
+        'counted_cash': ?countedCash,
+        if (denominations != null && denominations.isNotEmpty) 'denominations': denominations,
+        if (terminals != null && terminals.isNotEmpty) 'terminals': terminals,
+        'notes': ?notes,
+      }))['data'];
 }

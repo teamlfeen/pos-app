@@ -552,7 +552,7 @@ class _CollectSheetState extends State<_CollectSheet> {
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             textAlign: TextAlign.center,
             style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800),
-            decoration: InputDecoration(labelText: tr('المبلغ المستلم'), suffixText: tr('ر.س')),
+            decoration: InputDecoration(labelText: tr('المبلغ المستلم'), suffixText: sar),
           ),
           const SizedBox(height: 12),
           SegmentedButton<String>(

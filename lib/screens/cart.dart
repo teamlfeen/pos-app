@@ -232,7 +232,7 @@ class _LineCard extends StatelessWidget {
                 icon: Icons.sell_outlined,
                 label: l.discount > 0 ? trf('خصم :v', {'v': money(l.discount)}) : tr('خصم'),
                 onTap: () async {
-                  final v = await _askNumber(context, tr('خصم على السطر (ر.س)'), l.discount);
+                  final v = await _askNumber(context, tr('خصم على السطر (:sar)').replaceAll(':sar', sar), l.discount);
                   if (v != null) app.setDiscount(l, v);
                 },
               ),

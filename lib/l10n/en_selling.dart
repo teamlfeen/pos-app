@@ -61,7 +61,7 @@ const kEnSelling = <String, String>{
   'حذف': 'Delete',
   'خصم :v': 'Discount :v',
   'خصم': 'Discount',
-  'خصم على السطر (ر.س)': 'Line discount (SAR)',
+  'خصم على السطر (:sar)': 'Line discount (:sar)',
   'الكمية (:unit)': 'Quantity (:unit)',
   'إلغاء': 'Cancel',
   'حفظ': 'Save',

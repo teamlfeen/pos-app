@@ -9,6 +9,7 @@ import 'package:provider/provider.dart';
 import 'package:sabeel_staff/models.dart';
 import 'package:sabeel_staff/screens/tablet_pos.dart';
 import 'package:sabeel_staff/state.dart';
+import 'package:sabeel_staff/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 http.Response _json(Object body, [int status = 200]) =>
@@ -391,7 +392,7 @@ void main() {
       await t.tap(find.text('المعلقة'));
       await t.pumpAndSettle();
       expect(find.text('الفواتير المعلقة'), findsOneWidget);
-      await t.tap(find.widgetWithText(ListTile, '15.00 ر.س'));
+      await t.tap(find.widgetWithText(ListTile, money(15)));
       await t.pumpAndSettle();
       expect(find.text('الطلب فارغ'), findsNothing);
       expect(find.text('لاتيه'), findsNWidgets(2)); // في القائمة وفي السلة

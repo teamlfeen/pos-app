@@ -574,7 +574,7 @@ class _WorkOrderScreenState extends State<WorkOrderScreen> {
               OutlinedButton.icon(
                 onPressed: _busy ? null : _invoice,
                 icon: const Icon(Icons.point_of_sale_rounded),
-                label: Text(trf('إرسال الفاتورة للصندوق (:v ر.س)', {'v': NumberFormat('#,##0.00').format(o['total'])})),
+                label: Text(trf('إرسال الفاتورة للصندوق (:v)', {'v': money((o['total'] as num).toDouble())})),
               ),
           ],
         ),

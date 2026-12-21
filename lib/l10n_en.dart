@@ -56,7 +56,6 @@ const _merchant = <String, String>{
   'حسب الجهاز': 'System',
   'خروج': 'Sign out',
   'داكن': 'Dark',
-  'ر.س': 'SAR',
   'رقم الفاتورة أو اسم العميل': 'Invoice number or customer name',
   'صافي الربح': 'Net profit',
   'صافي المبيعات': 'Net sales',

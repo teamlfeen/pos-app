@@ -141,7 +141,6 @@ const kEnTables = <String, String>{
   'أرفق :f.': 'Attach :f.',
   'عليه :v': 'owes :v',
   'المبلغ المستلم': 'Amount received',
-  'ر.س': 'SAR',
   'نقد': 'Cash',
   'شبكة': 'Card',
   'تحويل': 'Transfer',

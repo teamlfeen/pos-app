@@ -84,7 +84,7 @@ const kEnWorkorders = <String, String>{
   'طلب الفاتورة :n': 'Invoice request :n',
   'صدرت الفاتورة': 'Invoice issued',
   'بانتظار التحصيل في الصندوق': 'Awaiting payment at the register',
-  'إرسال الفاتورة للصندوق (:v ر.س)': 'Send the invoice to the register (SAR :v)',
+  'إرسال الفاتورة للصندوق (:v)': 'Send the invoice to the register (:v)',
   'لم تُعبّأ قائمة الفحص بعد.': 'The inspection checklist has not been filled in yet.',
 
   // intake form

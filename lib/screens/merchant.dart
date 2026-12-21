@@ -150,7 +150,7 @@ class _Pill extends StatelessWidget {
 Future<T?> _sheet<T>(BuildContext context, String title, List<(T, String, bool)> options) => showCupertinoModalPopup<T>(
   context: context,
   builder: (ctx) => CupertinoActionSheet(
-    title: Text(title, style: const TextStyle(fontFamily: 'Riyaz')),
+    title: Text(title, style: const TextStyle(fontFamily: 'Riyaz', fontFamilyFallback: kFontFallback)),
     actions: [
       for (final (v, label, on) in options)
         CupertinoActionSheetAction(
@@ -160,7 +160,7 @@ Future<T?> _sheet<T>(BuildContext context, String title, List<(T, String, bool)>
             children: [
               Text(
                 label,
-                style: TextStyle(fontFamily: 'Riyaz', fontWeight: on ? FontWeight.w700 : FontWeight.w400, color: Theme.of(context).colorScheme.onSurface),
+                style: TextStyle(fontFamily: 'Riyaz', fontFamilyFallback: kFontFallback, fontWeight: on ? FontWeight.w700 : FontWeight.w400, color: Theme.of(context).colorScheme.onSurface),
               ),
               if (on) ...[const SizedBox(width: 6), Icon(CupertinoIcons.check_mark, size: 16, color: Theme.of(context).colorScheme.onSurface)],
             ],
@@ -171,7 +171,7 @@ Future<T?> _sheet<T>(BuildContext context, String title, List<(T, String, bool)>
       onPressed: () => Navigator.pop(ctx),
       child: Text(
         tr('إلغاء'),
-        style: TextStyle(fontFamily: 'Riyaz', fontWeight: FontWeight.w700, color: Theme.of(context).colorScheme.onSurface),
+        style: TextStyle(fontFamily: 'Riyaz', fontFamilyFallback: kFontFallback, fontWeight: FontWeight.w700, color: Theme.of(context).colorScheme.onSurface),
       ),
     ),
   ),
@@ -486,7 +486,7 @@ class _Kpi extends StatelessWidget {
                     ),
                     if (money)
                       TextSpan(
-                        text: ' ${tr('ر.س')}',
+                        text: ' $sar',
                         style: TextStyle(fontSize: 12, color: c.onSurfaceVariant),
                       ),
                   ],
@@ -534,7 +534,7 @@ class _Kpi extends StatelessWidget {
   }
 }
 
-String _money(double v) => money(v).replaceAll(' ${tr('ر.س')}', '');
+String _money(double v) => money(v).replaceAll(' $sar', '');
 
 class _Target extends StatelessWidget {
   const _Target(this.t);
@@ -793,8 +793,8 @@ class _Search extends StatelessWidget {
           CupertinoSearchTextField(
             placeholder: hint,
             onChanged: onChanged,
-            style: TextStyle(fontFamily: 'Riyaz', color: c.onSurface),
-            placeholderStyle: TextStyle(fontFamily: 'Riyaz', color: c.onSurfaceVariant),
+            style: TextStyle(fontFamily: 'Riyaz', fontFamilyFallback: kFontFallback, color: c.onSurface),
+            placeholderStyle: TextStyle(fontFamily: 'Riyaz', fontFamilyFallback: kFontFallback, color: c.onSurfaceVariant),
             backgroundColor: c.surfaceContainer,
           ),
           const SizedBox(height: 10),
@@ -809,7 +809,7 @@ class _Search extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(vertical: 6),
                   child: Text(
                     e.value,
-                    style: TextStyle(fontFamily: 'Riyaz', color: c.onSurface, fontSize: 13.5),
+                    style: TextStyle(fontFamily: 'Riyaz', fontFamilyFallback: kFontFallback, color: c.onSurface, fontSize: 13.5),
                   ),
                 ),
             },
@@ -1355,17 +1355,17 @@ class _AppSection extends StatelessWidget {
               final ok = await showCupertinoDialog<bool>(
                 context: context,
                 builder: (ctx) => CupertinoAlertDialog(
-                  title: Text(tr('تسجيل الخروج'), style: const TextStyle(fontFamily: 'Riyaz')),
-                  content: Text(tr('تخرج من هذا الجهاز فقط.'), style: const TextStyle(fontFamily: 'Riyaz')),
+                  title: Text(tr('تسجيل الخروج'), style: const TextStyle(fontFamily: 'Riyaz', fontFamilyFallback: kFontFallback)),
+                  content: Text(tr('تخرج من هذا الجهاز فقط.'), style: const TextStyle(fontFamily: 'Riyaz', fontFamilyFallback: kFontFallback)),
                   actions: [
                     CupertinoDialogAction(
                       onPressed: () => Navigator.pop(ctx, false),
-                      child: Text(tr('إلغاء'), style: const TextStyle(fontFamily: 'Riyaz')),
+                      child: Text(tr('إلغاء'), style: const TextStyle(fontFamily: 'Riyaz', fontFamilyFallback: kFontFallback)),
                     ),
                     CupertinoDialogAction(
                       isDestructiveAction: true,
                       onPressed: () => Navigator.pop(ctx, true),
-                      child: Text(tr('خروج'), style: const TextStyle(fontFamily: 'Riyaz')),
+                      child: Text(tr('خروج'), style: const TextStyle(fontFamily: 'Riyaz', fontFamilyFallback: kFontFallback)),
                     ),
                   ],
                 ),

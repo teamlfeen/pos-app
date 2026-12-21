@@ -44,3 +44,9 @@ flutter:
         - asset: assets/fonts/Riyaz-Regular.ttf
         - asset: assets/fonts/Riyaz-Bold.ttf
           weight: 700
+    # رمز الريال الرسمي U+20C1 (خط احتياطي، رخصة OFL في assets/fonts/SaudiRiyal-OFL.txt)
+    - family: SaudiRiyal
+      fonts:
+        - asset: assets/fonts/SaudiRiyal-Regular.ttf
+        - asset: assets/fonts/SaudiRiyal-Bold.ttf
+          weight: 700

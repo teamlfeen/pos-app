@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
-import 'l10n.dart';
 
 /// هوية لفين: أبيض وأسود فقط (فاتح/داكن)، الحبر ينقلب مع الوضع.
 /// counter = جهاز كاشير بطابعة مدمجة (Sunmi وما يشبهه): أزرار وتنقّل أكبر لليد على الشاشة الصغيرة (TAS-3286)
@@ -45,6 +44,7 @@ ThemeData buildTheme(Brightness b, {bool counter = false}) {
     useMaterial3: true,
     colorScheme: scheme,
     fontFamily: 'Riyaz',
+    fontFamilyFallback: kFontFallback,
     scaffoldBackgroundColor: bg,
     appBarTheme: AppBarTheme(
       backgroundColor: bg,
@@ -52,7 +52,7 @@ ThemeData buildTheme(Brightness b, {bool counter = false}) {
       elevation: 0,
       scrolledUnderElevation: 0,
       centerTitle: false,
-      titleTextStyle: TextStyle(fontFamily: 'Riyaz', fontSize: 19, fontWeight: FontWeight.w700, color: ink),
+      titleTextStyle: TextStyle(fontFamily: 'Riyaz', fontFamilyFallback: kFontFallback, fontSize: 19, fontWeight: FontWeight.w700, color: ink),
     ),
     cardTheme: CardThemeData(
       color: surface,
@@ -62,10 +62,10 @@ ThemeData buildTheme(Brightness b, {bool counter = false}) {
     ),
     dividerTheme: DividerThemeData(color: line, space: 1),
     filledButtonTheme: FilledButtonThemeData(
-      style: FilledButton.styleFrom(minimumSize: Size(48, btn), shape: shape, textStyle: TextStyle(fontFamily: 'Riyaz', fontSize: btnFont, fontWeight: FontWeight.w700)),
+      style: FilledButton.styleFrom(minimumSize: Size(48, btn), shape: shape, textStyle: TextStyle(fontFamily: 'Riyaz', fontFamilyFallback: kFontFallback, fontSize: btnFont, fontWeight: FontWeight.w700)),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
-      style: OutlinedButton.styleFrom(foregroundColor: ink, minimumSize: Size(48, btn), shape: shape, side: BorderSide(color: line), textStyle: TextStyle(fontFamily: 'Riyaz', fontSize: btnFont, fontWeight: FontWeight.w600)),
+      style: OutlinedButton.styleFrom(foregroundColor: ink, minimumSize: Size(48, btn), shape: shape, side: BorderSide(color: line), textStyle: TextStyle(fontFamily: 'Riyaz', fontFamilyFallback: kFontFallback, fontSize: btnFont, fontWeight: FontWeight.w600)),
     ),
     textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: ink)),
     inputDecorationTheme: InputDecorationTheme(
@@ -80,8 +80,8 @@ ThemeData buildTheme(Brightness b, {bool counter = false}) {
       backgroundColor: surface,
       selectedColor: ink,
       side: BorderSide(color: line),
-      labelStyle: TextStyle(fontFamily: 'Riyaz', color: ink),
-      secondaryLabelStyle: TextStyle(fontFamily: 'Riyaz', color: onInk),
+      labelStyle: TextStyle(fontFamily: 'Riyaz', fontFamilyFallback: kFontFallback, color: ink),
+      secondaryLabelStyle: TextStyle(fontFamily: 'Riyaz', fontFamilyFallback: kFontFallback, color: onInk),
       checkmarkColor: onInk,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
     ),
@@ -91,11 +91,11 @@ ThemeData buildTheme(Brightness b, {bool counter = false}) {
       height: counter ? 76 : 66,
       iconTheme: WidgetStateProperty.resolveWith((s) => IconThemeData(size: counter ? 28 : 24, color: s.contains(WidgetState.selected) ? onInk : muted)),
       labelTextStyle: WidgetStateProperty.resolveWith(
-          (s) => TextStyle(fontFamily: 'Riyaz', fontSize: counter ? 14 : 12, fontWeight: s.contains(WidgetState.selected) ? FontWeight.w700 : FontWeight.w400, color: s.contains(WidgetState.selected) ? ink : muted)),
+          (s) => TextStyle(fontFamily: 'Riyaz', fontFamilyFallback: kFontFallback, fontSize: counter ? 14 : 12, fontWeight: s.contains(WidgetState.selected) ? FontWeight.w700 : FontWeight.w400, color: s.contains(WidgetState.selected) ? ink : muted)),
     ),
     bottomSheetTheme: BottomSheetThemeData(backgroundColor: surface, showDragHandle: true),
     dialogTheme: DialogThemeData(backgroundColor: surface),
-    snackBarTheme: SnackBarThemeData(behavior: SnackBarBehavior.floating, backgroundColor: ink, contentTextStyle: TextStyle(fontFamily: 'Riyaz', color: onInk)),
+    snackBarTheme: SnackBarThemeData(behavior: SnackBarBehavior.floating, backgroundColor: ink, contentTextStyle: TextStyle(fontFamily: 'Riyaz', fontFamilyFallback: kFontFallback, color: onInk)),
     badgeTheme: BadgeThemeData(backgroundColor: ink, textColor: onInk),
     progressIndicatorTheme: ProgressIndicatorThemeData(color: ink),
     // عناصر iOS (شريط التبويبات، والعنوان الكبير، والسحب للتحديث) بخط لفين وألوانه (TAS-3384)
@@ -106,13 +106,13 @@ ThemeData buildTheme(Brightness b, {bool counter = false}) {
       scaffoldBackgroundColor: bg,
       textTheme: CupertinoTextThemeData(
         primaryColor: ink,
-        textStyle: TextStyle(fontFamily: 'Riyaz', fontSize: 16, color: ink),
-        navTitleTextStyle: TextStyle(fontFamily: 'Riyaz', fontSize: 17, fontWeight: FontWeight.w700, color: ink),
-        navLargeTitleTextStyle: TextStyle(fontFamily: 'Riyaz', fontSize: 30, fontWeight: FontWeight.w700, color: ink, height: 1.25),
-        navActionTextStyle: TextStyle(fontFamily: 'Riyaz', fontSize: 16, color: ink),
-        tabLabelTextStyle: TextStyle(fontFamily: 'Riyaz', fontSize: 11, color: muted),
-        actionTextStyle: TextStyle(fontFamily: 'Riyaz', fontSize: 16, color: ink),
-        pickerTextStyle: TextStyle(fontFamily: 'Riyaz', fontSize: 20, color: ink),
+        textStyle: TextStyle(fontFamily: 'Riyaz', fontFamilyFallback: kFontFallback, fontSize: 16, color: ink),
+        navTitleTextStyle: TextStyle(fontFamily: 'Riyaz', fontFamilyFallback: kFontFallback, fontSize: 17, fontWeight: FontWeight.w700, color: ink),
+        navLargeTitleTextStyle: TextStyle(fontFamily: 'Riyaz', fontFamilyFallback: kFontFallback, fontSize: 30, fontWeight: FontWeight.w700, color: ink, height: 1.25),
+        navActionTextStyle: TextStyle(fontFamily: 'Riyaz', fontFamilyFallback: kFontFallback, fontSize: 16, color: ink),
+        tabLabelTextStyle: TextStyle(fontFamily: 'Riyaz', fontFamilyFallback: kFontFallback, fontSize: 11, color: muted),
+        actionTextStyle: TextStyle(fontFamily: 'Riyaz', fontFamilyFallback: kFontFallback, fontSize: 16, color: ink),
+        pickerTextStyle: TextStyle(fontFamily: 'Riyaz', fontFamilyFallback: kFontFallback, fontSize: 20, color: ink),
       ),
     ),
   );
@@ -121,7 +121,13 @@ ThemeData buildTheme(Brightness b, {bool counter = false}) {
 final _money = NumberFormat('#,##0.00', 'en');
 final _qty = NumberFormat('#,##0.###', 'en');
 
-String money(double v) => '${_money.format(v)} ${tr('ر.س')}';
+/// رمز الريال السعودي الرسمي (U+20C1) بخط SaudiRiyal الاحتياطي (assets/fonts، رخصة OFL)، كما في الموقع، لا «ر.س»
+const sar = '\u20C1';
+
+/// الخط الاحتياطي لكل نص: خط رياض لا يحوي رمز الريال، فيُرسم من SaudiRiyal
+const kFontFallback = ['SaudiRiyal'];
+
+String money(double v) => '${_money.format(v)} $sar';
 String qty(double v) => _qty.format(v);
 // بدون «/» (خط رياض يحوّل 1/2 لكسر ½)، ومعزول LTR حتى ما ينقلب ترتيبه داخل النص العربي
 String dateTime(DateTime? d) => d == null ? '—' : '\u2066${DateFormat('yyyy-MM-dd  HH:mm', 'en').format(d)}\u2069';

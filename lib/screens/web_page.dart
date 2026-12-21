@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -7,7 +9,9 @@ import 'package:webview_flutter/webview_flutter.dart';
 
 import '../api.dart';
 import '../l10n.dart';
+import '../printing.dart';
 import '../state.dart';
+import '../theme.dart';
 import '../widgets.dart';
 
 /// صفحة من الموقع داخل التطبيق (TAS-3384): رابط لمرة واحدة من POST /merchant/web-session يفتحها بجلسة المستخدم نفسه،
@@ -47,6 +51,8 @@ class _WebPageScreenState extends State<WebPageScreen> {
     super.initState();
     _web = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      // طباعة المستند من الصفحة (TAS-3779): الفاتورة وورقة التجهيز والبوليصة تُطبع فورًا على طابعة التطبيق المحفوظة
+      ..addJavaScriptChannel('LfeenPrint', onMessageReceived: (m) => _print(m.message))
       ..setNavigationDelegate(
         NavigationDelegate(
           onProgress: (p) => mounted ? setState(() => _progress = p / 100) : null,
@@ -66,6 +72,30 @@ class _WebPageScreenState extends State<WebPageScreen> {
         ),
       );
     _open();
+  }
+
+  /// أنواع المستندات التي ترسلها الصفحة ({kind, key, copy})
+  static const printKinds = {'invoice', 'pick-list', 'waybill'};
+
+  Future<void> _print(String message) async {
+    final Map<String, dynamic> m;
+    try {
+      m = (jsonDecode(message) as Map).cast<String, dynamic>();
+    } catch (_) {
+      return;
+    }
+    final kind = '${m['kind']}', key = '${m['key']}';
+    if (!printKinds.contains(kind) || !RegExp(r'^[a-z0-9]{20}$').hasMatch(key)) return;
+    final app = context.read<AppState>();
+    toast(context, tr('جارٍ الطباعة…'));
+    try {
+      await app.printOnDevice(kind, key, reprint: m['copy'] == 'reprint');
+      if (mounted) toast(context, tr('أُرسل المستند إلى الطابعة.'));
+    } on PrinterException catch (e) {
+      if (mounted) toast(context, e.message);
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.message);
+    }
   }
 
   Future<void> _open() async {

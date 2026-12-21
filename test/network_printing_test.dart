@@ -41,4 +41,10 @@ void main() {
     expect((j.dots, j.mm, j.size), (576, 72.0, '80'));
     expect(PrintJob.fromJson({'url': 'u'}).size, '58');
   });
+
+  test('PrintJob knows a carrier PDF waybill from an HTML page (TAS-3779)', () {
+    expect(PrintJob.fromJson({'url': 'https://x/device-print/waybill/abc', 'dots': 576, 'mm': 72, 'size': '80', 'pdf': true}).pdf, isTrue);
+    expect(PrintJob.fromJson({'url': 'https://x/device-print/pick-list/abc', 'pdf': false}).pdf, isFalse);
+    expect(PrintJob.fromJson({'url': 'u'}).pdf, isFalse);
+  });
 }

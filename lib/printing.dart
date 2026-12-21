@@ -17,10 +17,10 @@ import 'l10n.dart';
 
 /// رابط طباعة من الخادم (DevicePrint): صفحة الإيصال نفسها في الموقع برابط موقّع لعشر دقائق، تُرسم بعرض [dots] نقطة
 class PrintJob {
-  PrintJob(this.url, {this.dots = 384, this.mm = 48, this.size = '58'});
+  PrintJob(this.url, {this.dots = 384, this.mm = 48, this.size = '58', this.pdf = false});
 
   factory PrintJob.fromJson(Map<String, dynamic> j) => PrintJob('${j['url']}',
-      dots: (j['dots'] as num?)?.toInt() ?? 384, mm: (j['mm'] as num?)?.toDouble() ?? 48, size: '${j['size'] ?? '58'}');
+      dots: (j['dots'] as num?)?.toInt() ?? 384, mm: (j['mm'] as num?)?.toDouble() ?? 48, size: '${j['size'] ?? '58'}', pdf: j['pdf'] == true);
 
   final String url;
   final int dots;
@@ -28,6 +28,9 @@ class PrintJob {
 
   /// مقاس القالب: 58 أو 80 (إيصال حراري) أو a4
   final String size;
+
+  /// الرابط ملف PDF جاهز (بوليصة شركة الشحن، TAS-3779): تُرسم صفحاته بعرض الورق بدل رسم صفحة HTML
+  final bool pdf;
 }
 
 /// الطابعة المختارة لهذا الجهاز (TAS-3385): device = طابعة الجهاز المدمجة (Sunmi أو خدمة الطباعة في أندرويد)،
@@ -239,6 +242,7 @@ class DevicePrinter extends ChangeNotifier {
     try {
       final issue = await problem();
       if (issue != null) throw PrinterException(issue);
+      if (job.pdf) return await PdfPrint.printJob(job, this);
       // طابعة شبكة بورق A4 (مكتبية لا ESC/POS) تُطبع من نافذة الطباعة كـ AirPrint
       if (target.kind == 'network' && job.size != 'a4') return await NetworkPrinter.printJob(job, target.host!, target.port);
       if (target.kind == 'bluetooth' && job.size != 'a4') {
@@ -485,10 +489,65 @@ class OsPrint {
   }
 
   /// مستند PDF جاهز من الموقع (عرض السعر، كشف حساب العميل) إلى نافذة الطباعة
-  static Future<void> printPdf(String url, {String name = 'LFEEN'}) async {
+  static Future<void> printPdf(String url, {String name = 'LFEEN'}) async => printBytes(await PrintPage.bytes(url), name: name);
+
+  static Future<void> printBytes(Uint8List bytes, {String name = 'LFEEN'}) async {
     if (!DevicePrinter.osPrint) throw PrinterException(tr('طباعة النظام غير متاحة على هذا الجهاز.'));
-    final bytes = await PrintPage.bytes(url);
     await Printing.layoutPdf(name: name, format: PdfPageFormat.a4, onLayout: (_) async => bytes);
+  }
+}
+
+/// مستند PDF على طابعة التطبيق (TAS-3779، بوليصة شركة الشحن): كل صفحة تُرسم صورة بعرض الورق ثم تُطبع
+/// على الطابعة المحفوظة (الشبكة والبلوتوث بأوامر ESC/POS، والمدمجة صورًا)، وطباعة النظام أو ورق A4 من نافذة الطباعة
+class PdfPrint {
+  /// دقة الرسم قبل التصغير إلى عرض الورق (تكفي لباركود البوليصة)
+  static const _dpi = 200.0;
+
+  static Future<void> printJob(PrintJob job, DevicePrinter printer) async {
+    final pdf = await PrintPage.bytes(job.url);
+    final t = printer.target;
+    if (t.kind == 'os' || job.size == 'a4' || (t.kind == 'device' && printer.sunmi != true)) {
+      return OsPrint.printBytes(pdf, name: 'LFEEN');
+    }
+    final pages = await raster(pdf, job.dots);
+    if (t.kind == 'device') {
+      for (final p in pages) {
+        await SunmiPrinter.printImage(p.png, align: SunmiPrintAlign.CENTER);
+      }
+      await SunmiPrinter.cutPaper();
+      return;
+    }
+    final out = BytesBuilder()..add(EscPos.init);
+    for (final p in pages) {
+      out.add(EscPos.raster(p.rgba, p.width, p.rows, from: p.top));
+    }
+    out.add(EscPos.feedAndCut);
+    final bytes = out.takeBytes();
+    if (t.kind == 'bluetooth') {
+      final used = await BluetoothPrinter.send(t, bytes);
+      if (used != t.mode) printer.target = t.withMode(used);
+      return;
+    }
+    await NetworkPrinter.send(t.host!, t.port, bytes);
+  }
+
+  /// صفحات [pdf] أبيض وأسود بعرض [dots] نقطة
+  static Future<List<({Uint8List png, Uint8List rgba, int width, int rows, int top})>> raster(Uint8List pdf, int dots) async {
+    final out = <({Uint8List png, Uint8List rgba, int width, int rows, int top})>[];
+    try {
+      await for (final page in Printing.raster(pdf, dpi: _dpi)) {
+        final codec = await ui.instantiateImageCodec(await page.toPng(), targetWidth: dots);
+        final image = (await codec.getNextFrame()).image;
+        final rgba = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!.buffer.asUint8List();
+        final rows = ReceiptRenderer.threshold(rgba, image.width, image.height);
+        final png = (await image.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List();
+        out.add((png: png, rgba: rgba, width: image.width, rows: rows, top: ReceiptRenderer.top(rgba, image.width, rows)));
+      }
+    } catch (_) {
+      throw PrinterException(tr('تعذّر رسم ملف البوليصة.'));
+    }
+    if (out.isEmpty) throw PrinterException(tr('تعذّر رسم ملف البوليصة.'));
+    return out;
   }
 }
 

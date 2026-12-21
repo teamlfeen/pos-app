@@ -279,6 +279,8 @@ const kEnGeneral = <String, String>{
   'تعذّر تحميل الإيصال (:error).': 'Couldn\'t load the receipt (:error).',
   'تعذّر تحميل الإيصال. تحقق من الاتصال.': 'Couldn\'t load the receipt. Check the connection.',
   'تعذّر رسم الإيصال.': 'Couldn\'t render the receipt.',
+  'تعذّر رسم ملف البوليصة.': 'Couldn\'t render the waybill file.',
+  'أُرسل المستند إلى الطابعة.': 'Sent to the printer.',
   'اختر أمر شغل لعرض الفحص والصور والتوقيع.': 'Select a work order to view its inspection, photos and signature.',
   'اختر طلبًا لعرض أصنافه وحالته.': 'Select a request to view its items and status.',
   'اختر عنصرًا من القائمة لعرض تفاصيله هنا.': 'Select an item from the list to view its details here.',

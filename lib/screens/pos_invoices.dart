@@ -73,7 +73,7 @@ class _PosInvoicesScreenState extends State<PosInvoicesScreen> {
             child: ListTile(
               key: const Key('invoices-shift'),
               leading: Icon(session == null ? Icons.lock_outline_rounded : Icons.schedule_rounded),
-              title: Text(session == null ? tr('الوردية مغلقة') : trf('وردية مفتوحة منذ :time', {'time': session['opened_at']}), style: const TextStyle(fontWeight: FontWeight.w700)),
+              title: Text(session == null ? tr('الوردية مغلقة') : trf('وردية مفتوحة منذ :time', {'time': '\u2066${session['opened_at']}\u2069'}), style: const TextStyle(fontWeight: FontWeight.w700)),
               subtitle: session == null
                   ? Text(tr('افتح وردية لتبدأ البيع من هذا الجهاز.'))
                   : Text('${trf('المبيعات (:n)', {'n': summary?['sales']?['count'] ?? 0})} · ${money(((summary?['sales']?['total'] ?? 0) as num).toDouble())}'),

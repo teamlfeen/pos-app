@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -76,10 +78,11 @@ class _ShiftScreenState extends State<ShiftScreen> {
     await app.loadRegisters();
     if (!mounted) return;
     _load();
+    // التقرير يُطبع والنتيجة تظهر معًا: لا ينتظر الكاشير الطابعة ليرى الرقم والفرق
     if (app.printer.ready && r['print'] is Map) {
-      await printWithFeedback(context, () => app.printOnDevice('session', '${r['key']}', link: (r['print'] as Map).cast<String, dynamic>()));
+      unawaited(printWithFeedback(context, () => app.printOnDevice('session', '${r['key']}', link: (r['print'] as Map).cast<String, dynamic>())));
     }
-    if (mounted) await _closedDialog(r);
+    await _closedDialog(r);
   }
 
   Future<void> _closedDialog(Map<String, dynamic> r) {
@@ -89,12 +92,24 @@ class _ShiftScreenState extends State<ShiftScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(tr('أُغلقت الوردية')),
-        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          if (r['number'] != null) _Row(tr('رقم التقرير'), '${r['number']}'),
-          if (r['expected_cash'] != null) _Row(tr('النقد المتوقع'), money((r['expected_cash'] as num).toDouble())),
-          if (r['counted_cash'] != null) _Row(tr('النقد المعدود'), money((r['counted_cash'] as num).toDouble())),
-          _Row(d.abs() < 0.01 ? tr('الصندوق مطابق') : d < 0 ? tr('عجز') : tr('زيادة'), d.abs() < 0.01 ? '—' : money(d.abs()), bold: true),
-        ]),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (r['number'] != null) _Row(tr('رقم التقرير'), '${r['number']}'),
+            if (r['expected_cash'] != null) _Row(tr('النقد المتوقع'), money((r['expected_cash'] as num).toDouble())),
+            if (r['counted_cash'] != null) _Row(tr('النقد المعدود'), money((r['counted_cash'] as num).toDouble())),
+            _Row(
+              d.abs() < 0.01
+                  ? tr('الصندوق مطابق')
+                  : d < 0
+                  ? tr('عجز')
+                  : tr('زيادة'),
+              d.abs() < 0.01 ? '—' : money(d.abs()),
+              bold: true,
+            ),
+          ],
+        ),
         actions: [
           if (app.printer.ready && r['print'] is Map)
             TextButton.icon(
@@ -131,15 +146,21 @@ class _ShiftScreenState extends State<ShiftScreen> {
           : null,
       body: RefreshIndicator(
         onRefresh: _load,
-        child: ListView(padding: const EdgeInsets.all(16), children: [
-          if (_error != null) ...[ErrorBox(_error!), const SizedBox(height: 12)],
-          if (_loading && _data == null)
-            const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator()))
-          else if (session == null && _data != null)
-            _ClosedCard(canOpen: canOpen, onOpen: _open)
-          else if (session != null)
-            _OpenSummary(session),
-        ]),
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            if (_error != null) ...[ErrorBox(_error!), const SizedBox(height: 12)],
+            if (_loading && _data == null)
+              const Padding(
+                padding: EdgeInsets.all(40),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (session == null && _data != null)
+              _ClosedCard(canOpen: canOpen, onOpen: _open)
+            else if (session != null)
+              _OpenSummary(session),
+          ],
+        ),
       ),
     );
   }
@@ -157,18 +178,28 @@ class _ClosedCard extends StatelessWidget {
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(24),
-        child: Column(children: [
-          Icon(Icons.lock_outline_rounded, size: 40, color: c.onSurfaceVariant),
-          const SizedBox(height: 10),
-          Text(tr('الوردية مغلقة'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-          const SizedBox(height: 6),
-          Text(tr('افتح وردية لتبدأ البيع من هذا الجهاز.'), textAlign: TextAlign.center, style: TextStyle(color: c.onSurfaceVariant)),
-          const SizedBox(height: 16),
-          if (canOpen)
-            FilledButton.icon(key: const Key('shift-open'), onPressed: onOpen, icon: const Icon(Icons.lock_open_rounded), label: Text(tr('فتح الوردية')))
-          else
-            Text(tr('فتح الصناديق يحتاج صلاحية «فتح الصناديق وإغلاقها».'), textAlign: TextAlign.center, style: TextStyle(color: c.onSurfaceVariant)),
-        ]),
+        child: Column(
+          children: [
+            Icon(Icons.lock_outline_rounded, size: 40, color: c.onSurfaceVariant),
+            const SizedBox(height: 10),
+            Text(tr('الوردية مغلقة'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 6),
+            Text(
+              tr('افتح وردية لتبدأ البيع من هذا الجهاز.'),
+              textAlign: TextAlign.center,
+              style: TextStyle(color: c.onSurfaceVariant),
+            ),
+            const SizedBox(height: 16),
+            if (canOpen)
+              FilledButton.icon(key: const Key('shift-open'), onPressed: onOpen, icon: const Icon(Icons.lock_open_rounded), label: Text(tr('فتح الوردية')))
+            else
+              Text(
+                tr('فتح الصناديق يحتاج صلاحية «فتح الصناديق وإغلاقها».'),
+                textAlign: TextAlign.center,
+                style: TextStyle(color: c.onSurfaceVariant),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -189,11 +220,21 @@ class _Row extends StatelessWidget {
     final c = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(children: [
-        Expanded(child: Text(label, style: TextStyle(color: bold ? c.onSurface : c.onSurfaceVariant, fontWeight: bold ? FontWeight.w700 : null))),
-        const SizedBox(width: 12),
-        Text(value, style: TextStyle(fontWeight: bold ? FontWeight.w700 : FontWeight.w600, fontSize: bold ? 17 : null)),
-      ]),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              style: TextStyle(color: bold ? c.onSurface : c.onSurfaceVariant, fontWeight: bold ? FontWeight.w700 : null),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Text(
+            value,
+            style: TextStyle(fontWeight: bold ? FontWeight.w700 : FontWeight.w600, fontSize: bold ? 17 : null),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -217,7 +258,7 @@ class _OpenSummary extends StatelessWidget {
     final head = Card(
       child: ListTile(
         leading: const Icon(Icons.schedule_rounded),
-        title: Text(trf('وردية مفتوحة منذ :time', {'time': session['opened_at'] ?? ''}), style: const TextStyle(fontWeight: FontWeight.w700)),
+        title: Text(trf('وردية مفتوحة منذ :time', {'time': '\u2066${session['opened_at'] ?? ''}\u2069'}), style: const TextStyle(fontWeight: FontWeight.w700)),
         subtitle: session['opened_by'] != null ? Text(trf('فتحها :name', {'name': session['opened_by']})) : null,
       ),
     );
@@ -243,19 +284,27 @@ class _OpenSummary extends StatelessWidget {
       _Row(tr('النقد المتوقع في الدرج'), money(_n(s['expected_cash'])), bold: true),
     ]);
 
-    return LayoutBuilder(builder: (context, box) {
-      if (box.maxWidth < 760) {
-        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [head, salesCard, payCard, moveCard, cashCard]);
-      }
-      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        head,
-        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Expanded(child: Column(children: [salesCard, payCard])),
-          const SizedBox(width: 12),
-          Expanded(child: Column(children: [cashCard, moveCard])),
-        ]),
-      ]);
-    });
+    return LayoutBuilder(
+      builder: (context, box) {
+        if (box.maxWidth < 760) {
+          return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [head, salesCard, payCard, moveCard, cashCard]);
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            head,
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: Column(children: [salesCard, payCard])),
+                const SizedBox(width: 12),
+                Expanded(child: Column(children: [cashCard, moveCard])),
+              ],
+            ),
+          ],
+        );
+      },
+    );
   }
 }
 
@@ -267,15 +316,18 @@ class _Section extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Card(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-            const SizedBox(height: 6),
-            ...children,
-          ]),
-        ),
-      );
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 6),
+          ...children,
+        ],
+      ),
+    ),
+  );
 }
 
 /// قيمة الفئة كما يقرؤها الخادم: 500، 0.5، 0.25
@@ -296,9 +348,7 @@ class ShiftCloseScreen extends StatefulWidget {
 
 class _ShiftCloseScreenState extends State<ShiftCloseScreen> {
   late final Map<double, TextEditingController> _denoms = {for (final v in widget.denominations) v: TextEditingController()};
-  late final Map<int, TextEditingController> _terms = {
-    for (final t in ((widget.session['terminals'] as List?) ?? const []).cast<Map>()) (t['id'] as num).toInt(): TextEditingController(),
-  };
+  late final Map<int, TextEditingController> _terms = {for (final t in ((widget.session['terminals'] as List?) ?? const []).cast<Map>()) (t['id'] as num).toInt(): TextEditingController()};
   final _counted = TextEditingController();
   final _notes = TextEditingController();
   late bool _byDenoms = widget.mustCount;
@@ -308,9 +358,9 @@ class _ShiftCloseScreenState extends State<ShiftCloseScreen> {
   double get _expected => _n((widget.session['summary'] as Map?)?['expected_cash']);
 
   Map<String, int> get _counts => {
-        for (final e in _denoms.entries)
-          if ((int.tryParse(latinDigits(e.value.text)) ?? 0) > 0) denomKey(e.key): int.parse(latinDigits(e.value.text)),
-      };
+    for (final e in _denoms.entries)
+      if ((int.tryParse(latinDigits(e.value.text)) ?? 0) > 0) denomKey(e.key): int.parse(latinDigits(e.value.text)),
+  };
 
   double get _denomTotal => _denoms.entries.fold(0.0, (a, e) => a + e.key * (int.tryParse(latinDigits(e.value.text)) ?? 0));
 
@@ -356,7 +406,8 @@ class _ShiftCloseScreenState extends State<ShiftCloseScreen> {
   Widget build(BuildContext context) {
     final c = Theme.of(context).colorScheme;
     final counted = _countedValue;
-    final diff = counted == null ? null : counted - _expected;
+    final started = _byDenoms ? _counts.isNotEmpty : _counted.text.trim().isNotEmpty;
+    final diff = counted == null || !started ? null : counted - _expected;
     final terminals = ((widget.session['terminals'] as List?) ?? const []).cast<Map>();
 
     final denomCard = _Section(tr('عدّ الفئات'), [
@@ -370,32 +421,49 @@ class _ShiftCloseScreenState extends State<ShiftCloseScreen> {
           subtitle: Text(tr('أو اكتب المجموع مباشرة')),
         )
       else
-        Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(tr('المنشأة تطلب عدّ النقد بالفئات.'), style: TextStyle(color: c.onSurfaceVariant))),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Text(tr('المنشأة تطلب عدّ النقد بالفئات.'), style: TextStyle(color: c.onSurfaceVariant)),
+        ),
       if (_byDenoms)
-        GridView.count(
-          crossAxisCount: 2,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          childAspectRatio: 3.4,
-          mainAxisSpacing: 8,
-          crossAxisSpacing: 8,
-          children: [
-            for (final e in _denoms.entries)
-              TextField(
-                key: Key('denom-${denomKey(e.key)}'),
-                controller: e.value,
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9٠-٩۰-۹]'))],
-                textAlign: TextAlign.center,
-                onChanged: (_) => setState(() => _error = null),
-                decoration: InputDecoration(
-                  isDense: true,
-                  prefixText: '${denomKey(e.key)} × ',
-                  hintText: '0',
-                  suffixText: (int.tryParse(latinDigits(e.value.text)) ?? 0) > 0 ? money(e.key * int.parse(latinDigits(e.value.text))) : null,
+        LayoutBuilder(
+          builder: (context, box) => GridView(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: box.maxWidth >= 640 ? 3 : 2, mainAxisExtent: 52, mainAxisSpacing: 8, crossAxisSpacing: 8),
+            children: [
+              for (final e in _denoms.entries)
+                Container(
+                  padding: const EdgeInsetsDirectional.only(start: 12, end: 6),
+                  decoration: BoxDecoration(
+                    border: Border.all(color: c.outlineVariant),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: 44,
+                        child: Text(denomKey(e.key), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+                      ),
+                      Text('×', style: TextStyle(color: c.onSurfaceVariant)),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: TextField(
+                          key: Key('denom-${denomKey(e.key)}'),
+                          controller: e.value,
+                          keyboardType: TextInputType.number,
+                          inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9٠-٩۰-۹]'))],
+                          textAlign: TextAlign.center,
+                          onChanged: (_) => setState(() => _error = null),
+                          decoration: const InputDecoration(isDense: true, hintText: '0', border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none, filled: false),
+                        ),
+                      ),
+                      if ((int.tryParse(latinDigits(e.value.text)) ?? 0) > 0) Text(money(e.key * int.parse(latinDigits(e.value.text))), style: TextStyle(fontSize: 12, color: c.onSurfaceVariant)),
+                    ],
+                  ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
     ]);
 
@@ -406,7 +474,6 @@ class _ShiftCloseScreenState extends State<ShiftCloseScreen> {
         TextField(
           key: const Key('counted'),
           controller: _counted,
-          autofocus: !widget.mustCount,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           inputFormatters: const [AmountInputFormatter()],
           onChanged: (_) => setState(() => _error = null),
@@ -415,7 +482,15 @@ class _ShiftCloseScreenState extends State<ShiftCloseScreen> {
       const SizedBox(height: 6),
       _Row(tr('النقد المتوقع في الدرج'), money(_expected)),
       if (diff != null)
-        _Row(diff.abs() < 0.01 ? tr('الصندوق مطابق') : diff < 0 ? tr('عجز') : tr('زيادة'), diff.abs() < 0.01 ? '—' : money(diff.abs()), bold: true),
+        _Row(
+          diff.abs() < 0.01
+              ? tr('الصندوق مطابق')
+              : diff < 0
+              ? tr('عجز')
+              : tr('زيادة'),
+          diff.abs() < 0.01 ? '—' : money(diff.abs()),
+          bold: true,
+        ),
     ]);
 
     final termCard = terminals.isEmpty
@@ -429,48 +504,74 @@ class _ShiftCloseScreenState extends State<ShiftCloseScreen> {
                   controller: _terms[(t['id'] as num).toInt()],
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
                   inputFormatters: const [AmountInputFormatter()],
-                  decoration: InputDecoration(
-                    labelText: '${t['name']}${t['tid'] != null ? ' · TID ${t['tid']}' : ''}',
-                    helperText: trf('النظام :amount', {'amount': money(_n(t['expected']))}),
-                  ),
+                  decoration: InputDecoration(labelText: '${t['name']}${t['tid'] != null ? ' · TID ${t['tid']}' : ''}', helperText: trf('النظام :amount', {'amount': money(_n(t['expected']))})),
                 ),
               ),
           ]);
 
     final notesCard = _Section(tr('ملاحظات'), [
-      TextField(controller: _notes, maxLength: 500, maxLines: 2, decoration: InputDecoration(hintText: tr('مثل: سُلّم النقد إلى المدير'))),
+      TextField(
+        controller: _notes,
+        maxLength: 500,
+        maxLines: 2,
+        decoration: InputDecoration(hintText: tr('مثل: سُلّم النقد إلى المدير')),
+      ),
     ]);
 
     return Scaffold(
       appBar: AppBar(title: Text(tr('إغلاق الوردية'))),
-      bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            if (_error != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: ErrorBox(_error!)),
-            FilledButton.icon(
-              key: const Key('shift-close-confirm'),
-              onPressed: _busy ? null : _submit,
-              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-              icon: _busy ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.lock_outline_rounded),
-              label: Text(tr('إغلاق الوردية وطباعة التقرير')),
+      // الزر في الجسم لا في bottomNavigationBar فيبقى فوق لوحة المفاتيح
+      body: Column(
+        children: [
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, box) {
+                final wide = box.maxWidth >= 760;
+                final side = [countCard, ?termCard, notesCard];
+                return ListView(
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    if (wide)
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(child: denomCard),
+                          const SizedBox(width: 12),
+                          Expanded(child: Column(children: side)),
+                        ],
+                      )
+                    else ...[
+                      countCard,
+                      denomCard,
+                      ?termCard,
+                      notesCard,
+                    ],
+                  ],
+                );
+              },
             ),
-          ]),
-        ),
+          ),
+          SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (_error != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: ErrorBox(_error!)),
+                  FilledButton.icon(
+                    key: const Key('shift-close-confirm'),
+                    onPressed: _busy ? null : _submit,
+                    style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+                    icon: _busy ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.lock_outline_rounded),
+                    label: Text(tr('إغلاق الوردية وطباعة التقرير')),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
-      body: LayoutBuilder(builder: (context, box) {
-        final wide = box.maxWidth >= 760;
-        final side = [countCard, ?termCard, notesCard];
-        return ListView(padding: const EdgeInsets.all(16), children: [
-          if (wide)
-            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Expanded(child: denomCard),
-              const SizedBox(width: 12),
-              Expanded(child: Column(children: side)),
-            ])
-          else ...[countCard, denomCard, ?termCard, notesCard],
-        ]);
-      }),
     );
   }
 }

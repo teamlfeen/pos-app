@@ -60,7 +60,7 @@ class AppState extends ChangeNotifier {
       await _prefs.setString('token', access);
       await _prefs.setString('refresh', refresh);
     };
-    themeMode = ThemeMode.values.byName(_prefs.getString('theme') ?? 'system');
+    themeMode = ThemeMode.values.byName(_prefs.getString('theme') ?? 'light');
     final z = _prefs.getDouble('uiScale') ?? 1.0;
     uiScale = uiScales.contains(z) ? z : 1.0;
     posFullscreen = _prefs.getBool('posFullscreen') ?? false;
@@ -83,7 +83,7 @@ class AppState extends ChangeNotifier {
   final List<CartLine> cart = [];
   String cartNotes = '';
   Customer? customer;
-  ThemeMode themeMode = ThemeMode.system;
+  ThemeMode themeMode = ThemeMode.light; // الفاتح افتراضيًا لا الجهاز (طلب حسن #41)
   bool booting = true;
 
   // ── لفين بلس (TAS-3384): لوحة التاجر لمن له التقارير، والبيع والإرسال للصندوق لكل موظف ──

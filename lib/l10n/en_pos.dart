@@ -172,4 +172,10 @@ const kEnPos = <String, String>{
   'مجموع الفئات': 'Denominations total',
   'مطابقة أجهزة الشبكة': 'Card terminal reconciliation',
   'ملاحظات': 'Notes',
+  // Discount code at payment (TAS-3702)
+  '+ كود خصم': '+ Discount code',
+  'إزالة الكود': 'Remove code',
+  'كود الخصم': 'Discount code',
+  'التحقق من الكود يحتاج اتصالًا بالإنترنت.': 'Checking the code needs an internet connection.',
+  'يتحقق الخادم من صلاحية الكود وحده الأدنى وعدد مرات استخدامه.': 'The server checks the code validity, its minimum and its usage limit.',
 };

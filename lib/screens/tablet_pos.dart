@@ -833,7 +833,8 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
     final sale = await showDialog<Map<String, dynamic>>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => _PayDialog(registerId: _registerId!, items: _saleItems, restaurant: _restaurant, place: _place, estimate: _total, customer: _t.customer, note: _t.note, direct: direct),
+      builder: (_) => _PayDialog(registerId: _registerId!, items: _saleItems, restaurant: _restaurant, place: _place, estimate: _total, customer: _t.customer, note: _t.note, direct: direct,
+          codes: context.read<AppState>().register?.discCodes ?? true),
     );
     if (sale == null || !mounted) return;
     if (sale['offline'] != true) _lastSale = {'key': sale['key'], 'number': sale['number'], 'total': sale['total']};
@@ -1954,7 +1955,7 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
     }
   }
 
-  bool get _canDiscount => context.read<AppState>().user?.can('discount') ?? false;
+  bool get _canDiscount => (context.read<AppState>().user?.can('discount') ?? false) && (context.read<AppState>().register?.discLine ?? true);
 
   Future<void> _editDiscount(OrderLine l) async {
     final r = await showDialog<({double value, bool pct})>(
@@ -2760,8 +2761,76 @@ class _TablesDialogState extends State<_TablesDialog> {
 /// الدفع كما في نافذة الدفع بالويب: الإجمالي من الخادم (بقائمة أسعار العميل)، ثم الطرق المتاحة فقط بترتيبها:
 /// نقد (بالمبلغ المستلم والباقي)، وشبكة (إن وُجد جهاز)، والتحويلات (البنوك والمحافظ وتابي وتمارا وتطبيقات التوصيل برقم العملية)،
 /// والآجل لعميل مختار، والتقسيم بين النقد وطريقة أخرى. وملاحظة الفاتورة، و«إصدار مباشر» يصدرها نقدًا بالمبلغ نفسه بلا خطوات.
+/// إدخال كود الخصم (TAS-3702): يُتحقق منه على الخادم قبل الإغلاق، والخطأ يظهر تحت الحقل
+class _CodeDialog extends StatefulWidget {
+  const _CodeDialog({required this.check});
+
+  /// يرجّع null للكود الصالح، وإلا سبب رفضه
+  final Future<String?> Function(String code) check;
+
+  @override
+  State<_CodeDialog> createState() => _CodeDialogState();
+}
+
+class _CodeDialogState extends State<_CodeDialog> {
+  final _ctrl = TextEditingController();
+  String? _error;
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _apply() async {
+    final code = _ctrl.text.replaceAll(RegExp(r'\s+'), '').toUpperCase();
+    if (code.isEmpty) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final err = await widget.check(code);
+    if (!mounted) return;
+    if (err == null) return Navigator.pop(context, code);
+    setState(() {
+      _busy = false;
+      _error = err;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(tr('كود الخصم')),
+    content: SizedBox(
+      width: 360,
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        TextField(
+          controller: _ctrl,
+          autofocus: true,
+          textAlign: TextAlign.center,
+          textDirection: TextDirection.ltr,
+          textCapitalization: TextCapitalization.characters,
+          style: const TextStyle(fontSize: 20, letterSpacing: 3, fontWeight: FontWeight.w700),
+          decoration: InputDecoration(hintText: 'WINTER25', errorText: _error, errorMaxLines: 3, border: const OutlineInputBorder()),
+          onSubmitted: (_) => _apply(),
+        ),
+        const SizedBox(height: 8),
+        Text(tr('يتحقق الخادم من صلاحية الكود وحده الأدنى وعدد مرات استخدامه.'), style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+      ]),
+    ),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('إلغاء'))),
+      FilledButton(onPressed: _busy ? null : _apply, child: Text(tr('تطبيق'))),
+    ],
+  );
+}
+
 class _PayDialog extends StatefulWidget {
-  const _PayDialog({required this.registerId, required this.items, required this.restaurant, required this.place, required this.estimate, this.customer, this.note = '', this.direct = false});
+  const _PayDialog({required this.registerId, required this.items, required this.restaurant, required this.place, required this.estimate, this.customer, this.note = '', this.direct = false, this.codes = true});
+
+  /// كود الخصم ظاهر في سياسات البيع (TAS-3702)
+  final bool codes;
 
   final int registerId;
   final List<Map<String, dynamic>> items;
@@ -2780,6 +2849,10 @@ class _PayDialog extends StatefulWidget {
 
 class _PayDialogState extends State<_PayDialog> {
   double? _total;
+
+  /// كود الخصم (TAS-3702): يتحقق منه الخادم في /pos/total ويرجّع اسمه وخصمه، ويُرسل مع البيع
+  String? _code;
+  Map<String, dynamic>? _promo;
   List<Map<String, dynamic>> _terminals = [], _accounts = [];
   int? _terminal, _account;
   String? _error;
@@ -2811,10 +2884,11 @@ class _PayDialogState extends State<_PayDialog> {
   Future<void> _load() async {
     setState(() => _error = null);
     try {
-      final t = await context.read<AppState>().api.saleTotal({'cash_register_id': widget.registerId, 'party_id': ?widget.customer?.id, 'items': widget.items});
+      final t = await context.read<AppState>().api.saleTotal({'cash_register_id': widget.registerId, 'party_id': ?widget.customer?.id, 'promo_code': ?_code, 'items': widget.items});
       if (!mounted) return;
       setState(() {
         _total = _d(t['total']);
+        _promo = t['promo'] is Map ? (t['promo'] as Map).cast<String, dynamic>() : null;
         _terminals = ((t['terminals'] ?? []) as List).cast<Map<String, dynamic>>();
         _accounts = ((t['accounts'] ?? []) as List).cast<Map<String, dynamic>>();
         _terminal = _terminals.length == 1 ? _terminals.first['id'] as int : null;
@@ -2946,6 +3020,7 @@ class _PayDialogState extends State<_PayDialog> {
       'party_id': ?widget.customer?.id,
       if (_note.text.trim().isNotEmpty) 'notes': _note.text.trim(),
       'items': widget.items,
+      'promo_code': ?_code,
       'restaurant': widget.restaurant,
       'payments': payments,
     };
@@ -3005,6 +3080,56 @@ class _PayDialogState extends State<_PayDialog> {
     decoration: InputDecoration(labelText: label ?? (_refSpec.required ? _refSpec.label : '${_refSpec.label} ${tr('(اختياري)')}')),
   );
 
+  /// سطر كود الخصم: «+ كود خصم»، أو الكود وخصمه وزر إزالته
+  Widget _codeRow(ColorScheme c) {
+    final p = _promo;
+    if (p == null) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Center(child: TextButton.icon(onPressed: _total == null ? null : _askCode, icon: const Icon(Icons.local_offer_outlined, size: 18), label: Text(tr('+ كود خصم')))),
+      );
+    }
+    return Container(
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsetsDirectional.fromSTEB(12, 6, 4, 6),
+      decoration: BoxDecoration(border: Border.all(color: c.outlineVariant), borderRadius: BorderRadius.circular(12)),
+      child: Row(children: [
+        const Icon(Icons.local_offer_outlined, size: 18),
+        const SizedBox(width: 8),
+        Expanded(child: Text('${p['name']} · ${p['code']}', style: const TextStyle(fontWeight: FontWeight.w700), overflow: TextOverflow.ellipsis)),
+        Text('−${money(_d(p['discount']))}', style: const TextStyle(fontWeight: FontWeight.w800)),
+        IconButton(
+          tooltip: tr('إزالة الكود'),
+          icon: const Icon(Icons.close_rounded, size: 18),
+          onPressed: () {
+            setState(() => _code = null);
+            _load();
+          },
+        ),
+      ]),
+    );
+  }
+
+  Future<void> _askCode() async {
+    final api = context.read<AppState>().api;
+    final code = await showDialog<String>(
+      context: context,
+      builder: (_) => _CodeDialog(
+        check: (code) async {
+          try {
+            await api.saleTotal({'cash_register_id': widget.registerId, 'party_id': ?widget.customer?.id, 'promo_code': code, 'items': widget.items});
+            return null;
+          } on ApiException catch (e) {
+            return e.offline ? tr('التحقق من الكود يحتاج اتصالًا بالإنترنت.') : e.message;
+          }
+        },
+      ),
+    );
+    if (code == null || !mounted) return;
+    setState(() => _code = code);
+    await _load();
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = Theme.of(context).colorScheme;
@@ -3045,6 +3170,7 @@ class _PayDialogState extends State<_PayDialog> {
               style: TextStyle(color: c.onSurfaceVariant),
             ),
           ),
+        if (widget.codes && !_offline) _codeRow(c),
         const SizedBox(height: 14),
         // الطرق المتاحة فقط، عمودًا في الشاشة العريضة كقائمة الويب
         for (final (key, icon, label, _) in methods)

@@ -84,7 +84,7 @@ class User {
 }
 
 class Register {
-  Register({required this.id, this.key = '', required this.code, required this.name, required this.branch, required this.location, required this.isOpen, this.restaurant = false, this.services = const ['takeaway', 'dine_in'], this.openedAt, this.catTop = false, this.noteHint, this.noteChips = const [], this.favorites = const [], this.pinned = const []});
+  Register({required this.id, this.key = '', required this.code, required this.name, required this.branch, required this.location, required this.isOpen, this.restaurant = false, this.services = const ['takeaway', 'dine_in'], this.openedAt, this.catTop = false, this.noteHint, this.noteChips = const [], this.favorites = const [], this.pinned = const [], this.discLine = true, this.discCodes = true});
 
   factory Register.fromJson(Map<String, dynamic> j) => Register(
         id: j['id'],
@@ -103,6 +103,8 @@ class Register {
         noteChips: j['note_hint'] is Map && j['note_hint']['chips'] is List ? [for (final c in j['note_hint']['chips'] as List) '$c'] : const [],
         favorites: j['favorites'] is Map && j['favorites']['ids'] is List ? [for (final id in j['favorites']['ids'] as List) (id as num).toInt()] : const [],
         pinned: j['favorites'] is Map && j['favorites']['pinned'] is List ? [for (final id in j['favorites']['pinned'] as List) (id as num).toInt()] : const [],
+        discLine: j['discounts'] is! Map || j['discounts']['line'] != false,
+        discCodes: j['discounts'] is! Map || j['discounts']['codes'] != false,
       );
 
   final int id;
@@ -133,6 +135,10 @@ class Register {
   /// أصناف شريط «الأكثر استخدامًا» كما في الويب (المثبتة ثم الأكثر مبيعًا في الفرع، حتى 12)، والمثبتة منها
   final List<int> favorites;
   final List<int> pinned;
+
+  /// أزرار الخصم الظاهرة من سياسات البيع (TAS-3702): خصم السطر وكود الخصم. خادم قديم: ظاهرة
+  final bool discLine;
+  final bool discCodes;
 }
 
 class Category {

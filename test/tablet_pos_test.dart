@@ -20,7 +20,7 @@ http.Response _json(Object body, [int status = 200]) =>
 /// [online] false = الشبكة مقطوعة (الطلب لا يصل الخادم)
 bool online = true;
 
-Future<(AppState, List<Map<String, dynamic>>)> _pump(WidgetTester t, {bool? tables = false, List<String>? services, Map<String, Object> extra = const {}, Size size = const Size(1280, 800), String? noteHint, List<String> noteChips = const [], List<int> favorites = const [], List<int> pinned = const [], List<String> permissions = const ['sell']}) async {
+Future<(AppState, List<Map<String, dynamic>>)> _pump(WidgetTester t, {bool? tables = false, List<String>? services, Map<String, Object> extra = const {}, Size size = const Size(1280, 800), String? noteHint, List<String> noteChips = const [], List<int> favorites = const [], List<int> pinned = const [], List<String> permissions = const ['sell'], bool discLine = true, bool discCodes = true}) async {
   online = true;
   t.view.physicalSize = size;
   t.view.devicePixelRatio = 1;
@@ -54,9 +54,12 @@ Future<(AppState, List<Map<String, dynamic>>)> _pump(WidgetTester t, {bool? tabl
             ],
             'meta': {'current_page': 1, 'last_page': 1, 'total': 3},
           }),
-        '/api/v1/pos/total' => _json({
-            'data': {'total': 30, 'vat': 3.91, 'terminals': []},
-          }),
+        // كود الخصم (TAS-3702): BILL10 يخصم 3 من الإجمالي، وغيره يُرفض بسبب من الخادم
+        '/api/v1/pos/total' => switch (jsonDecode(req.body)['promo_code']) {
+            null => _json({'data': {'total': 30, 'vat': 3.91, 'terminals': []}}),
+            'BILL10' => _json({'data': {'total': 27, 'vat': 3.52, 'terminals': [], 'promo': {'code': 'BILL10', 'name': 'خصم الفاتورة', 'invoice': true, 'discount': 3, 'lines': [3]}}}),
+            _ => _json({'message': 'كود الخصم غير صحيح.', 'errors': {'promo_code': ['كود الخصم غير صحيح.']}}, 422),
+          },
         '/api/v1/pos/sales' => _json({
             'id': 9,
             'key': 'k',
@@ -91,7 +94,7 @@ Future<(AppState, List<Map<String, dynamic>>)> _pump(WidgetTester t, {bool? tabl
     'establishment': {'name': 'مقهى'},
     'branches': [],
   });
-  app.register = Register(id: 5, code: 'R1', name: 'صندوق 1', branch: Branch(1, 'B1', 'الفرع'), location: null, isOpen: true, restaurant: true, services: services ?? const ['takeaway', 'dine_in'], noteHint: noteHint, noteChips: noteChips, favorites: favorites, pinned: pinned);
+  app.register = Register(id: 5, code: 'R1', name: 'صندوق 1', branch: Branch(1, 'B1', 'الفرع'), location: null, isOpen: true, restaurant: true, services: services ?? const ['takeaway', 'dine_in'], noteHint: noteHint, noteChips: noteChips, favorites: favorites, pinned: pinned, discLine: discLine, discCodes: discCodes);
   await t.pumpWidget(ChangeNotifierProvider.value(value: app, child: const MaterialApp(home: TabletPosScreen())));
   await t.pumpAndSettle();
   return (app, sent);
@@ -239,6 +242,54 @@ void main() {
     await t.tap(find.text('حذف'));
     await t.pumpAndSettle();
     expect(find.text('الطلب فارغ'), findsOneWidget);
+  });
+
+  test('أزرار الخصم من سياسات البيع (TAS-3702)، وخادم قديم بلا discounts: ظاهرة', () {
+    final base = {'id': 5, 'code': 'R1', 'name': 'صندوق 1', 'branch': {'id': 1, 'name': 'الفرع'}, 'is_open': true};
+    final r = Register.fromJson({...base, 'discounts': {'line': false, 'invoice': true, 'codes': false}});
+    expect([r.discLine, r.discCodes], [false, false]);
+    expect([Register.fromJson(base).discLine, Register.fromJson(base).discCodes], [true, true]);
+  });
+
+  testWidgets('خصم السطر مخفي في سياسات البيع (TAS-3702): لا «خصم» ولو كانت للموظف صلاحيته', (t) async {
+    await _pump(t, permissions: ['sell', 'discount'], discLine: false);
+    await t.tap(find.text('لاتيه'));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('خيارات الصنف'));
+    await t.pumpAndSettle();
+    expect(find.text('خصم'), findsNothing);
+  });
+
+  testWidgets('كود الخصم في نافذة الدفع (TAS-3702): الكود الخطأ يُرفض بسبب الخادم، والصحيح يغيّر الإجمالي ويُرسل مع البيع', (t) async {
+    final (_, sent) = await _pump(t);
+    await t.tap(find.text('لاتيه'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('الدفع'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('+ كود خصم'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField).last, 'nope');
+    await t.tap(find.widgetWithText(FilledButton, 'تطبيق'));
+    await t.pumpAndSettle();
+    expect(find.text('كود الخصم غير صحيح.'), findsOneWidget);
+    await t.enterText(find.byType(TextField).last, ' bill 10 ');
+    await t.tap(find.widgetWithText(FilledButton, 'تطبيق'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('خصم الفاتورة · BILL10'), findsOneWidget);
+    expect(find.textContaining('27'), findsWidgets);
+    await t.enterText(find.widgetWithText(TextField, 'المبلغ المستلم'), '50');
+    await t.tap(find.textContaining('تأكيد الدفع'));
+    await t.pumpAndSettle();
+    expect(sent.firstWhere((s) => s['path'] == '/api/v1/pos/sales')['promo_code'], 'BILL10');
+  });
+
+  testWidgets('كود الخصم مخفي في سياسات البيع: لا «+ كود خصم» في نافذة الدفع', (t) async {
+    await _pump(t, discCodes: false);
+    await t.tap(find.text('لاتيه'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('الدفع'));
+    await t.pumpAndSettle();
+    expect(find.text('+ كود خصم'), findsNothing);
   });
 
   testWidgets('بلا صلاحية الخصم: لا «خصم» في قائمة السطر ولا «+ خصم» في نافذته', (t) async {

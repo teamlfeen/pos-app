@@ -54,6 +54,9 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
   /// الطلبات المفتوحة في الفرع (عدّاد «الطلبات»)
   int _openOrders = 0;
 
+  /// طرق الجلوس المفعّلة في الفرع (TAS-3703): طاولات أو جلسات أو غرف، منظمة أو بإدخال حر
+  List<Map<String, dynamic>> _seating = const [];
+
   // ── الفواتير المفتوحة (تبويبات) والمعلقة ──
   static const _maxTabs = 8;
   final List<PosTicket> _tabs = [];
@@ -284,6 +287,7 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
         setState(() {
           _out = {for (final v in (d['sold_out'] as List? ?? const [])) (v as num).toInt()};
           _openOrders = (d['orders'] as List? ?? const []).length;
+          _seating = ((d['seating'] as List?) ?? const []).cast<Map<String, dynamic>>();
         });
       }
     }, onError: (_) {});
@@ -701,7 +705,11 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
       ..lat = (d['lat'] as num?)?.toDouble()
       ..lng = (d['lng'] as num?)?.toDouble()
       ..zone = d['zone'] as String?
-      ..table = o['table_id'] == null ? null : {'id': o['table_id'], 'name': o['place']};
+      ..table = o['table_id'] != null
+          ? {'id': o['table_id'], 'name': o['place']}
+          : o['seat_label'] != null
+          ? {'id': null, 'free': true, 'seat_type': o['seat_type'], 'seat_label': o['seat_label'], 'name': o['place']}
+          : null;
     if (o['party_id'] is int) t.customer = Customer(o['party_id'] as int, '${o['party'] ?? ''}', d['phone']?.toString(), null);
     t.lines.addAll(
       (o['items'] as List).map((i) {
@@ -756,10 +764,24 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
     'order_id': ?_t.order?['id'],
     'revision': ?_t.order?['revision'],
     'table_id': ?_t.table?['id'],
+    ..._seat,
     'guests': ?_t.guests,
     'delivery': ?_delivery,
     'items': _orderItems,
   };
+
+  /// المكان بالإدخال الحر (جلسة 4): طريقته وما كتبه الكاشير، والوحدة المنظمة برقمها فقط
+  Map<String, dynamic> get _seat => _t.table?['free'] == true ? {'seat_type': _t.table!['seat_type'], 'seat_label': _t.table!['seat_label']} : const {};
+
+  /// زر الاختيار بتسمية ما فعّله التاجر: «اختر الطاولة» أو «اختر الجلسة»، و«اختر المكان» لأكثر من طريقة
+  String get _pickLabel {
+    if (_seating.length > 1) return tr('اختر المكان');
+    final s = _seating.firstOrNull;
+    const fixed = {'table': 'اختر الطاولة', 'session': 'اختر الجلسة', 'room': 'اختر الغرفة'};
+    const names = {'طاولة', 'جلسة', 'غرفة', 'Table', 'Lounge', 'Private room'};
+    if (s == null) return tr('اختر الطاولة');
+    return names.contains(s['unit']) ? tr(fixed[s['key']] ?? 'اختر الطاولة') : trf('اختر :unit', {'unit': '${s['unit']}'});
+  }
 
   /// إرسال للمطبخ قبل الدفع: يحفظ الطلب (يظهر في «الطلبات» لكل أجهزة الفرع) ويطبع تذاكره على الجهاز إن كانت الطباعة من الجهاز
   Future<void> _sendToKitchen() async {
@@ -773,6 +795,7 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
         'cash_register_id': _registerId,
         'service': _service,
         'table_id': _t.table?['id'],
+        ..._seat,
         'guests': _t.guests,
         'party_id': ?_t.customer?.id,
         'delivery': ?_delivery,
@@ -1464,7 +1487,7 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                    if (tables && o == null && _t.table == null) TextButton.icon(onPressed: _openTables, icon: const Icon(Icons.table_restaurant_outlined, size: 20), label: Text(tr('اختر الطاولة'))),
+                    if (tables && o == null && _t.table == null) TextButton.icon(onPressed: _openTables, icon: const Icon(Icons.table_restaurant_outlined, size: 20), label: Text(_pickLabel)),
                   ],
                 ),
               const SizedBox(height: 6),
@@ -2527,6 +2550,30 @@ class _TablesDialogState extends State<_TablesDialog> {
   Map<String, dynamic>? _data;
   String? _error;
 
+  /// تصفية المخطط بطريقة الجلوس (TAS-3703)، وحقل لكل طريقة بالإدخال الحر
+  String _type = '';
+  final _free = <String, TextEditingController>{};
+
+  @override
+  void dispose() {
+    for (final c in _free.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  /// «جلسة 4» من رقم قصير، والاسم الذي يكتبه الكاشير كما هو (مثل الخادم)
+  static String freeName(String unit, String label) => RegExp(r'^[\p{N}A-Za-z#\-\s]{1,8}$', unicode: true).hasMatch(label) ? '$unit $label'.trim() : label;
+
+  void _pickFree(Map<String, dynamic> way, List<Map<String, dynamic>> orders) {
+    final v = _free[way['key']]?.text.trim() ?? '';
+    if (v.isEmpty) return;
+    // الرقم عليه طلب مفتوح: يُفتح لتضيف إليه
+    final taken = orders.where((o) => o['table_id'] == null && o['seat_type'] == way['key'] && '${o['seat_label'] ?? ''}'.toLowerCase() == v.toLowerCase()).firstOrNull;
+    if (taken != null) return Navigator.pop(context, _TablePick(order: taken));
+    Navigator.pop(context, _TablePick(table: {'id': null, 'free': true, 'seat_type': way['key'], 'seat_label': v, 'name': freeName('${way['unit']}', v), 'seats': 4}));
+  }
+
   @override
   void initState() {
     super.initState();
@@ -2550,10 +2597,16 @@ class _TablesDialogState extends State<_TablesDialog> {
     final d = _data;
     final tables = ((d?['tables'] ?? []) as List).cast<Map<String, dynamic>>();
     final orders = ((d?['orders'] ?? []) as List).cast<Map<String, dynamic>>();
-    final others = orders.where((o) => o['table_id'] == null).toList();
+    final seating = ((d?['seating'] ?? []) as List).cast<Map<String, dynamic>>();
+    final freeWays = seating.where((w) => w['mode'] == 'free').toList();
+    final labels = {for (final w in seating) '${w['key']}': '${w['label']}'};
+    final others = orders.where((o) => o['table_id'] == null && o['seat_label'] == null).toList();
+    final seated = orders.where((o) => o['table_id'] == null && o['seat_label'] != null).toList();
+    final types = tables.map((t) => '${t['unit_type'] ?? 'table'}').toSet().toList();
+    if (!types.contains(_type)) _type = '';
     // الطاولات مجمّعة بالطابق والقسم كما يرسلها الخادم
     final areas = <String, List<Map<String, dynamic>>>{};
-    for (final t in tables) {
+    for (final t in tables.where((t) => _type.isEmpty || '${t['unit_type'] ?? 'table'}' == _type)) {
       areas.putIfAbsent([t['floor'], t['area']].where((v) => v != null && '$v'.isNotEmpty).join(' · '), () => []).add(t);
     }
     return Dialog(
@@ -2568,7 +2621,7 @@ class _TablesDialogState extends State<_TablesDialog> {
               child: Row(
                 children: [
                   Expanded(
-                    child: Text(tr('الطاولات'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+                    child: Text(seating.length > 1 ? tr('أماكن الجلوس') : tr('الطاولات'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
                   ),
                   IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close_rounded)),
                 ],
@@ -2579,18 +2632,68 @@ class _TablesDialogState extends State<_TablesDialog> {
                   ? Padding(padding: const EdgeInsets.all(20), child: ErrorBox(_error!))
                   : d == null
                   ? const Center(child: CircularProgressIndicator())
-                  : tables.isEmpty && others.isEmpty
+                  : tables.isEmpty && others.isEmpty && seated.isEmpty && freeWays.isEmpty
                   ? EmptyState(icon: Icons.table_restaurant_outlined, title: tr('لا توجد طاولات في هذا الفرع'), subtitle: tr('يضيفها المدير من الإعدادات ← الطاولات.'))
                   : ListView(
                       padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
                       children: [
+                        for (final w in freeWays)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: TextField(
+                                    key: ValueKey('free-${w['key']}'),
+                                    controller: _free.putIfAbsent('${w['key']}', TextEditingController.new),
+                                    textInputAction: TextInputAction.done,
+                                    onSubmitted: (_) => _pickFree(w, orders),
+                                    decoration: InputDecoration(labelText: '${w['unit']}: ${tr('الرقم أو الاسم')}', hintText: tr('مثل: 7'), border: const OutlineInputBorder()),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                FilledButton(onPressed: () => _pickFree(w, orders), child: Text(tr('اختيار'))),
+                              ],
+                            ),
+                          ),
+                        if (types.length > 1)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 4),
+                            child: Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                ChoiceChip(label: Text(tr('الكل')), selected: _type.isEmpty, onSelected: (_) => setState(() => _type = '')),
+                                for (final k in types)
+                                  ChoiceChip(
+                                    label: Text('${labels[k] ?? k} ${tables.where((t) => '${t['unit_type'] ?? 'table'}' == k && t['order_id'] == null).length}'),
+                                    selected: _type == k,
+                                    onSelected: (_) => setState(() => _type = k),
+                                  ),
+                              ],
+                            ),
+                          ),
                         for (final e in areas.entries) ...[
                           if (e.key.isNotEmpty)
                             Padding(
                               padding: const EdgeInsets.only(top: 10, bottom: 8),
                               child: Text(e.key, style: const TextStyle(fontWeight: FontWeight.w700)),
                             ),
-                          Wrap(spacing: 10, runSpacing: 10, children: [for (final t in e.value) _tableTile(t, orders.where((o) => o['id'] == t['order_id']).firstOrNull, c)]),
+                          Wrap(spacing: 10, runSpacing: 10, children: [for (final t in e.value) _tableTile(t, orders.where((o) => o['id'] == t['order_id']).firstOrNull, c, types.length > 1)]),
+                        ],
+                        if (seated.isNotEmpty) ...[
+                          Padding(
+                            padding: const EdgeInsets.only(top: 18, bottom: 6),
+                            child: Text(tr('طلبات مفتوحة بإدخال حر'), style: const TextStyle(fontWeight: FontWeight.w700)),
+                          ),
+                          for (final o in seated)
+                            ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: Text('#${o['number']} · ${o['place']}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                              subtitle: Text(o['party'] != null ? '${o['party']}' : tr('بدون عميل')),
+                              trailing: Text(money(_d(o['total'])), style: const TextStyle(fontWeight: FontWeight.w700)),
+                              onTap: () => Navigator.pop(context, _TablePick(order: o)),
+                            ),
                         ],
                         if (others.isNotEmpty) ...[
                           Padding(
@@ -2615,8 +2718,9 @@ class _TablesDialogState extends State<_TablesDialog> {
     );
   }
 
-  Widget _tableTile(Map<String, dynamic> t, Map<String, dynamic>? order, ColorScheme c) {
+  Widget _tableTile(Map<String, dynamic> t, Map<String, dynamic>? order, ColorScheme c, bool showUnit) {
     final busy = order != null;
+    final unit = showUnit && t['unit'] != null && !'${t['name']}'.contains('${t['unit']}') ? '${t['unit']}' : '';
     return InkWell(
       borderRadius: BorderRadius.circular(12),
       onTap: () => Navigator.pop(context, busy ? _TablePick(order: order) : _TablePick(table: t)),
@@ -2638,6 +2742,7 @@ class _TablesDialogState extends State<_TablesDialog> {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(fontWeight: FontWeight.w800, color: busy ? c.onPrimary : null),
             ),
+            if (unit.isNotEmpty) Text(unit, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: busy ? c.onPrimary : c.onSurfaceVariant)),
             const Spacer(),
             Text(
               busy ? '#${order['number']} · ${money(_d(order['total']))}' : trf(':n مقاعد', {'n': (t['seats'] as num?)?.toInt() ?? 0}),

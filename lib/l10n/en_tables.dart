@@ -203,4 +203,16 @@ const kEnTables = <String, String>{
   'عنوان التوصيل': 'Delivery address',
   'اكتب جوال الزبون لطلب الاستلام.': "Enter the customer's mobile for a pickup order.",
   'اكتب جوال الزبون أو عنوان التوصيل.': "Enter the customer's mobile or the delivery address.",
+  // Dine-in seating ways (TAS-3703)
+  'اختر المكان': 'Choose a place',
+  'اختر الجلسة': 'Choose a lounge',
+  'اختر الغرفة': 'Choose a room',
+  'اختر :unit': 'Choose :unit',
+  'أماكن الجلوس': 'Seating',
+  'الرقم أو الاسم': 'number or name',
+  'مثل: 7': 'e.g. 7',
+  'اختيار': 'Choose',
+  'طلبات مفتوحة بإدخال حر': 'Open orders by typed place',
+  'فتح': 'Open',
+  'طلبات أخرى مفتوحة': 'Other open orders',
 };

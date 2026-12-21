@@ -327,6 +327,73 @@ void main() {
     expect(find.text('الطلب فارغ'), findsOneWidget);
   });
 
+  testWidgets('طريقة الجلوس (TAS-3703): «اختر المكان» لأكثر من طريقة، وتصفية الغرف باسمها المخصص، والجلسة الحرة تُكتب وتُرسل للمطبخ', (t) async {
+    final restaurant = {
+      'data': {
+        'enabled': true,
+        'seating': [
+          {'key': 'table', 'mode': 'list', 'unit': 'طاولة', 'label': 'طاولات'},
+          {'key': 'session', 'mode': 'free', 'unit': 'جلسة', 'label': 'جلسات'},
+          {'key': 'room', 'mode': 'list', 'unit': 'كابينة', 'label': 'غرف'},
+        ],
+        'tables': [
+          {'id': 11, 'name': 'T1', 'unit_type': 'table', 'unit': 'طاولة', 'seats': 4, 'floor': 'الأرضي', 'area': 'الصالة'},
+          {'id': 12, 'name': 'VIP', 'unit_type': 'room', 'unit': 'كابينة', 'seats': 8, 'floor': 'الأرضي', 'area': 'الصالة'},
+        ],
+        'orders': [],
+        'sold_out': [],
+      },
+    };
+    final (_, sent) = await _pump(t, tables: true, services: ['dine_in', 'takeaway'], extra: {
+      '/api/v1/restaurant': restaurant,
+      'POST /api/v1/restaurant/orders': {'order': {'id': 7, 'number': 3, 'held': false}, 'ticket_keys': [], 'kitchen_print': 'device'},
+    });
+    expect(find.text('اختر المكان'), findsOneWidget);
+    await t.tap(find.text('اختر المكان'));
+    await t.pumpAndSettle();
+    expect(find.text('أماكن الجلوس'), findsOneWidget);
+    expect(find.text('T1'), findsOneWidget);
+    expect(find.text('كابينة'), findsOneWidget); // نوع الوحدة باسمها المخصص
+    await t.tap(find.text('غرف 1'));
+    await t.pumpAndSettle();
+    expect(find.text('T1'), findsNothing);
+    expect(find.text('VIP'), findsOneWidget);
+
+    // الجلسات بالإدخال الحر: يكتب الكاشير رقمها
+    await t.enterText(find.widgetWithText(TextField, 'جلسة: الرقم أو الاسم'), '4');
+    await t.tap(find.text('اختيار'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('فتح الطلب'));
+    await t.pumpAndSettle();
+    expect(find.text('جلسة 4'), findsOneWidget);
+
+    await t.tap(find.text('لاتيه'));
+    await t.pump();
+    await t.tap(find.text('إرسال للمطبخ'));
+    await t.pumpAndSettle();
+    final order = sent.firstWhere((s) => s['path'] == '/api/v1/restaurant/orders');
+    expect(order['service'], 'dine_in');
+    expect(order['table_id'], isNull);
+    expect([order['seat_type'], order['seat_label']], ['session', '4']);
+  });
+
+  testWidgets('طريقة واحدة بإدخال حر: الزر «اختر الجلسة»', (t) async {
+    await _pump(t, tables: true, services: ['dine_in'], extra: {
+      '/api/v1/restaurant': {
+        'data': {
+          'enabled': true,
+          'seating': [
+            {'key': 'session', 'mode': 'free', 'unit': 'جلسة', 'label': 'جلسات'},
+          ],
+          'tables': [],
+          'orders': [],
+          'sold_out': [],
+        },
+      },
+    });
+    expect(find.text('اختر الجلسة'), findsOneWidget);
+  });
+
   testWidgets('أول تشغيل يسأل عن نوع المحل ويحفظه على الجهاز', (t) async {
     final (app, _) = await _pump(t, tables: null);
     expect(find.text('إعداد الكاشير على هذا الجهاز'), findsOneWidget);

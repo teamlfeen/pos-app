@@ -24,6 +24,10 @@ class TablesScreen extends StatefulWidget {
 
 class _TablesScreenState extends State<TablesScreen> {
   List<Map<String, dynamic>> _tables = [], _orders = [], _requests = [];
+
+  /// طرق الجلوس (TAS-3703): الحرة يكتب النادل رقمها، والمنظمة وحداتها في الشبكة
+  List<Map<String, dynamic>> _seating = [];
+  final _free = <String, TextEditingController>{};
   final Set<int> _handling = {};
   bool _loading = true;
   String? _error;
@@ -50,6 +54,9 @@ class _TablesScreenState extends State<TablesScreen> {
   @override
   void dispose() {
     _timer?.cancel();
+    for (final c in _free.values) {
+      c.dispose();
+    }
     super.dispose();
   }
 
@@ -64,6 +71,7 @@ class _TablesScreenState extends State<TablesScreen> {
         _tables = (r['tables'] as List).cast<Map<String, dynamic>>();
         _orders = (r['orders'] as List).cast<Map<String, dynamic>>();
         _requests = ((r['requests'] as List?) ?? const []).cast<Map<String, dynamic>>();
+        _seating = ((r['seating'] as List?) ?? const []).cast<Map<String, dynamic>>();
         _error = null;
       });
     } on ApiException catch (e) {
@@ -110,6 +118,19 @@ class _TablesScreenState extends State<TablesScreen> {
     if (guests != null) _open(table: t, guests: guests);
   }
 
+  /// المكان بالإدخال الحر: الرقم الذي عليه طلب مفتوح يُفتح طلبه، وإلا يُسأل عن عدد الأشخاص ثم يُفتح طلب جديد
+  Future<void> _openFree(Map<String, dynamic> way) async {
+    final v = _free[way['key']]?.text.trim() ?? '';
+    if (v.isEmpty) return;
+    final taken = _orders.where((o) => o['table_id'] == null && o['seat_type'] == way['key'] && '${o['seat_label'] ?? ''}'.toLowerCase() == v.toLowerCase()).firstOrNull;
+    if (taken != null) return _open(order: taken);
+    final name = RegExp(r'^[\p{N}A-Za-z#\-\s]{1,8}$', unicode: true).hasMatch(v) ? '${way['unit']} $v' : v;
+    final guests = await showModalBottomSheet<int>(context: context, showDragHandle: true, builder: (_) => GuestsSheet(table: name, seats: 4));
+    if (guests == null) return;
+    _free[way['key']]?.clear();
+    _open(table: {'id': null, 'free': true, 'seat_type': way['key'], 'seat_label': v, 'name': name}, guests: guests);
+  }
+
   Future<void> _newOther() async {
     final service = await showModalBottomSheet<String>(
       context: context,
@@ -139,6 +160,8 @@ class _TablesScreenState extends State<TablesScreen> {
     final app = context.watch<AppState>();
     final c = Theme.of(context).colorScheme;
     final others = _orders.where((o) => o['table_id'] == null).toList();
+    final freeWays = _seating.where((w) => w['mode'] == 'free').toList();
+    final multi = _tables.map((t) => t['unit_type'] ?? 'table').toSet().length > 1;
     final busy = _tables.where((t) => t['order_id'] != null).length;
     Widget body;
     if (app.register == null) {
@@ -147,7 +170,7 @@ class _TablesScreenState extends State<TablesScreen> {
       body = const Center(child: CircularProgressIndicator());
     } else if (_error != null && _tables.isEmpty) {
       body = ListView(padding: const EdgeInsets.all(16), children: [ErrorBox(_error!)]);
-    } else if (_tables.isEmpty && others.isEmpty && _requests.isEmpty) {
+    } else if (_tables.isEmpty && others.isEmpty && _requests.isEmpty && freeWays.isEmpty) {
       body = ListView(children: [
         const SizedBox(height: 80),
         EmptyState(icon: Icons.table_restaurant_outlined, title: tr('لا توجد طاولات في هذا الفرع'), subtitle: tr('يضيفها المدير من الإعدادات ← الطاولات. ويمكنك الآن فتح طلب سفري أو توصيل.')),
@@ -161,6 +184,25 @@ class _TablesScreenState extends State<TablesScreen> {
           ),
           SliverList.builder(itemCount: _requests.length, itemBuilder: (_, i) => _RequestCard(request: _requests[i], busy: _handling.contains((_requests[i]['id'] as num).toInt()), onDone: (ok) => _handle(_requests[i], ok))),
         ],
+        for (final w in freeWays)
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+            sliver: SliverToBoxAdapter(
+              child: Row(children: [
+                Expanded(
+                  child: TextField(
+                    controller: _free.putIfAbsent('${w['key']}', TextEditingController.new),
+                    textInputAction: TextInputAction.done,
+                    onSubmitted: (_) => _openFree(w),
+                    decoration: InputDecoration(labelText: '${w['unit']}: ${tr('الرقم أو الاسم')}', hintText: tr('مثل: 7'), border: const OutlineInputBorder(), isDense: true),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                FilledButton(onPressed: () => _openFree(w), child: Text(tr('فتح'))),
+              ]),
+            ),
+          ),
+        if (_tables.isNotEmpty)
         SliverPadding(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
           sliver: SliverToBoxAdapter(
@@ -172,13 +214,13 @@ class _TablesScreenState extends State<TablesScreen> {
           sliver: SliverGrid.builder(
             gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 130, mainAxisExtent: 96, crossAxisSpacing: 10, mainAxisSpacing: 10),
             itemCount: _tables.length,
-            itemBuilder: (_, i) => _TableTile(table: _tables[i], order: _orders.where((o) => o['id'] == _tables[i]['order_id']).firstOrNull, onTap: () => _openTable(_tables[i])),
+            itemBuilder: (_, i) => _TableTile(table: _tables[i], order: _orders.where((o) => o['id'] == _tables[i]['order_id']).firstOrNull, showUnit: multi, onTap: () => _openTable(_tables[i])),
           ),
         ),
         if (others.isNotEmpty) ...[
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
-            sliver: SliverToBoxAdapter(child: Text(tr('سفري وتوصيل'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
+            sliver: SliverToBoxAdapter(child: Text(freeWays.isEmpty ? tr('سفري وتوصيل') : tr('طلبات أخرى مفتوحة'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
           ),
           SliverList.builder(
             itemCount: others.length,
@@ -188,7 +230,7 @@ class _TablesScreenState extends State<TablesScreen> {
                 margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                 clipBehavior: Clip.antiAlias,
                 child: ListTile(
-                  title: Text('#${o['number']} · ${o['service_label']}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                  title: Text('#${o['number']} · ${o['seat_label'] != null ? o['place'] : o['service_label']}', style: const TextStyle(fontWeight: FontWeight.w700)),
                   subtitle: Text('${o['party'] ?? tr('بدون عميل')} · ${trf(':n صنف', {'n': (o['items'] as List).length})} · ${_ago((o['minutes'] as num).toInt())}'),
                   trailing: Text(money(_d(o['total'])), style: const TextStyle(fontWeight: FontWeight.w700)),
                   onTap: () => _open(order: o),
@@ -254,11 +296,12 @@ class _RequestCard extends StatelessWidget {
 }
 
 class _TableTile extends StatelessWidget {
-  const _TableTile({required this.table, required this.order, required this.onTap});
+  const _TableTile({required this.table, required this.order, required this.onTap, this.showUnit = false});
 
   final Map<String, dynamic> table;
   final Map<String, dynamic>? order;
   final VoidCallback onTap;
+  final bool showUnit;
 
   @override
   Widget build(BuildContext context) {
@@ -275,7 +318,9 @@ class _TableTile extends StatelessWidget {
           padding: const EdgeInsets.all(10),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('${table['name']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: fg, fontWeight: FontWeight.w700)),
-            if (table['area'] != null) Text('${table['area']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: fg.withValues(alpha: .75), fontSize: 12)),
+            if (table['area'] != null || showUnit)
+              Text(
+                [if (showUnit && table['unit'] != null && !'${table['name']}'.contains('${table['unit']}')) '${table['unit']}', ?table['area']].join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: fg.withValues(alpha: .75), fontSize: 12)),
             const Spacer(),
             if (o != null) ...[
               Text('#${o['number']} · ${money(_d(o['total']))}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: fg, fontSize: 12, fontWeight: FontWeight.w600)),
@@ -490,6 +535,8 @@ class _TableOrderScreenState extends State<TableOrderScreen> {
         'cash_register_id': widget.registerId,
         'service': o?['service'] ?? widget.service,
         'table_id': o?['table_id'] ?? widget.table?['id'],
+        // المكان بالإدخال الحر (TAS-3703): من الطلب المحفوظ أو مما كتبه النادل
+        if ((o?['seat_label'] ?? (widget.table?['free'] == true ? widget.table!['seat_label'] : null)) case final label?) ...{'seat_type': o?['seat_type'] ?? widget.table?['seat_type'], 'seat_label': label},
         'guests': _guests,
         'notes': _notes.text.trim().isEmpty ? null : _notes.text.trim(),
         'revision': o?['revision'],

@@ -476,7 +476,7 @@ void main() {
   testWidgets('أربعة أنواع طلب في عمود السلة: كل اسم كامل غير مقصوص، وبلا أيقونات', (t) async {
     await _pump(t, tables: false, services: ['dine_in', 'takeaway', 'pickup', 'delivery']);
     for (final l in ['محلي', 'سفري', 'استلام', 'توصيل']) {
-      final f = find.descendant(of: find.byType(SegmentedButton<String>), matching: find.text(l));
+      final f = find.descendant(of: find.byKey(const ValueKey('service-switch')), matching: find.text(l));
       final tp = TextPainter(text: TextSpan(text: l, style: DefaultTextStyle.of(t.element(f)).style.merge(t.widget<Text>(f).style)), textDirection: TextDirection.rtl)..layout();
       expect(t.getSize(f).width, greaterThanOrEqualTo(tp.width - 0.5), reason: l);
     }
@@ -561,7 +561,7 @@ void main() {
 
     testWidgets('العميل كما في التجزئة: يُختار بالبحث فيُعبّأ جواله واسمه، وعنوانه الافتراضي بموقعه في طلب التوصيل', (t) async {
       final (_, sent) = await _pump(t, services: ['delivery', 'pickup'], extra: {'/api/v1/customers': customers, '/api/v1/customers/41/addresses': addresses});
-      await t.tap(find.text('اختيار العميل أو إضافته'));
+      await t.tap(find.text('ابحث عن العميل أو أضفه'));
       await t.pumpAndSettle();
       await t.tap(find.text('نورة سالم'));
       await t.pumpAndSettle();
@@ -592,7 +592,7 @@ void main() {
 
     testWidgets('عنوان آخر من عناوين العميل يستبدل الأول، أو يُكتب العنوان يدويًا، ثم إزالة العميل', (t) async {
       await _pump(t, services: ['delivery'], extra: {'/api/v1/customers': customers, '/api/v1/customers/41/addresses': addresses});
-      await t.tap(find.text('اختيار العميل أو إضافته'));
+      await t.tap(find.text('ابحث عن العميل أو أضفه'));
       await t.pumpAndSettle();
       await t.tap(find.text('نورة سالم'));
       await t.pumpAndSettle();
@@ -607,7 +607,7 @@ void main() {
       expect(find.byTooltip('عنوان آخر أو من الخريطة'), findsNothing);
       await t.tap(find.byTooltip('إزالة العميل'));
       await t.pump();
-      expect(find.text('اختيار العميل أو إضافته'), findsOneWidget);
+      expect(find.text('ابحث عن العميل أو أضفه'), findsOneWidget);
     });
 
     testWidgets('عميل جديد بالاسم والجوال من نافذة الاختيار', (t) async {
@@ -618,7 +618,7 @@ void main() {
         },
         '/api/v1/customers/77/addresses': {'addresses': []},
       });
-      await t.tap(find.text('اختيار العميل أو إضافته'));
+      await t.tap(find.text('ابحث عن العميل أو أضفه'));
       await t.pumpAndSettle();
       await t.tap(find.text('+ إضافة'));
       await t.pumpAndSettle();
@@ -634,7 +634,7 @@ void main() {
     // طلب حسن 21/12: «مش نفس التجزئة عند إضافة عميل مش موجود» — زر «+ إضافة» داخل البحث كما في الويب (كبسولة بهامش متساوٍ، طلب حسن 21/12: «شكله مش أفضل شي»)، وبلا نتائج زر رئيسي يضيف ما كُتب
     testWidgets('عميل غير موجود كما في التجزئة: «إضافة «…» كعميل جديد» يبدأ النموذج بما كُتب (الاسم، أو الجوال للأرقام)', (t) async {
       await _pump(t, services: ['pickup'], extra: {'GET /api/v1/customers': {'data': []}});
-      await t.tap(find.text('اختيار العميل أو إضافته'));
+      await t.tap(find.text('ابحث عن العميل أو أضفه'));
       await t.pumpAndSettle();
       expect(find.text('+ إضافة'), findsOneWidget);
       await t.enterText(find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField)), 'بدر');
@@ -667,7 +667,7 @@ void main() {
       });
       await t.tap(find.text('استلام'));
       await t.pump();
-      await t.tap(find.text('اختيار العميل أو إضافته'));
+      await t.tap(find.text('ابحث عن العميل أو أضفه'));
       await t.pumpAndSettle();
       await t.tap(find.text('نورة سالم'));
       await t.pumpAndSettle();
@@ -681,7 +681,7 @@ void main() {
       expect(o['delivery'], {'name': 'نورة سالم', 'phone': '0551234567'});
       expect(find.text('أُرسل الطلب #9 إلى المطبخ.'), findsOneWidget);
       expect(find.text('الطلب فارغ'), findsOneWidget);
-      expect(find.text('اختيار العميل أو إضافته'), findsOneWidget);
+      expect(find.text('ابحث عن العميل أو أضفه'), findsOneWidget);
     });
 
     testWidgets('التعليق والمعلقة: الفاتورة تُعلّق فتفرغ السلة، وتُسترجع بأصنافها', (t) async {

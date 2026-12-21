@@ -1245,7 +1245,7 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
       controller: _search,
       decoration: InputDecoration(
         prefixIcon: const Icon(Icons.search_rounded),
-        hintText: tr('ابحث باسم الصنف أو رقمه أو امسح الباركود'),
+        hintText: tr('امسح الباركود أو اكتب اسم الصنف أو رقمه…'),
         isDense: true,
         suffixIcon: Row(
           mainAxisSize: MainAxisSize.min,
@@ -1513,14 +1513,24 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
               if (_contact && o == null) ...[const SizedBox(height: 8), _contactFields(c)],
               const Divider(height: 22),
               if (_lines.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 28),
+                // كما في الويب: صندوق بإطار، وأيقونة الإيصال في دائرة
+                Container(
+                  padding: const EdgeInsets.symmetric(vertical: 22, horizontal: 12),
+                  decoration: BoxDecoration(
+                    border: Border.all(color: c.outlineVariant),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
                   child: Column(
                     children: [
-                      Icon(Icons.restaurant_menu_rounded, size: 40, color: c.onSurfaceVariant),
+                      Container(
+                        width: 42,
+                        height: 42,
+                        decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: c.outlineVariant), color: c.surfaceContainerHighest),
+                        child: Icon(Icons.receipt_long_outlined, size: 20, color: c.onSurfaceVariant),
+                      ),
                       const SizedBox(height: 8),
                       Text(tr('الطلب فارغ'), style: const TextStyle(fontWeight: FontWeight.w700)),
-                      Text(tr('اضغط على الأصناف لإضافتها.'), style: TextStyle(color: c.onSurfaceVariant)),
+                      Text(tr('اضغط على الأصناف لإضافتها.'), style: TextStyle(fontSize: 12, color: c.onSurfaceVariant)),
                     ],
                   ),
                 )
@@ -1591,6 +1601,7 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
                     child: OutlinedButton.icon(
                       style: OutlinedButton.styleFrom(
                         minimumSize: const Size.fromHeight(56),
+                        shape: const StadiumBorder(),
                         side: BorderSide(color: c.onSurface, width: 2),
                         textStyle: const TextStyle(fontFamily: 'Riyaz', fontFamilyFallback: kFontFallback, fontSize: 16, fontWeight: FontWeight.w800),
                       ),
@@ -1604,6 +1615,7 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
                     child: FilledButton.icon(
                       style: FilledButton.styleFrom(
                         minimumSize: const Size.fromHeight(56),
+                        shape: const StadiumBorder(),
                         textStyle: const TextStyle(fontFamily: 'Riyaz', fontFamilyFallback: kFontFallback, fontSize: 18, fontWeight: FontWeight.w800),
                       ),
                       onPressed: _busy || _lines.isEmpty || !app.canSell ? null : _pay,
@@ -1629,7 +1641,7 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
   }
 
   Widget _smallBtn(String label, IconData icon, VoidCallback? onTap, {int badge = 0}) => OutlinedButton(
-    style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(44), padding: const EdgeInsets.symmetric(horizontal: 6)),
+    style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(44), padding: const EdgeInsets.symmetric(horizontal: 6), shape: const StadiumBorder()),
     onPressed: onTap,
     child: FittedBox(
       child: Row(
@@ -1644,26 +1656,68 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
     ),
   );
 
-  Widget _serviceSwitch() => SizedBox(
-    width: double.infinity,
-    child: SegmentedButton<String>(
-      showSelectedIcon: false,
-      // ثلاثة أنواع فأكثر لا تتسع بأيقوناتها في عمود السلة، فيبقى الاسم كاملًا بلا أيقونة، ويصغر خطه إن ضاق
-      style: SegmentedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 6), minimumSize: const Size(0, 48)),
-      segments: [
-        // بترتيب الويب، وما يتيحه الفرع فقط
-        for (final s in _services.keys.where(_allowed.contains))
-          ButtonSegment(
-            value: s,
-            icon: _allowed.where(_services.containsKey).length > 2 ? null : Icon(_serviceIcons[s]),
-            label: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(_services[s]!, maxLines: 1, softWrap: false, style: const TextStyle(fontWeight: FontWeight.w700)),
+  /// أنواع الطلب كما في الويب: شريط بإطار، والمختار كبسولة ممتلئة. الاسم كامل بلا أيقونة، ويصغر خطه إن ضاق العمود
+  Widget _serviceSwitch() {
+    final c = Theme.of(context).colorScheme;
+    final sel = _allowed.contains(_service) ? _service : _firstService;
+    return Container(
+      key: const ValueKey('service-switch'),
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        border: Border.all(color: c.outlineVariant),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        children: [
+          // بترتيب الويب، وما يتيحه الفرع فقط
+          for (final s in _services.keys.where(_allowed.contains))
+            Expanded(
+              child: Material(
+                color: s == sel ? c.primary : Colors.transparent,
+                borderRadius: BorderRadius.circular(12),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: s == sel ? null : () => _setService(s),
+                  child: SizedBox(
+                    height: 42,
+                    child: Center(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            _services[s]!,
+                            maxLines: 1,
+                            softWrap: false,
+                            style: TextStyle(fontSize: 15, fontWeight: s == sel ? FontWeight.w800 : FontWeight.w600, color: s == sel ? c.onPrimary : c.onSurface),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             ),
-          ),
-      ],
-      selected: {_allowed.contains(_service) ? _service : _firstService},
-      onSelectionChanged: (s) => _setService(s.first),
+        ],
+      ),
+    );
+  }
+
+  /// حقل يشبه حقل الإدخال في الويب، واللمسة تفتح ما يناسبه (اختيار العميل، أو الوقت)
+  Widget _fieldButton({Key? key, required IconData icon, required String hint, String? value, required VoidCallback onTap, Widget? trailing}) => InkWell(
+    key: key,
+    borderRadius: BorderRadius.circular(14),
+    onTap: onTap,
+    child: InputDecorator(
+      isEmpty: value == null,
+      decoration: InputDecoration(
+        prefixIcon: Icon(icon, size: 20),
+        hintText: hint,
+        isDense: true,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
+        suffixIcon: trailing,
+      ),
+      child: Text(value ?? '', maxLines: 1, overflow: TextOverflow.ellipsis),
     ),
   );
 
@@ -1716,12 +1770,8 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(46), alignment: AlignmentDirectional.centerStart),
-            onPressed: _chooseCustomer,
-            icon: const Icon(Icons.person_add_alt_outlined),
-            label: Text(tr('اختيار العميل أو إضافته')),
-          ),
+          // كما في الويب: حقل «ابحث عن العميل أو أضفه» يفتح البحث والإضافة
+          _fieldButton(icon: Icons.search_rounded, hint: tr('ابحث عن العميل أو أضفه'), onTap: _chooseCustomer),
           if (_phoneMatch != null)
             Padding(
               padding: const EdgeInsets.only(top: 6),
@@ -1801,11 +1851,22 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
           ),
         if (!delivery) ...[
           if (_t.customer != null && _editContact) const SizedBox(height: 8),
-          OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(46), alignment: AlignmentDirectional.centerStart),
-            onPressed: _pickTime,
-            icon: const Icon(Icons.schedule_rounded),
-            label: Text(_t.time.isEmpty ? tr('وقت الاستلام (اختياري)') : trf('وقت الاستلام: :t', {'t': _t.time})),
+          // كما في الويب: «وقت الاستلام» وبجانبه حقل الوقت (اختياري)
+          Row(
+            children: [
+              Text(tr('وقت الاستلام'), style: TextStyle(color: c.onSurfaceVariant)),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _fieldButton(
+                  key: const ValueKey('pickup-time'),
+                  icon: Icons.schedule_rounded,
+                  hint: 'hh:mm',
+                  value: _t.time.isEmpty ? null : _t.time,
+                  onTap: _pickTime,
+                  trailing: _t.time.isEmpty ? null : IconButton(tooltip: tr('إزالة'), onPressed: () => setState(() => _t.time = ''), icon: const Icon(Icons.close_rounded, size: 18)),
+                ),
+              ),
+            ],
           ),
         ],
         if (delivery) ...[

@@ -226,9 +226,12 @@ class Api {
   Future<Map<String, dynamic>> productsRaw({required int registerId, String? q, int? categoryId, int page = 1, int? partyId, List<int>? ids}) =>
       get('/products', {'register_id': registerId, 'q': q, 'category_id': categoryId, 'page': page, 'per_page': ids == null ? 40 : 100, 'grouped': 1, 'party_id': partyId, if (ids != null) 'ids': ids.join(',')});
 
+  /// أصناف رسوم تُضاف من الطلبات فقط فلا تظهر في الشبكة والبحث، كما في نقطة البيع بالويب (FEE_SKUS): التوصيل، وأجرة أمر الشغل
+  static const feeSkus = {'DELIVERY', 'WO-LABOUR'};
+
   static Paged<Product> parseProducts(Map<String, dynamic> r) {
     final meta = r['meta'] as Map<String, dynamic>;
-    return Paged((r['data'] as List).map((e) => Product.fromJson(e)).toList(), meta['current_page'], meta['last_page'], meta['total']);
+    return Paged((r['data'] as List).map((e) => Product.fromJson(e)).where((p) => !feeSkus.contains(p.sku)).toList(), meta['current_page'], meta['last_page'], meta['total']);
   }
 
   Future<VariantSet> variants(String parentKey, int registerId, {int? partyId}) async =>

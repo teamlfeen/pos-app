@@ -50,8 +50,9 @@ Future<(AppState, List<Map<String, dynamic>>)> _pump(WidgetTester t, {bool? tabl
             'data': [
               {'id': 1, 'name': 'لاتيه', 'price': 15},
               {'id': 2, 'name': 'كرواسون', 'price': 9},
+              {'id': 3, 'name': 'رسوم التوصيل', 'sku': 'DELIVERY', 'type': 'service', 'price': 0},
             ],
-            'meta': {'current_page': 1, 'last_page': 1, 'total': 2},
+            'meta': {'current_page': 1, 'last_page': 1, 'total': 3},
           }),
         '/api/v1/pos/total' => _json({
             'data': {'total': 30, 'vat': 3.91, 'terminals': []},
@@ -677,5 +678,11 @@ void main() {
     expect(find.byType(ShiftScreen), findsOneWidget);
     expect(find.text('الأجهزة المتصلة'), findsNothing);
     expect(find.byKey(const Key('shift-open')), findsOneWidget);
+  });
+
+  testWidgets('صنف رسوم التوصيل لا يظهر في شبكة الأصناف كما في الويب', (t) async {
+    await _pump(t);
+    expect(find.text('لاتيه'), findsOneWidget);
+    expect(find.text('رسوم التوصيل'), findsNothing);
   });
 }

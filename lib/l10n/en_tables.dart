@@ -38,7 +38,7 @@ const kEnTables = <String, String>{
   'فتح الطلب': 'Open order',
   'طلب :s': ':s order',
   'ملاحظة للمطبخ: :n': 'Kitchen note: :n',
-  'بدون بصل، حار، مستوى الاستواء…': 'No onions, spicy, doneness…',
+  'ملاحظة للتجهيز: طلب خاص بالصنف…': 'Prep note: a special request for the item…',
   'إلغاء': 'Cancel',
   'حفظ': 'Save',
   'أضف صنفًا واحدًا على الأقل.': 'Add at least one item.',
@@ -83,7 +83,6 @@ const kEnTables = <String, String>{
   'اخترت :n من :m': ':n of :m chosen',
   'اخترت :n': ':n chosen',
   'ملاحظة للمطبخ (اختيارية)': 'Kitchen note (optional)',
-  'بدون بصل، حار…': 'No onions, spicy…',
   'اختر «:n».': 'Choose “:n”.',
   'إضافة · :v': 'Add · :v',
 

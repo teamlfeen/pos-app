@@ -84,7 +84,7 @@ class User {
 }
 
 class Register {
-  Register({required this.id, this.key = '', required this.code, required this.name, required this.branch, required this.location, required this.isOpen, this.restaurant = false, this.services = const ['takeaway', 'dine_in'], this.openedAt, this.catTop = false});
+  Register({required this.id, this.key = '', required this.code, required this.name, required this.branch, required this.location, required this.isOpen, this.restaurant = false, this.services = const ['takeaway', 'dine_in'], this.openedAt, this.catTop = false, this.noteHint, this.noteChips = const []});
 
   factory Register.fromJson(Map<String, dynamic> j) => Register(
         id: j['id'],
@@ -99,6 +99,8 @@ class Register {
         services: j['services'] is List && (j['services'] as List).isNotEmpty ? [for (final s in j['services'] as List) '$s'] : const ['takeaway', 'dine_in'],
         openedAt: DateTime.tryParse('${j['opened_at'] ?? ''}')?.toLocal(),
         catTop: j['cat_layout'] == 'top',
+        noteHint: j['note_hint'] is Map && '${j['note_hint']['kitchen'] ?? ''}'.isNotEmpty ? '${j['note_hint']['kitchen']}' : null,
+        noteChips: j['note_hint'] is Map && j['note_hint']['chips'] is List ? [for (final c in j['note_hint']['chips'] as List) '$c'] : const [],
       );
 
   final int id;
@@ -121,6 +123,10 @@ class Register {
 
   /// التصنيفات صف أعلى الأصناف بدل العمود الجانبي (إعداد الصندوق في الويب)
   final bool catTop;
+
+  /// تلميح ملاحظة المطبخ واقتراحاتها حسب نشاط الفرع كما في الويب (TAS-3700). null من خادم قديم: تلميح عام
+  final String? noteHint;
+  final List<String> noteChips;
 }
 
 class Category {

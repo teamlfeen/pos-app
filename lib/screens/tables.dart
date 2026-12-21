@@ -471,19 +471,7 @@ class _TableOrderScreenState extends State<TableOrderScreen> {
   }
 
   Future<void> _editNote(OrderLine l) async {
-    final ctrl = TextEditingController(text: l.note);
-    final note = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(trf('ملاحظة للمطبخ: :n', {'n': l.name})),
-        content: TextField(controller: ctrl, autofocus: true, maxLength: 120, decoration: InputDecoration(hintText: tr('بدون بصل، حار، مستوى الاستواء…'))),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('إلغاء'))),
-          FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: Text(tr('حفظ'))),
-        ],
-      ),
-    );
-    ctrl.dispose();
+    final note = await editKitchenNote(context, l);
     if (note != null && note != l.note) setState(() => l.note = note);
   }
 
@@ -999,7 +987,8 @@ class ModifiersSheetState extends State<ModifiersSheet> {
                   ]),
                 ],
                 const SizedBox(height: 14),
-                TextField(controller: _note, maxLength: 120, decoration: InputDecoration(labelText: tr('ملاحظة للمطبخ (اختيارية)'), hintText: tr('بدون بصل، حار…'))),
+                TextField(controller: _note, maxLength: 120, decoration: InputDecoration(labelText: tr('ملاحظة للمطبخ (اختيارية)'), hintText: kitchenNoteHint(context))),
+                NoteChips(_note),
               ]),
             ),
             Padding(
@@ -1024,4 +1013,90 @@ class ModifiersSheetState extends State<ModifiersSheet> {
       ),
     );
   }
+}
+
+/// تلميح ملاحظة المطبخ لصندوق الموظف: حسب نشاط الفرع (TAS-3700)، وإلا تلميح عام لا يذكر مكوّنًا
+String kitchenNoteHint(BuildContext context) => _noteRegister(context)?.noteHint ?? tr('ملاحظة للتجهيز: طلب خاص بالصنف…');
+
+/// صندوق الموظف إن وُجد فوق النافذة (نافذة الصنف تُفتح أحيانًا بلا حالة التطبيق، كما في الاختبارات)
+Register? _noteRegister(BuildContext context) {
+  try {
+    return context.read<AppState>().register;
+  } on ProviderNotFoundException {
+    return null;
+  }
+}
+
+/// اقتراحات سريعة تحت حقل الملاحظة كما في الويب: الضغط يضيف الاقتراح أو يزيله
+class NoteChips extends StatefulWidget {
+  const NoteChips(this.controller, {super.key});
+
+  final TextEditingController controller;
+
+  @override
+  State<NoteChips> createState() => _NoteChipsState();
+}
+
+class _NoteChipsState extends State<NoteChips> {
+  List<String> get _parts => widget.controller.text.split('،').map((p) => p.trim()).where((p) => p.isNotEmpty).toList();
+
+  void _toggle(String chip) {
+    final parts = _parts;
+    parts.contains(chip) ? parts.remove(chip) : parts.add(chip);
+    var text = parts.join('، ');
+    if (text.length > 120) return;
+    widget.controller.value = TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
+    setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final chips = _noteRegister(context)?.noteChips ?? const [];
+    if (chips.isEmpty) return const SizedBox.shrink();
+    final parts = _parts;
+    return Wrap(spacing: 6, runSpacing: 6, children: [
+      for (final chip in chips) FilterChip(label: Text(chip), selected: parts.contains(chip), showCheckmark: false, visualDensity: VisualDensity.compact, onSelected: (_) => _toggle(chip)),
+    ]);
+  }
+}
+
+/// نافذة ملاحظة المطبخ لسطر في الطلب (التلميح والاقتراحات حسب النشاط)
+Future<String?> editKitchenNote(BuildContext context, OrderLine l) =>
+    showDialog<String>(context: context, builder: (_) => _KitchenNoteDialog(l, kitchenNoteHint(context)));
+
+class _KitchenNoteDialog extends StatefulWidget {
+  const _KitchenNoteDialog(this.line, this.hint);
+
+  final OrderLine line;
+  final String hint;
+
+  @override
+  State<_KitchenNoteDialog> createState() => _KitchenNoteDialogState();
+}
+
+class _KitchenNoteDialogState extends State<_KitchenNoteDialog> {
+  // يُتلف مع النافذة بعد انتهاء حركة إغلاقها
+  late final _ctrl = TextEditingController(text: widget.line.note);
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: Text(trf('ملاحظة للمطبخ: :n', {'n': widget.line.name})),
+        content: SizedBox(
+          width: 420,
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            TextField(controller: _ctrl, autofocus: true, maxLength: 120, decoration: InputDecoration(hintText: widget.hint)),
+            NoteChips(_ctrl),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('إلغاء'))),
+          FilledButton(onPressed: () => Navigator.pop(context, _ctrl.text.trim()), child: Text(tr('حفظ'))),
+        ],
+      );
 }

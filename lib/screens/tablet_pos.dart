@@ -365,24 +365,7 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
   }
 
   Future<void> _editNote(OrderLine l) async {
-    final ctrl = TextEditingController(text: l.note);
-    final note = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(trf('ملاحظة للمطبخ: :n', {'n': l.name})),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          maxLength: 120,
-          decoration: InputDecoration(hintText: tr('بدون بصل، حار، مستوى الاستواء…')),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('إلغاء'))),
-          FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: Text(tr('حفظ'))),
-        ],
-      ),
-    );
-    ctrl.dispose();
+    final note = await editKitchenNote(context, l);
     if (note != null && note != l.note) setState(() => l.note = note);
   }
 
@@ -990,19 +973,7 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
     final identity = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(10),
-          child: logo != null
-              ? Container(
-                  width: 44,
-                  height: 44,
-                  color: Colors.white,
-                  padding: const EdgeInsets.all(3),
-                  child: Image.network(logo, fit: BoxFit.contain, errorBuilder: (_, _, _) => const BrandMark(size: 38)),
-                )
-              : const BrandMark(size: 40),
-        ),
-        const SizedBox(width: 10),
+        if (logo != null && logo.isNotEmpty) ...[StoreLogo(logo), const SizedBox(width: 10)],
         Flexible(
           child: ConstrainedBox(
             constraints: BoxConstraints(maxWidth: compact ? 220 : (MediaQuery.sizeOf(context).width >= 1500 ? 260 : 190)),

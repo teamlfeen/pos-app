@@ -19,7 +19,7 @@ http.Response _json(Object body, [int status = 200]) =>
 /// [online] false = الشبكة مقطوعة (الطلب لا يصل الخادم)
 bool online = true;
 
-Future<(AppState, List<Map<String, dynamic>>)> _pump(WidgetTester t, {bool? tables = false, List<String>? services, Map<String, Object> extra = const {}, Size size = const Size(1280, 800)}) async {
+Future<(AppState, List<Map<String, dynamic>>)> _pump(WidgetTester t, {bool? tables = false, List<String>? services, Map<String, Object> extra = const {}, Size size = const Size(1280, 800), String? noteHint, List<String> noteChips = const []}) async {
   online = true;
   t.view.physicalSize = size;
   t.view.devicePixelRatio = 1;
@@ -89,7 +89,7 @@ Future<(AppState, List<Map<String, dynamic>>)> _pump(WidgetTester t, {bool? tabl
     'establishment': {'name': 'مقهى'},
     'branches': [],
   });
-  app.register = Register(id: 5, code: 'R1', name: 'صندوق 1', branch: Branch(1, 'B1', 'الفرع'), location: null, isOpen: true, restaurant: true, services: services ?? const ['takeaway', 'dine_in']);
+  app.register = Register(id: 5, code: 'R1', name: 'صندوق 1', branch: Branch(1, 'B1', 'الفرع'), location: null, isOpen: true, restaurant: true, services: services ?? const ['takeaway', 'dine_in'], noteHint: noteHint, noteChips: noteChips);
   await t.pumpWidget(ChangeNotifierProvider.value(value: app, child: const MaterialApp(home: TabletPosScreen())));
   await t.pumpAndSettle();
   return (app, sent);
@@ -100,6 +100,37 @@ void main() {
     final base = {'id': 5, 'code': 'R1', 'name': 'صندوق 1', 'branch': {'id': 1, 'name': 'الفرع'}, 'is_open': true, 'restaurant': true};
     expect(Register.fromJson({...base, 'services': ['delivery', 'pickup']}).services, ['delivery', 'pickup']);
     expect(Register.fromJson(base).services, ['takeaway', 'dine_in']);
+  });
+
+  test('تلميح ملاحظة المطبخ من الخادم (TAS-3700)، وخادم قديم بلا تلميح', () {
+    final base = {'id': 5, 'code': 'R1', 'name': 'صندوق 1', 'branch': {'id': 1, 'name': 'الفرع'}, 'is_open': true, 'restaurant': true};
+    final r = Register.fromJson({...base, 'note_hint': {'kitchen': 'ملاحظة للباريستا: سكر خفيف، ثلج قليل…', 'chips': ['سكر خفيف', 'ثلج قليل']}});
+    expect(r.noteHint, 'ملاحظة للباريستا: سكر خفيف، ثلج قليل…');
+    expect(r.noteChips, ['سكر خفيف', 'ثلج قليل']);
+    expect(Register.fromJson({...base, 'note_hint': null}).noteHint, isNull);
+    expect(Register.fromJson(base).noteChips, isEmpty);
+  });
+
+  testWidgets('المقهى (TAS-3700): ملاحظة المطبخ بتلميح الباريستا واقتراحاته لا «بدون بصل»، والاقتراح يُضاف ويُزال بالضغط', (t) async {
+    await _pump(t, noteHint: 'ملاحظة للباريستا: سكر خفيف، ثلج قليل…', noteChips: ['سكر خفيف', 'بدون سكر', 'ثلج قليل']);
+    await t.tap(find.text('لاتيه'));
+    await t.pumpAndSettle();
+    await t.tap(find.byType(PopupMenuButton<String>).last);
+    await t.pumpAndSettle();
+    await t.tap(find.text('ملاحظة للمطبخ'));
+    await t.pumpAndSettle();
+    expect(find.text('ملاحظة للباريستا: سكر خفيف، ثلج قليل…'), findsOneWidget);
+    expect(find.textContaining('بصل'), findsNothing);
+    await t.tap(find.widgetWithText(FilterChip, 'سكر خفيف'));
+    await t.tap(find.widgetWithText(FilterChip, 'ثلج قليل'));
+    await t.pump();
+    expect(find.widgetWithText(TextField, 'سكر خفيف، ثلج قليل'), findsOneWidget);
+    await t.tap(find.widgetWithText(FilterChip, 'سكر خفيف'));
+    await t.pump();
+    expect(find.widgetWithText(TextField, 'ثلج قليل'), findsOneWidget);
+    await t.tap(find.text('حفظ'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('ثلج قليل'), findsWidgets);
   });
 
   testWidgets('فرع سحابي (طلب حسن 20/12): أنواع الطلب كما في الويب، والتوصيل يطلب جوال الزبون أو عنوانه ويرسلهما مع الطلب', (t) async {

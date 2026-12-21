@@ -19,6 +19,29 @@ class BrandMark extends StatelessWidget {
   }
 }
 
+/// شعار المتجر في شاشات العمل (TAS-3700): كما في نقطة البيع بالويب، بلا علامة لفين. بلا شعار (أو تعذّر تحميله) لا يظهر شيء
+class StoreLogo extends StatelessWidget {
+  const StoreLogo(this.url, {super.key, this.size = 44});
+
+  final String? url;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    if (url == null || url!.isEmpty) return const SizedBox.shrink();
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        width: size,
+        height: size,
+        color: Colors.white,
+        padding: const EdgeInsets.all(3),
+        child: Image.network(url!, fit: BoxFit.contain, errorBuilder: (_, _, _) => const SizedBox.shrink()),
+      ),
+    );
+  }
+}
+
 class ErrorBox extends StatelessWidget {
   const ErrorBox(this.message, {super.key});
 

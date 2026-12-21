@@ -156,7 +156,8 @@ class _HomeShellState extends State<HomeShell> {
             extended: extended,
             minExtendedWidth: 200,
             labelType: extended ? NavigationRailLabelType.none : NavigationRailLabelType.all,
-            leading: Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: BrandMark(size: extended ? 40 : 36)),
+            // شعار المتجر إن وُجد، بلا علامة لفين كما في نقطة البيع بالويب (TAS-3700)
+            leading: Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: StoreLogo(context.select<AppState, String?>((a) => a.user?.logo), size: extended ? 40 : 36)),
             selectedIndex: selected,
             onDestinationSelected: (i) => setTab(order[i]),
             destinations: [for (final t in order) NavigationRailDestination(icon: items[t]!.$1, selectedIcon: items[t]!.$2, label: Text(items[t]!.$3))],

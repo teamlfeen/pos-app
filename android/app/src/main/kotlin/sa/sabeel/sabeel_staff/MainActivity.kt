@@ -39,6 +39,9 @@ class MainActivity : FlutterActivity() {
                     call.argument<Double>("mm") ?: 48.0,
                     result,
                 ).start()
+            } else if (call.method == "warm") {
+                ReceiptRenderer.warm(this, call.argument<String>("origin") ?: "", call.argument<List<String>>("assets") ?: emptyList())
+                result.success(null)
             } else if (call.method == "printerInfo") {
                 result.success(DevicePrinters.info(this))
             } else if (call.method == "systemPrint") {
@@ -156,6 +159,15 @@ class MainActivity : FlutterActivity() {
                 call.argument<String>("mode") ?: "auto",
                 result,
             )
+            // TAS-3706: الاتصال بالطابعة في أثناء رسم الإيصال، وزمن مراحل الطباعة في سجل الطابعة
+            "btOpen" -> {
+                BluetoothPrinters.open(this, call.argument<String>("address") ?: "", call.argument<String>("mode") ?: "auto")
+                result.success(null)
+            }
+            "btLog" -> {
+                BluetoothPrinters.log(call.arguments as? String ?: "")
+                result.success(null)
+            }
             "btPermission" -> {
                 if (BluetoothPrinters.granted(this) || Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return result.success(BluetoothPrinters.granted(this))
                 btPending?.success(false)

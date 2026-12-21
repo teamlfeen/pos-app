@@ -239,6 +239,7 @@ class AppState extends ChangeNotifier {
         await Future.wait([loadRegisters(), loadMerchant()]);
         startNotes();
         reportDevice();
+        ReceiptRenderer.warm(api.baseUrl);
       } on ApiException catch (e) {
         if (e.unauthorized) await _clearSession();
       }
@@ -269,6 +270,7 @@ class AppState extends ChangeNotifier {
     await Future.wait([loadRegisters(), loadMerchant()]);
     startNotes();
     reportDevice();
+    ReceiptRenderer.warm(api.baseUrl);
     notifyListeners();
   }
 

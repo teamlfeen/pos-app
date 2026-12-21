@@ -1,3 +1,6 @@
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sabeel_staff/l10n/en_general.dart';
@@ -55,5 +58,67 @@ void main() {
 
     const bad = PrinterTarget('bluetooth', name: 'P', address: 'bad');
     expect(() => BluetoothPrinter.send(bad, Uint8List(1)), throwsA(isA<PrinterException>()));
+  });
+
+  group('print delay (TAS-3706)', () {
+    setUp(() => debugDefaultTargetPlatformOverride = TargetPlatform.android);
+    tearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    Future<Uint8List> receiptPng() async {
+      final rec = ui.PictureRecorder();
+      final canvas = ui.Canvas(rec)..drawColor(const ui.Color(0xffffffff), ui.BlendMode.src);
+      canvas.drawRect(const ui.Rect.fromLTWH(10, 10, 200, 20), ui.Paint()..color = const ui.Color(0xff000000));
+      final image = await rec.endRecording().toImage(576, 60);
+      return (await image.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List();
+    }
+
+    test('the printer connection starts before the receipt is drawn, and each stage time goes to the printer log', () async {
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final calls = <String>[];
+      final logs = <String>[];
+      final png = await receiptPng();
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call.method);
+        switch (call.method) {
+          case 'btOpen':
+            expect(call.arguments, {'address': 'aa', 'mode': 'auto'});
+            return null;
+          case 'render':
+            return png;
+          case 'btSend':
+            return 'spp';
+          case 'btLog':
+            logs.add(call.arguments as String);
+            return null;
+        }
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+      const t = PrinterTarget('bluetooth', name: 'P', address: 'aa');
+      expect(await BluetoothPrinter.printJob(PrintJob('https://pos.lfeen.com/device-print/x', dots: 576, mm: 72, size: '80'), t), 'spp');
+      await Future<void>.delayed(Duration.zero);
+      expect(calls.take(3), ['btOpen', 'render', 'btSend']);
+      expect(logs.single, matches(RegExp(r'^job \d+ms: draw=\d+ send=\d+ \d+B via spp$')));
+    });
+
+    test('after login the receipt fonts of the same server are loaded once, and a bad server is ignored', () async {
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final warm = <Object?>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'warm') warm.add(call.arguments);
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+      ReceiptRenderer.warm('https://pos.lfeen.com/');
+      ReceiptRenderer.warm('not a url');
+      await Future<void>.delayed(Duration.zero);
+      expect(warm, hasLength(1));
+      final args = warm.single as Map;
+      expect(args['origin'], 'https://pos.lfeen.com');
+      expect(args['assets'], contains('https://pos.lfeen.com/fonts/cairo/arabic.woff2'));
+      expect((args['assets'] as List).every((a) => '$a'.startsWith('https://pos.lfeen.com/fonts/')), isTrue);
+    });
   });
 }

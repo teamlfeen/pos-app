@@ -365,8 +365,22 @@ class BluetoothPrinter {
     return list;
   }
 
-  /// يطبع الإيصال ويرجع الطريقة التي نجحت (spp أو ble)
-  static Future<String> printJob(PrintJob job, PrinterTarget t) async => send(t, await NetworkPrinter.escpos(job));
+  /// يطبع الإيصال ويرجع الطريقة التي نجحت (spp أو ble).
+  /// TAS-3706: الاتصال بالطابعة يبدأ مع رسم الإيصال لا بعده، وزمن المرحلتين في سجل الطابعة (يصل إلى الدعم مع بيانات الجهاز)
+  static Future<String> printJob(PrintJob job, PrinterTarget t) async {
+    final clock = Stopwatch()..start();
+    unawaited(_channel.invokeMethod('btOpen', {'address': t.address, 'mode': t.mode}).catchError((_) => null));
+    final bytes = await NetworkPrinter.escpos(job);
+    final drawn = clock.elapsedMilliseconds;
+    final used = await send(t, bytes);
+    log('job ${clock.elapsedMilliseconds}ms: draw=$drawn send=${clock.elapsedMilliseconds - drawn} ${bytes.length}B via $used');
+    return used;
+  }
+
+  /// سطر في سجل الطابعة (صامت)
+  static void log(String line) {
+    if (supported) unawaited(_channel.invokeMethod('btLog', line).catchError((_) => null));
+  }
 
   static Future<String> send(PrinterTarget t, Uint8List bytes) async {
     try {
@@ -505,6 +519,18 @@ class ReceiptRenderer {
   static bool get supported => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
   static Future<List<Uint8List>> render(PrintJob job) async => strips(await _png(job), job.dots);
+
+  /// خطوط قوالب الإيصال (نفس مسارات الخادم)
+  static const _assets = ['/fonts/cairo/arabic.woff2', '/fonts/cairo/latin.woff2', '/fonts/cairo/latin-ext.woff2', '/fonts/sar/regular.woff2', '/fonts/sar/bold.woff2'];
+
+  /// بعد الدخول (TAS-3706): يهيّئ محرك WebView ويحمّل خطوط الإيصال إلى الذاكرة المؤقتة، فلا يتأخر أول إيصال. صامتة
+  static void warm(String server) {
+    if (!supported) return;
+    final origin = Uri.tryParse(server.trim());
+    if (origin == null || !origin.hasScheme || origin.host.isEmpty) return;
+    final base = origin.origin;
+    unawaited(_channel.invokeMethod('warm', {'origin': base, 'assets': [for (final a in _assets) '$base$a']}).catchError((_) => null));
+  }
 
   /// الإيصال أبيض وأسود بعرض [PrintJob.dots]: [rows] حتى آخر سطر فيه حبر، و[top] أول سطر فيه حبر (بهامش صغير)
   static Future<({Uint8List rgba, int width, int rows, int top})> bitmap(PrintJob job) async {

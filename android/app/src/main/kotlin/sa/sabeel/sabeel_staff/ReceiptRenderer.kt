@@ -27,6 +27,9 @@ import kotlin.math.ceil
  * BUG-4576: كان الإيصال يُرسم بعرض النقاط ثم يُكبَّر بـ CSS zoom بعد التحميل، فتُلتقط أحيانًا أجزاء من الصفحة قبل التكبير وأجزاء بعده
  * (عمود العناوين في غير مكانه، و«فاتورة» فوق الباركود)، ويختلف ذلك من طبعة لأخرى. الآن لا تغيير في التخطيط بعد التحميل،
  * ولا تُلتقط الصورة إلا بعد أن يؤكد WebView أن الإطار الأخير بطوله الكامل جاهز للرسم (postVisualStateCallback).
+ *
+ * TAS-3706 (تأخير الطباعة): الخطوط والصور الثابتة من ذاكرة WebView المؤقتة (الخادم يخزّنها 30 يومًا، ورابط الإيصال موقّع لا يتكرر)
+ * بدل تنزيلها في كل طبعة، و[warm] يهيّئ محرك WebView ويحمّل الخطوط مرة بعد الدخول، وزمن كل مرحلة في سجل الطابعة (يصل إلى الدعم).
  */
 class ReceiptRenderer(
     private val activity: Activity,
@@ -36,6 +39,9 @@ class ReceiptRenderer(
     private val result: MethodChannel.Result,
 ) {
     private val main = Handler(Looper.getMainLooper())
+    private val started = System.currentTimeMillis()
+    private var loaded = 0L
+    private var ready = 0L
     private var finished = false
     private var drawn = false
     private lateinit var web: WebView
@@ -53,11 +59,12 @@ class ReceiptRenderer(
         web.settings.useWideViewPort = false
         web.settings.loadWithOverviewMode = false
         web.settings.textZoom = 100
-        web.settings.cacheMode = android.webkit.WebSettings.LOAD_NO_CACHE
+        web.settings.cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
         web.isVerticalScrollBarEnabled = false
         web.addJavascriptInterface(Bridge(), "LfeenReceipt")
         web.webViewClient = object : WebViewClient() {
-            override fun onPageFinished(view: WebView, loaded: String) {
+            override fun onPageFinished(view: WebView, page: String) {
+                if (loaded == 0L) loaded = System.currentTimeMillis()
                 // بعد اكتمال الخطوط والصور (الشعار وQR) وإطارين من الرسم: طول الصفحة بالبكسل المنطقي، بلا أي تغيير في التخطيط
                 view.evaluateJavascript(
                     """
@@ -95,7 +102,10 @@ class ReceiptRenderer(
     private inner class Bridge {
         @JavascriptInterface
         fun done(cssHeight: Double) {
-            main.post { capture(cssHeight) }
+            main.post {
+                if (ready == 0L) ready = System.currentTimeMillis()
+                capture(cssHeight)
+            }
         }
     }
 
@@ -110,20 +120,21 @@ class ReceiptRenderer(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 web.postVisualStateCallback(1, object : WebView.VisualStateCallback() {
                     override fun onComplete(requestId: Long) {
-                        main.postDelayed({ draw(height) }, 120)
+                        main.postDelayed({ draw(height) }, 40)
                     }
                 })
                 main.postDelayed({ draw(height) }, 3000)
             } else {
                 main.postDelayed({ draw(height) }, 600)
             }
-        }, 150)
+        }, 60)
     }
 
     private fun draw(height: Int) {
         if (finished || drawn) return
         drawn = true
         try {
+            val frame = System.currentTimeMillis()
             val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bitmap)
             canvas.drawColor(Color.WHITE)
@@ -131,6 +142,10 @@ class ReceiptRenderer(
             val out = ByteArrayOutputStream()
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
             bitmap.recycle()
+            val end = System.currentTimeMillis()
+            BluetoothPrinters.log(
+                "render ${end - started}ms: load=${loaded - started} assets=${ready - loaded} frame=${frame - ready} png=${end - frame} ${width}x$height",
+            )
             finish()
             result.success(out.toByteArray())
         } catch (e: Throwable) {
@@ -140,6 +155,7 @@ class ReceiptRenderer(
 
     private fun fail(code: String, message: String) {
         if (finished) return
+        BluetoothPrinters.log("render failed after ${System.currentTimeMillis() - started}ms: $code $message")
         finish()
         result.error(code, message, null)
     }
@@ -148,5 +164,45 @@ class ReceiptRenderer(
         finished = true
         (web.parent as? ViewGroup)?.removeView(web)
         web.destroy()
+    }
+
+    companion object {
+        private var warmed: String? = null
+
+        /**
+         * تهيئة مسبقة بعد الدخول (TAS-3706): أول WebView في التطبيق يحمّل محرك Chromium (نحو نصف ثانية)، والخطوط تُنزَّل مرة إلى الذاكرة
+         * المؤقتة، فلا يدفع الموظف ذلك في أول إيصال. صامتة: أي خطأ هنا لا يؤثر في الطباعة
+         */
+        @SuppressLint("SetJavaScriptEnabled")
+        fun warm(activity: Activity, origin: String, assets: List<String>) {
+            if (warmed == origin) return
+            warmed = origin
+            val main = Handler(Looper.getMainLooper())
+            main.post {
+                runCatching {
+                    val started = System.currentTimeMillis()
+                    val web = WebView(activity)
+                    web.settings.javaScriptEnabled = true
+                    web.settings.cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
+                    var done = false
+                    fun end() {
+                        if (done) return
+                        done = true
+                        BluetoothPrinters.log("warm ${System.currentTimeMillis() - started}ms ${assets.size} assets")
+                        web.destroy()
+                    }
+                    web.addJavascriptInterface(object {
+                        @JavascriptInterface
+                        fun done() {
+                            main.post { end() }
+                        }
+                    }, "LfeenWarm")
+                    val list = assets.joinToString(",") { "'" + it.replace("'", "") + "'" }
+                    val html = "<script>Promise.all([$list].map(u => fetch(u).then(r => r.arrayBuffer()).catch(() => 0))).then(() => LfeenWarm.done())</script>"
+                    web.loadDataWithBaseURL(origin, html, "text/html", "utf-8", null)
+                    main.postDelayed({ end() }, 20000)
+                }
+            }
+        }
     }
 }

@@ -164,6 +164,7 @@ object BluetoothPrinters {
                 return@execute reply(null, "address", address)
             }
             runCatching { a.cancelDiscovery() }
+            if (opened?.address != address) closeOpened("other printer")
             val kind = type(d)
             log("send ${d.address} type=$kind mode=$mode bytes=${bytes.size}")
             val order = when {
@@ -198,30 +199,92 @@ object BluetoothPrinters {
 
     private val queue = Executors.newSingleThreadExecutor()
 
-    private fun sendSpp(d: BluetoothDevice, bytes: ByteArray, sent: () -> Unit): String? {
-        val ways = listOf<Pair<String, () -> BluetoothSocket>>(
+    /** اتصال SPP فُتح في أثناء رسم الإيصال ([open])، يُستخدم في الإرسال التالي للطابعة نفسها. يُقرأ ويُكتب على خيط [queue] فقط */
+    private class Opened(val address: String, val way: String, val socket: BluetoothSocket)
+
+    private var opened: Opened? = null
+
+    /** الطريقة التي نجحت لكل طابعة (آمن، غير آمن، القناة 1): تُجرَّب أولًا فلا ينتظر الموظف فشل طريقة لا تناسب طابعته */
+    private val worked = HashMap<String, String>()
+
+    private fun ways(d: BluetoothDevice): List<Pair<String, () -> BluetoothSocket>> {
+        val all = listOf<Pair<String, () -> BluetoothSocket>>(
             "secure" to { d.createRfcommSocketToServiceRecord(SPP) },
             "insecure" to { d.createInsecureRfcommSocketToServiceRecord(SPP) },
             // طابعات لا تعلن خدمة SPP في SDP: القناة 1 مباشرة
             "channel1" to { d.javaClass.getMethod("createRfcommSocket", Int::class.javaPrimitiveType).invoke(d, 1) as BluetoothSocket },
         )
+        val first = worked[d.address] ?: return all
+        return all.sortedBy { if (it.first == first) 0 else 1 }
+    }
+
+    private fun closeOpened(why: String) {
+        val o = opened ?: return
+        opened = null
+        runCatching { o.socket.close() }
+        log("open spp/${o.way} closed: $why")
+    }
+
+    /**
+     * يبدأ الاتصال الكلاسيكي بالطابعة قبل أن يصل الإيصال (TAS-3706): الاتصال (ثانية إلى ثلاث) يجري مع رسم الإيصال لا بعده.
+     * لا يرد بشيء: إن فشل، يتصل [send] من جديد كالمعتاد. والاتصال الذي لا يُستخدم خلال 30 ثانية يُغلق (الطابعة تقبل اتصالًا واحدًا)
+     */
+    fun open(context: Context, address: String, mode: String) {
+        val a = adapter(context) ?: return
+        if (address.isEmpty() || !canConnect(context) || !a.isEnabled) return
+        queue.execute {
+            val d = runCatching { a.getRemoteDevice(address) }.getOrNull() ?: return@execute
+            if (mode == "ble" || (mode != "spp" && type(d) == "ble")) return@execute
+            val o = opened
+            if (o != null && o.address == address && o.socket.isConnected) return@execute
+            closeOpened("reopen")
+            runCatching { a.cancelDiscovery() }
+            val started = System.currentTimeMillis()
+            for ((name, make) in ways(d)) {
+                var socket: BluetoothSocket? = null
+                try {
+                    socket = make()
+                    socket.connect()
+                    opened = Opened(address, name, socket)
+                    worked[address] = name
+                    log("open spp/$name ${System.currentTimeMillis() - started}ms")
+                    val mine = socket
+                    main.postDelayed({ queue.execute { if (opened?.socket === mine) closeOpened("unused") } }, 30_000)
+                    return@execute
+                } catch (e: Exception) {
+                    runCatching { socket?.close() }
+                    log("open spp/$name: ${e.javaClass.simpleName} ${e.message ?: ""}")
+                }
+            }
+        }
+    }
+
+    private fun sendSpp(d: BluetoothDevice, bytes: ByteArray, sent: () -> Unit): String? {
         var last = "spp failed"
-        for ((name, open) in ways) {
+        // اتصال فُتح مسبقًا مع الرسم: يُكتب فيه مباشرة، وإن انقطع يُتصل من جديد بالطرق المعتادة
+        val o = opened?.takeIf { it.address == d.address }
+        opened = null
+        if (o != null) {
+            try {
+                if (!o.socket.isConnected) throw java.io.IOException("not connected")
+                write(o.socket, bytes, "spp/${o.way} (opened)", sent)
+                return null
+            } catch (e: Exception) {
+                last = "spp/${o.way} (opened): ${e.javaClass.simpleName} ${e.message ?: ""}"
+                log(last)
+            } finally {
+                runCatching { o.socket.close() }
+            }
+        }
+        for ((name, open) in ways(d)) {
             var socket: BluetoothSocket? = null
             try {
+                val started = System.currentTimeMillis()
                 socket = open()
                 socket.connect()
-                val out = socket.outputStream
-                var i = 0
-                while (i < bytes.size) {
-                    val n = minOf(1024, bytes.size - i)
-                    out.write(bytes, i, n)
-                    i += n
-                }
-                out.flush()
-                sent()
-                // طابعات كثيرة تُسقط ما في ذاكرتها إن أُغلق الاتصال فورًا
-                Thread.sleep(minOf(4000L, 600L + bytes.size / 20))
+                worked[d.address] = name
+                log("spp/$name connect ${System.currentTimeMillis() - started}ms")
+                write(socket, bytes, "spp/$name", sent)
                 return null
             } catch (e: Exception) {
                 last = "spp/$name: ${e.javaClass.simpleName} ${e.message ?: ""}"
@@ -233,7 +296,24 @@ object BluetoothPrinters {
         return last
     }
 
+    private fun write(socket: BluetoothSocket, bytes: ByteArray, way: String, sent: () -> Unit) {
+        val started = System.currentTimeMillis()
+        val out = socket.outputStream
+        var i = 0
+        while (i < bytes.size) {
+            val n = minOf(1024, bytes.size - i)
+            out.write(bytes, i, n)
+            i += n
+        }
+        out.flush()
+        log("$way write ${bytes.size}B ${System.currentTimeMillis() - started}ms")
+        sent()
+        // طابعات كثيرة تُسقط ما في ذاكرتها إن أُغلق الاتصال فورًا
+        Thread.sleep(minOf(4000L, 600L + bytes.size / 20))
+    }
+
     private fun sendBle(context: Context, d: BluetoothDevice, bytes: ByteArray, sent: () -> Unit): String? {
+        val started = System.currentTimeMillis()
         val connected = CountDownLatch(1)
         val ready = CountDownLatch(1)
         var written = CountDownLatch(1)
@@ -283,7 +363,10 @@ object BluetoothPrinters {
                 BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
             }
             val chunk = maxOf(20, minOf(mtu - 3, 180))
-            log("ble ${c.uuid} mtu=$mtu chunk=$chunk")
+            // TAS-3706: كل جزء ينتظر تأكيد الطابعة، فأقصر فاصل اتصال يقلّص زمن الإرسال (واجهة قياسية، والطابعة تقبله أو تبقي فاصلها)
+            runCatching { gatt.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH) }
+            log("ble ${c.uuid} mtu=$mtu chunk=$chunk connect ${System.currentTimeMillis() - started}ms")
+            val writing = System.currentTimeMillis()
             var i = 0
             var busy = 0
             while (i < bytes.size) {
@@ -309,6 +392,7 @@ object BluetoothPrinters {
                 if (!written.await(5, TimeUnit.SECONDS) || status.isNotEmpty()) return "ble write: ${status.ifEmpty { "timeout" }}".also { log(it) }
                 i += part.size
             }
+            log("ble write ${bytes.size}B ${System.currentTimeMillis() - writing}ms")
             sent()
             Thread.sleep(minOf(4000L, 600L + bytes.size / 20))
             return null

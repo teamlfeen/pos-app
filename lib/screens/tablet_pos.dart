@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../adaptive.dart';
 import '../api.dart';
 import '../l10n.dart';
 import '../models.dart';
@@ -1039,7 +1040,8 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
     final identity = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (logo != null && logo.isNotEmpty) ...[StoreLogo(logo), const SizedBox(width: 10)],
+        // الشعار مرة واحدة (طلب حسن 21/12): في الشريط الجانبي إن ظهر، وإلا في الرأس (الجوال وملء الشاشة)
+        if (logo != null && logo.isNotEmpty && (!isWide(context) || app.posFullscreen)) ...[StoreLogo(logo), const SizedBox(width: 10)],
         Flexible(
           child: ConstrainedBox(
             constraints: BoxConstraints(maxWidth: compact ? 220 : (MediaQuery.sizeOf(context).width >= 1500 ? 260 : 190)),

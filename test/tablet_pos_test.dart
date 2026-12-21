@@ -342,7 +342,7 @@ void main() {
       });
       await t.tap(find.text('اختيار العميل أو إضافته'));
       await t.pumpAndSettle();
-      await t.tap(find.text('عميل جديد'));
+      await t.tap(find.text('+ إضافة'));
       await t.pumpAndSettle();
       await t.enterText(find.widgetWithText(TextField, 'اسم العميل'), 'خالد');
       await t.enterText(find.widgetWithText(TextField, 'الجوال'), '0567778888');
@@ -351,6 +351,30 @@ void main() {
       expect(sent.firstWhere((s) => s['path'] == '/api/v1/customers'), {'path': '/api/v1/customers', 'name': 'خالد', 'phone': '0567778888'});
       expect(find.text('خالد'), findsWidgets);
       expect(find.text('0567778888'), findsOneWidget); // في بطاقة العميل
+    });
+
+    // طلب حسن 21/12: «مش نفس التجزئة عند إضافة عميل مش موجود» — زر «+ إضافة» بجانب البحث، وبلا نتائج زر رئيسي يضيف ما كُتب
+    testWidgets('عميل غير موجود كما في التجزئة: «إضافة «…» كعميل جديد» يبدأ النموذج بما كُتب (الاسم، أو الجوال للأرقام)', (t) async {
+      await _pump(t, services: ['pickup'], extra: {'GET /api/v1/customers': {'data': []}});
+      await t.tap(find.text('اختيار العميل أو إضافته'));
+      await t.pumpAndSettle();
+      expect(find.text('+ إضافة'), findsOneWidget);
+      await t.enterText(find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField)), 'بدر');
+      await t.pump(const Duration(milliseconds: 500));
+      await t.pumpAndSettle();
+      expect(find.text('لا توجد نتائج لـ «بدر».'), findsOneWidget);
+      await t.tap(find.text('إضافة «بدر» كعميل جديد'));
+      await t.pumpAndSettle();
+      expect(find.widgetWithText(TextField, 'بدر'), findsOneWidget);
+      await t.tap(find.text('رجوع'));
+      await t.pumpAndSettle();
+      await t.enterText(find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField)), '0551234567');
+      await t.pump(const Duration(milliseconds: 500));
+      await t.pumpAndSettle();
+      await t.testTextInput.receiveAction(TextInputAction.search);
+      await t.pumpAndSettle();
+      expect(find.text('حفظ واختيار'), findsOneWidget);
+      expect(find.widgetWithText(TextField, '0551234567'), findsOneWidget);
     });
 
     testWidgets('إرسال للمطبخ بلا طاولات كما في الويب: يحفظ الطلب بعميله، والفاتورة تبدأ من جديد ولا تنتظر الطابعة', (t) async {

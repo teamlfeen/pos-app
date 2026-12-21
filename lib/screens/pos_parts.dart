@@ -181,9 +181,23 @@ class _CustomerDialogState extends State<_CustomerDialog> {
     }
   }
 
+  /// نموذج العميل الجديد يبدأ بما كُتب في البحث، كما في التجزئة: الأرقام للجوال، وغيرها للاسم
+  void _startAdd() => setState(() {
+    _adding = true;
+    _error = null;
+    final q = _q.text.trim();
+    final digits = q.replaceAll(RegExp(r'[^\d٠-٩+]'), '');
+    if (q.isNotEmpty && digits.length >= 7 && digits.length >= q.replaceAll(RegExp(r'\s'), '').length - 1) {
+      _phone.text = digits;
+    } else if (q.isNotEmpty) {
+      _name.text = q;
+    }
+  });
+
   @override
   Widget build(BuildContext context) {
     final c = Theme.of(context).colorScheme;
+    final q = _q.text.trim();
     return AlertDialog(
       title: Row(
         children: [
@@ -225,11 +239,31 @@ class _CustomerDialogState extends State<_CustomerDialog> {
               )
             : Column(
                 children: [
+                  // البحث وبجانبه «+ إضافة» دائمًا، وEnter بلا نتائج يضيف ما كُتب (كما في التجزئة)
                   TextField(
                     controller: _q,
                     autofocus: true,
-                    decoration: InputDecoration(prefixIcon: const Icon(Icons.search_rounded), hintText: tr('ابحث بالاسم أو الجوال'), isDense: true),
-                    onChanged: _search,
+                    textInputAction: TextInputAction.search,
+                    decoration: InputDecoration(
+                      prefixIcon: const Icon(Icons.search_rounded),
+                      hintText: tr('ابحث بالاسم أو الجوال'),
+                      isDense: true,
+                      suffixIcon: Padding(
+                        padding: const EdgeInsetsDirectional.only(end: 6),
+                        child: FilledButton(
+                          onPressed: _startAdd,
+                          style: FilledButton.styleFrom(minimumSize: const Size(0, 34), padding: const EdgeInsets.symmetric(horizontal: 12), visualDensity: VisualDensity.compact),
+                          child: Text('+ ${tr('إضافة')}'),
+                        ),
+                      ),
+                    ),
+                    onChanged: (v) {
+                      setState(() {});
+                      _search(v);
+                    },
+                    onSubmitted: (_) {
+                      if (_list.isEmpty && q.isNotEmpty && !_loading) _startAdd();
+                    },
                   ),
                   const SizedBox(height: 8),
                   if (_error != null) ErrorBox(_error!),
@@ -237,14 +271,39 @@ class _CustomerDialogState extends State<_CustomerDialog> {
                     child: _loading && _list.isEmpty
                         ? const Center(child: CircularProgressIndicator())
                         : _list.isEmpty
-                        ? EmptyState(icon: Icons.person_search_outlined, title: tr('لا يوجد عميل بهذا البحث'), subtitle: tr('أضفه عميلًا جديدًا.'))
+                        // يمرَّر مع لوحة المفاتيح فلا يُقص شيء على شاشة أفقية
+                        ? LayoutBuilder(
+                            builder: (_, box) => SingleChildScrollView(
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(minHeight: box.maxHeight),
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    EmptyState(icon: Icons.person_search_outlined, title: q.isEmpty ? tr('لا يوجد عميل بهذا البحث') : trf('لا توجد نتائج لـ «:q».', {'q': q})),
+                                    if (q.isNotEmpty) ...[
+                                      const SizedBox(height: 12),
+                                      FilledButton.icon(
+                                        onPressed: _startAdd,
+                                        icon: const Icon(Icons.person_add_alt_1_outlined),
+                                        label: Text(trf('إضافة «:q» كعميل جديد', {'q': q.length > 24 ? '${q.substring(0, 24)}…' : q})),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            ),
+                          )
                         : ListView.separated(
                             itemCount: _list.length,
                             separatorBuilder: (_, _) => const Divider(height: 1),
                             itemBuilder: (_, i) {
                               final p = _list[i];
                               return ListTile(
-                                leading: CircleAvatar(backgroundColor: c.surfaceContainerHighest, foregroundColor: c.onSurface, child: Text(p.name.isEmpty ? '?' : p.name.characters.first, style: const TextStyle(fontWeight: FontWeight.w800))),
+                                leading: CircleAvatar(
+                                  backgroundColor: c.surfaceContainerHighest,
+                                  foregroundColor: c.onSurface,
+                                  child: Text(p.name.isEmpty ? '?' : p.name.characters.first, style: const TextStyle(fontWeight: FontWeight.w800)),
+                                ),
                                 title: Text(p.name, style: const TextStyle(fontWeight: FontWeight.w700)),
                                 subtitle: p.phone == null ? null : Text('\u200E${p.phone!}'),
                                 onTap: () => Navigator.pop(context, p),
@@ -257,23 +316,7 @@ class _CustomerDialogState extends State<_CustomerDialog> {
       ),
       actions: _adding
           ? [TextButton(onPressed: () => setState(() => _adding = false), child: Text(tr('رجوع'))), FilledButton(onPressed: _saving ? null : _save, child: Text(tr('حفظ واختيار')))]
-          : [
-              FilledButton.tonalIcon(
-                onPressed: () => setState(() {
-                  _adding = true;
-                  _error = null;
-                  final q = _q.text.trim();
-                  // ما كُتب في البحث يبدأ به النموذج: الأرقام للجوال، وغيرها للاسم
-                  if (RegExp(r'^[+\d\s]+$').hasMatch(q)) {
-                    _phone.text = q;
-                  } else if (q.isNotEmpty) {
-                    _name.text = q;
-                  }
-                }),
-                icon: const Icon(Icons.person_add_alt_1_outlined),
-                label: Text(tr('عميل جديد')),
-              ),
-            ],
+          : null,
     );
   }
 }

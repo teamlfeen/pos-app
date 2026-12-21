@@ -189,7 +189,8 @@ class _DevicesScreenState extends State<DevicesScreen> {
     final p = app.printer;
     final t = p.target;
     return switch (t.kind) {
-      'network' => '${tr('طابعة شبكة')} ${t.name.isEmpty ? '' : '${t.name} '}(${t.host ?? '—'}:${t.port})',
+      // العنوان معزول LTR فلا ينقلب داخل النص العربي
+      'network' => '${t.name.isEmpty ? tr('طابعة شبكة') : '${t.name} — ${tr('طابعة شبكة')}'} \u2066${t.host ?? '—'}:${t.port}\u2069',
       'bluetooth' => '${tr('طابعة بلوتوث')} ${t.name}',
       'os' => tr('طباعة النظام (AirPrint ونافذة الطباعة)'),
       _ => p.model.isEmpty ? tr('طابعة الجهاز المدمجة') : '${tr('طابعة الجهاز المدمجة')} — ${p.model}',
@@ -392,12 +393,12 @@ class _DevicesScreenState extends State<DevicesScreen> {
     _Check pending() => _Check('checking', tr('جارٍ الفحص…'));
     final items = <(IconData, String, _Check)>[
       (Icons.cloud_outlined, tr('الاتصال بالخادم'), checking ? pending() : _server(app)),
+      (Icons.point_of_sale_rounded, tr('الصندوق والوردية'), checking ? pending() : _shift()),
       (Icons.sync_rounded, tr('المزامنة'), _sync(app)),
       (Icons.print_outlined, tr('الطابعة'), checking ? pending() : _printer(app)),
       (Icons.credit_card_rounded, tr('جهاز الشبكة'), checking ? pending() : _terminal()),
       (Icons.connected_tv_rounded, tr('شاشة العميل'), checking ? pending() : _screen(app)),
       (Icons.soup_kitchen_outlined, tr('طباعة المطبخ'), checking ? pending() : _kitchen(app)),
-      (Icons.point_of_sale_rounded, tr('الصندوق والوردية'), checking ? pending() : _shift()),
     ];
     final problems = items.where((i) => i.$3.state == 'error').length;
     final warnings = items.where((i) => i.$3.state == 'warn').length;
@@ -436,7 +437,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
                         if (warnings > 0) trf(':n تحتاج انتباهًا', {'n': warnings}),
                         if (off > 0) trf(':n غير مضبوطة', {'n': off}),
                         trf(':n تعمل', {'n': ok}),
-                        if (_at != null) trf('آخر فحص :time', {'time': '\u2066${TimeOfDay.fromDateTime(_at!).format(context)}\u2069'}),
+                        if (_at != null) trf('آخر فحص :time', {'time': '\u2066${_at!.hour.toString().padLeft(2, '0')}:${_at!.minute.toString().padLeft(2, '0')}\u2069'}),
                       ].join(' · '),
                       style: TextStyle(color: problems > 0 ? c.error : c.onSurfaceVariant, fontWeight: FontWeight.w700),
                     ),

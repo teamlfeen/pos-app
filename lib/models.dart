@@ -84,7 +84,7 @@ class User {
 }
 
 class Register {
-  Register({required this.id, this.key = '', required this.code, required this.name, required this.branch, required this.location, required this.isOpen, this.restaurant = false, this.services = const ['takeaway', 'dine_in'], this.openedAt, this.catTop = false, this.noteHint, this.noteChips = const []});
+  Register({required this.id, this.key = '', required this.code, required this.name, required this.branch, required this.location, required this.isOpen, this.restaurant = false, this.services = const ['takeaway', 'dine_in'], this.openedAt, this.catTop = false, this.noteHint, this.noteChips = const [], this.favorites = const [], this.pinned = const []});
 
   factory Register.fromJson(Map<String, dynamic> j) => Register(
         id: j['id'],
@@ -101,6 +101,8 @@ class Register {
         catTop: j['cat_layout'] == 'top',
         noteHint: j['note_hint'] is Map && '${j['note_hint']['kitchen'] ?? ''}'.isNotEmpty ? '${j['note_hint']['kitchen']}' : null,
         noteChips: j['note_hint'] is Map && j['note_hint']['chips'] is List ? [for (final c in j['note_hint']['chips'] as List) '$c'] : const [],
+        favorites: j['favorites'] is Map && j['favorites']['ids'] is List ? [for (final id in j['favorites']['ids'] as List) (id as num).toInt()] : const [],
+        pinned: j['favorites'] is Map && j['favorites']['pinned'] is List ? [for (final id in j['favorites']['pinned'] as List) (id as num).toInt()] : const [],
       );
 
   final int id;
@@ -127,6 +129,10 @@ class Register {
   /// تلميح ملاحظة المطبخ واقتراحاتها حسب نشاط الفرع كما في الويب (TAS-3700). null من خادم قديم: تلميح عام
   final String? noteHint;
   final List<String> noteChips;
+
+  /// أصناف شريط «الأكثر استخدامًا» كما في الويب (المثبتة ثم الأكثر مبيعًا في الفرع، حتى 12)، والمثبتة منها
+  final List<int> favorites;
+  final List<int> pinned;
 }
 
 class Category {

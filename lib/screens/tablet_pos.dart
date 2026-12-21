@@ -35,6 +35,9 @@ class TabletPosScreen extends StatefulWidget {
 class _TabletPosScreenState extends State<TabletPosScreen> {
   List<Category> _categories = [];
   List<Product> _items = [];
+
+  /// شريط «الأكثر استخدامًا» كما في الويب: المثبتة ثم الأكثر مبيعًا في فرع الصندوق
+  List<Product> _favs = [];
   int? _category;
   String _q = '';
   int _page = 1;
@@ -250,6 +253,26 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
         );
     _refreshRestaurant();
     _load();
+    _loadFavorites(id);
+  }
+
+  /// أصناف «الأكثر استخدامًا» بترتيب الخادم (تُحفظ على الجهاز لتظهر دون اتصال)
+  Future<void> _loadFavorites(int id) async {
+    final app = context.read<AppState>();
+    final ids = app.register?.favorites ?? const <int>[];
+    _favs = [];
+    if (ids.isEmpty) return;
+    final key = 'favs:$id';
+    Map<String, dynamic>? raw;
+    try {
+      raw = await app.api.productsRaw(registerId: id, ids: ids);
+      app.cache(key, raw);
+    } on ApiException {
+      raw = app.cached(key);
+    }
+    if (raw == null || !mounted || id != _registerId) return;
+    final byId = {for (final p in Api.parseProducts(raw).items) p.id: p};
+    setState(() => _favs = [for (final i in ids) ?byId[i]]);
   }
 
   /// النافد اليوم، وعدد الطلبات المفتوحة في الفرع
@@ -722,6 +745,11 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
     for (final l in _lines) {'product_id': l.productId, 'quantity': l.quantity, if (l.note.isNotEmpty) 'note': l.note, 'modifiers': l.mods.map((m) => m.id).toList()},
   ];
 
+  /// سطور البيع: سطور الطلب ومعها خصم السطر (الطلب المحفوظ والمطبخ بلا خصم، كما في الويب)
+  List<Map<String, dynamic>> get _saleItems => [
+    for (final (i, item) in _orderItems.indexed) {...item, if (_lines[i].discount > 0) 'discount': double.parse(_lines[i].discount.toStringAsFixed(2))},
+  ];
+
   /// الطلب كما يُغلق بالفاتورة (الخادم يرسل للمطبخ ما لم يصله في المعاملة نفسها)
   Map<String, dynamic> get _restaurant => {
     'service': _service,
@@ -782,7 +810,7 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
     final sale = await showDialog<Map<String, dynamic>>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => _PayDialog(registerId: _registerId!, items: _orderItems, restaurant: _restaurant, place: _place, estimate: _total, customer: _t.customer, note: _t.note, direct: direct),
+      builder: (_) => _PayDialog(registerId: _registerId!, items: _saleItems, restaurant: _restaurant, place: _place, estimate: _total, customer: _t.customer, note: _t.note, direct: direct),
     );
     if (sale == null || !mounted) return;
     if (sale['offline'] != true) _lastSale = {'key': sale['key'], 'number': sale['number'], 'total': sale['total']};
@@ -930,6 +958,7 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
                 _header(app, c, compact: true),
                 _searchRow(c),
                 _categoryStrip(c),
+                _favBar(app, c),
                 Expanded(child: _grid(c)),
                 _phoneTotalBar(app, c),
               ],
@@ -947,6 +976,7 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
                     children: [
                       _searchRow(c),
                       if (!catSide) _categoryStrip(c),
+                      _favBar(app, c),
                       Expanded(child: _grid(c)),
                     ],
                   ),
@@ -1241,6 +1271,54 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
         ),
     ],
   );
+
+  /// «الأكثر استخدامًا» كما في الويب: صف أزرار بالاسم والسعر (والمثبت بنجمة)، واللمسة تضيف الصنف. يختفي أثناء البحث
+  Widget _favBar(AppState app, ColorScheme c) {
+    if (_favs.isEmpty || _q.isNotEmpty) return const SizedBox.shrink();
+    final pinned = app.register?.pinned ?? const <int>[];
+    final phone = MediaQuery.sizeOf(context).width < 760;
+    return SizedBox(
+      height: 48,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        children: [
+          if (!phone)
+            Center(
+              child: Padding(
+                padding: const EdgeInsetsDirectional.only(end: 10),
+                child: Text(
+                  tr('الأكثر استخدامًا'),
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: c.onSurfaceVariant),
+                ),
+              ),
+            ),
+          for (final p in _favs)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(end: 6),
+              child: ActionChip(
+                key: ValueKey('fav-${p.id}'),
+                visualDensity: VisualDensity.compact,
+                shape: const StadiumBorder(),
+                avatar: pinned.contains(p.id) ? const Icon(Icons.star_rounded, size: 16) : null,
+                label: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 150),
+                      child: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(money(p.price), style: TextStyle(fontSize: 12, color: c.onSurfaceVariant)),
+                  ],
+                ),
+                onPressed: _out.contains(p.id) ? null : () => _tap(p),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 
   Widget _categoryStrip(ColorScheme c) {
     if (_categories.isEmpty) return const SizedBox(height: 4);
@@ -1830,36 +1908,130 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
     decoration: InputDecoration(isDense: true, labelText: label, prefixIcon: Icon(icon, size: 20), border: const OutlineInputBorder()),
   );
 
+  bool _lineLocked(OrderLine l) => l.sent > 0 && l.quantity <= l.sent && _t.order != null;
+
+  void _minus(OrderLine l) => setState(() => l.quantity > 1 ? l.quantity-- : _lines.remove(l));
+
+  /// قائمة ⋮ للسطر كما في الويب: زيادة، وإنقاص، وملاحظة للمطبخ، وخصم، وحذف
+  void _lineAction(OrderLine l, String v) {
+    switch (v) {
+      case 'plus':
+        setState(() => l.quantity++);
+      case 'minus':
+        _minus(l);
+      case 'note':
+        _editNote(l);
+      case 'discount':
+        _editDiscount(l);
+      case 'edit':
+        _editLine(l);
+      case 'remove':
+        setState(() => _lines.remove(l));
+    }
+  }
+
+  bool get _canDiscount => context.read<AppState>().user?.can('discount') ?? false;
+
+  Future<void> _editDiscount(OrderLine l) async {
+    final r = await showDialog<({double value, bool pct})>(
+      context: context,
+      builder: (_) => _DiscountDialog(line: l),
+    );
+    if (r != null && mounted) {
+      setState(() {
+        l.discountValue = r.value;
+        l.discountPct = r.pct;
+      });
+    }
+  }
+
+  /// نافذة الصنف في السلة: الكمية، والملاحظة باقتراحاتها، و«+ خصم»، والإجمالي
+  Future<void> _editLine(OrderLine l) async {
+    final r = await showDialog<_LineEdit>(
+      context: context,
+      builder: (_) => _LineDialog(line: l, locked: _lineLocked(l), canDiscount: _canDiscount),
+    );
+    if (r == null || !mounted) return;
+    setState(() {
+      if (r.remove) {
+        _lines.remove(l);
+        return;
+      }
+      l
+        ..quantity = r.quantity
+        ..note = r.note
+        ..discountValue = r.discount
+        ..discountPct = r.pct;
+    });
+  }
+
   Widget _cartLine(OrderLine l, int i, ColorScheme c) {
-    final locked = l.sent > 0 && l.quantity <= l.sent && _t.order != null;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(l.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
-                if (l.mods.isNotEmpty) Text(l.modsLabel, style: TextStyle(color: c.onSurfaceVariant, fontSize: 13)),
-                if (l.note.isNotEmpty) Text(trf('ملاحظة: :v', {'v': l.note}), style: TextStyle(color: c.onSurfaceVariant, fontSize: 13)),
-                if (_t.order != null && l.sent > 0) Text(l.quantity == l.sent ? tr('في المطبخ') : trf('في المطبخ :q', {'q': qty(l.sent)}), style: TextStyle(color: c.onSurfaceVariant, fontSize: 12)),
-                if (_t.order != null && l.sent == 0)
-                  Text(
-                    tr('جديد'),
-                    style: TextStyle(color: c.primary, fontSize: 12, fontWeight: FontWeight.w700),
+    final locked = _lineLocked(l);
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: () => _editLine(l),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(l.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                  if (l.mods.isNotEmpty) Text(l.modsLabel, style: TextStyle(color: c.onSurfaceVariant, fontSize: 13)),
+                  if (l.note.isNotEmpty) Text(trf('ملاحظة: :v', {'v': l.note}), style: TextStyle(color: c.onSurfaceVariant, fontSize: 13)),
+                  if (_t.order != null && l.sent > 0) Text(l.quantity == l.sent ? tr('في المطبخ') : trf('في المطبخ :q', {'q': qty(l.sent)}), style: TextStyle(color: c.onSurfaceVariant, fontSize: 12)),
+                  if (_t.order != null && l.sent == 0)
+                    Text(
+                      tr('جديد'),
+                      style: TextStyle(color: c.primary, fontSize: 12, fontWeight: FontWeight.w700),
+                    ),
+                  if (l.discount > 0)
+                    Text(
+                      l.discountPct ? trf('خصم :p٪: :v', {'p': qty(l.discountValue), 'v': money(l.discount)}) : trf('خصم: :v', {'v': money(l.discount)}),
+                      style: TextStyle(color: c.onSurfaceVariant, fontSize: 12, fontWeight: FontWeight.w600),
+                    ),
+                  Text(money(l.total), style: const TextStyle(fontWeight: FontWeight.w600)),
+                ],
+              ),
+            ),
+            _Stepper(value: l.quantity, onMinus: () => _minus(l), onPlus: () => setState(() => l.quantity++)),
+            PopupMenuButton<String>(
+              tooltip: tr('خيارات الصنف'),
+              onSelected: (v) => _lineAction(l, v),
+              itemBuilder: (_) => [
+                PopupMenuItem(
+                  value: 'plus',
+                  child: ListTile(leading: const Icon(Icons.add_rounded), title: Text(tr('زيادة'))),
+                ),
+                PopupMenuItem(
+                  value: 'minus',
+                  child: ListTile(leading: const Icon(Icons.remove_rounded), title: Text(tr('إنقاص'))),
+                ),
+                if (!locked)
+                  PopupMenuItem(
+                    value: 'note',
+                    child: ListTile(leading: const Icon(Icons.edit_note_rounded), title: Text(tr('ملاحظة للمطبخ'))),
                   ),
-                Text(money(l.total), style: const TextStyle(fontWeight: FontWeight.w600)),
+                if (_canDiscount)
+                  PopupMenuItem(
+                    value: 'discount',
+                    child: ListTile(leading: const Icon(Icons.percent_rounded), title: Text(l.discount > 0 ? tr('تعديل الخصم') : tr('خصم'))),
+                  ),
+                const PopupMenuDivider(),
+                PopupMenuItem(
+                  value: 'remove',
+                  child: ListTile(
+                    leading: Icon(Icons.delete_outline_rounded, color: c.error),
+                    title: Text(tr('حذف'), style: TextStyle(color: c.error)),
+                  ),
+                ),
               ],
             ),
-          ),
-          _Stepper(value: l.quantity, onMinus: () => setState(() => l.quantity > 1 ? l.quantity-- : _lines.removeAt(i)), onPlus: () => setState(() => l.quantity++)),
-          PopupMenuButton<String>(
-            onSelected: (v) => v == 'note' ? _editNote(l) : setState(() => _lines.removeAt(i)),
-            itemBuilder: (_) => [if (!locked) PopupMenuItem(value: 'note', child: Text(tr('ملاحظة للمطبخ'))), PopupMenuItem(value: 'remove', child: Text(tr('حذف')))],
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -2036,6 +2208,228 @@ class _Stepper extends StatelessWidget {
       IconButton.outlined(visualDensity: VisualDensity.compact, onPressed: onPlus, icon: const Icon(Icons.add_rounded, size: 18)),
     ],
   );
+}
+
+/// حقول خصم السطر كما في الويب: نسبة أو مبلغ، والقيمة
+class _DiscountFields extends StatelessWidget {
+  const _DiscountFields({required this.ctrl, required this.pct, required this.onPct, required this.onChanged, this.autofocus = false});
+
+  final TextEditingController ctrl;
+  final bool pct;
+  final ValueChanged<bool> onPct;
+  final VoidCallback onChanged;
+  final bool autofocus;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      SegmentedButton<bool>(
+        showSelectedIcon: false,
+        segments: [
+          ButtonSegment(value: true, label: Text(tr('نسبة ٪'))),
+          ButtonSegment(value: false, label: Text(tr('مبلغ'))),
+        ],
+        selected: {pct},
+        onSelectionChanged: (s) => onPct(s.first),
+      ),
+      const SizedBox(width: 10),
+      Expanded(
+        child: TextField(
+          controller: ctrl,
+          autofocus: autofocus,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          inputFormatters: const [AmountInputFormatter()],
+          decoration: InputDecoration(isDense: true, labelText: pct ? tr('النسبة') : tr('المبلغ'), suffixText: pct ? '٪' : null, border: const OutlineInputBorder()),
+          onChanged: (_) => onChanged(),
+        ),
+      ),
+    ],
+  );
+}
+
+double _num(String s) => parseAmount(s) ?? 0;
+
+String _numText(double v) => v <= 0 ? '' : qty(v);
+
+/// نافذة خصم السطر (من قائمة ⋮)
+class _DiscountDialog extends StatefulWidget {
+  const _DiscountDialog({required this.line});
+
+  final OrderLine line;
+
+  @override
+  State<_DiscountDialog> createState() => _DiscountDialogState();
+}
+
+class _DiscountDialogState extends State<_DiscountDialog> {
+  late bool _pct = widget.line.discountValue > 0 ? widget.line.discountPct : true;
+  late final _ctrl = TextEditingController(text: _numText(widget.line.discountValue));
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  double get _amount {
+    final v = _num(_ctrl.text), gross = widget.line.gross;
+    return (_pct ? gross * v.clamp(0, 100) / 100 : v).clamp(0, gross).toDouble();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = widget.line;
+    return AlertDialog(
+      title: Text(trf('خصم على السطر: :n', {'n': l.name})),
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _DiscountFields(ctrl: _ctrl, pct: _pct, autofocus: true, onPct: (v) => setState(() => _pct = v), onChanged: () => setState(() {})),
+            const SizedBox(height: 12),
+            Text(trf('قبل الخصم :a · الخصم :d · بعده :t', {'a': money(l.gross), 'd': money(_amount), 't': money(l.gross - _amount)})),
+          ],
+        ),
+      ),
+      actions: [
+        if (l.discountValue > 0) TextButton(onPressed: () => Navigator.pop(context, (value: 0.0, pct: false)), child: Text(tr('إزالة الخصم'))),
+        TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('إلغاء'))),
+        FilledButton(onPressed: () => Navigator.pop(context, (value: _pct ? _num(_ctrl.text).clamp(0, 100).toDouble() : _amount, pct: _pct)), child: Text(tr('تطبيق'))),
+      ],
+    );
+  }
+}
+
+/// نتيجة نافذة الصنف في السلة
+typedef _LineEdit = ({double quantity, String note, double discount, bool pct, bool remove});
+
+/// نافذة الصنف في السلة: الكمية، والملاحظة باقتراحات النشاط، و«+ خصم»، والإجمالي، وحذف
+class _LineDialog extends StatefulWidget {
+  const _LineDialog({required this.line, required this.locked, required this.canDiscount});
+
+  final OrderLine line;
+  final bool locked;
+  final bool canDiscount;
+
+  @override
+  State<_LineDialog> createState() => _LineDialogState();
+}
+
+class _LineDialogState extends State<_LineDialog> {
+  late double _qty = widget.line.quantity;
+  late final _note = TextEditingController(text: widget.line.note);
+  late final _disc = TextEditingController(text: _numText(widget.line.discountValue));
+  late bool _pct = widget.line.discountValue > 0 ? widget.line.discountPct : true;
+  late bool _discOpen = widget.line.discountValue > 0;
+
+  @override
+  void dispose() {
+    _note.dispose();
+    _disc.dispose();
+    super.dispose();
+  }
+
+  double get _unit => widget.line.unitPrice + widget.line.mods.fold(0.0, (s, m) => s + m.price);
+  double get _gross => _qty * _unit;
+  double get _discount {
+    if (!_discOpen) return 0;
+    final v = _num(_disc.text);
+    return (_pct ? _gross * v.clamp(0, 100) / 100 : v).clamp(0, _gross).toDouble();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = widget.line, c = Theme.of(context).colorScheme;
+    return AlertDialog(
+      title: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(l.name, style: const TextStyle(fontWeight: FontWeight.w800)),
+          Text(money(_unit), style: TextStyle(fontSize: 14, color: c.onSurfaceVariant)),
+          if (l.mods.isNotEmpty) Text(l.modsLabel, style: TextStyle(fontSize: 13, color: c.onSurfaceVariant)),
+        ],
+      ),
+      content: SizedBox(
+        width: 460,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Text(tr('الكمية'), style: const TextStyle(fontWeight: FontWeight.w700)),
+                  const Spacer(),
+                  _Stepper(value: _qty, onMinus: () => setState(() => _qty = _qty > 1 ? _qty - 1 : 1), onPlus: () => setState(() => _qty++)),
+                ],
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: _note,
+                enabled: !widget.locked,
+                maxLength: 120,
+                decoration: InputDecoration(labelText: tr('ملاحظة للمطبخ'), hintText: kitchenNoteHint(context), border: const OutlineInputBorder()),
+              ),
+              if (!widget.locked) NoteChips(_note),
+              if (widget.canDiscount) ...[
+                const SizedBox(height: 14),
+                if (_discOpen)
+                  _DiscountFields(ctrl: _disc, pct: _pct, onPct: (v) => setState(() => _pct = v), onChanged: () => setState(() {}))
+                else
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: OutlinedButton.icon(onPressed: () => setState(() => _discOpen = true), icon: const Icon(Icons.percent_rounded, size: 18), label: Text(tr('+ خصم'))),
+                  ),
+              ],
+              const Divider(height: 28),
+              if (_discount > 0)
+                Row(
+                  children: [
+                    Text(tr('الخصم'), style: TextStyle(color: c.onSurfaceVariant)),
+                    const Spacer(),
+                    Text(money(_discount), style: TextStyle(color: c.onSurfaceVariant)),
+                  ],
+                ),
+              Row(
+                children: [
+                  Text(tr('الإجمالي'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+                  const Spacer(),
+                  Text(money(_gross - _discount), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+      actionsAlignment: MainAxisAlignment.spaceBetween,
+      actions: [
+        TextButton.icon(
+          onPressed: () => Navigator.pop(context, (quantity: _qty, note: l.note, discount: 0.0, pct: false, remove: true)),
+          icon: Icon(Icons.delete_outline_rounded, color: c.error),
+          label: Text(tr('حذف'), style: TextStyle(color: c.error)),
+        ),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('إلغاء'))),
+            const SizedBox(width: 6),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, (
+                quantity: _qty,
+                note: widget.locked ? l.note : _note.text.trim(),
+                discount: _discount <= 0 ? 0.0 : (_pct ? _num(_disc.text).clamp(0, 100).toDouble() : _discount),
+                pct: _pct,
+                remove: false,
+              )),
+              child: Text(tr('حفظ')),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
 }
 
 /// إعداد الجهاز: هل في المحل طاولات؟

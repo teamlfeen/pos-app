@@ -64,6 +64,8 @@ class PosTicket {
           'mods': [
             for (final m in l.mods) {'id': m.id, 'name': m.name, 'price': m.price},
           ],
+          if (l.discountValue > 0) 'discount': l.discountValue,
+          if (l.discountValue > 0) 'discount_pct': l.discountPct,
         },
     ],
   };
@@ -92,7 +94,9 @@ class PosTicket {
           quantity: _d(l['quantity']),
           note: '${l['note'] ?? ''}',
           mods: [for (final m in (l['mods'] as List? ?? const [])) (id: m['id'] as int, name: '${m['name']}', price: _d(m['price']))],
-        ),
+        )
+          ..discountValue = _d(l['discount'])
+          ..discountPct = l['discount_pct'] == true,
       );
     }
     return t;

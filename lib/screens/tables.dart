@@ -338,8 +338,14 @@ class OrderLine {
   double sent;
   Product? product;
 
+  /// خصم السطر كما في نقطة البيع بالويب: نسبة من إجمالي السطر (تتبع الكمية) أو مبلغ ثابت. يُرسل مع البيع فقط، والمطبخ لا يراه
+  double discountValue = 0;
+  bool discountPct = false;
+
   String get key => '$productId|$note|${(mods.map((m) => m.id).toList()..sort()).join(',')}';
-  double get total => quantity * (unitPrice + mods.fold(0.0, (s, m) => s + m.price));
+  double get gross => quantity * (unitPrice + mods.fold(0.0, (s, m) => s + m.price));
+  double get discount => discountValue <= 0 ? 0 : (discountPct ? gross * discountValue.clamp(0, 100) / 100 : discountValue).clamp(0, gross).toDouble();
+  double get total => gross - discount;
 
   /// «كلاسيك ×2، ماربل ×3»: الخيار المكرر بعدد يظهر مرة واحدة بعدده
   String get modsLabel {

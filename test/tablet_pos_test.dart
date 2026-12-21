@@ -19,7 +19,7 @@ http.Response _json(Object body, [int status = 200]) =>
 /// [online] false = الشبكة مقطوعة (الطلب لا يصل الخادم)
 bool online = true;
 
-Future<(AppState, List<Map<String, dynamic>>)> _pump(WidgetTester t, {bool? tables = false, List<String>? services, Map<String, Object> extra = const {}, Size size = const Size(1280, 800), String? noteHint, List<String> noteChips = const []}) async {
+Future<(AppState, List<Map<String, dynamic>>)> _pump(WidgetTester t, {bool? tables = false, List<String>? services, Map<String, Object> extra = const {}, Size size = const Size(1280, 800), String? noteHint, List<String> noteChips = const [], List<int> favorites = const [], List<int> pinned = const [], List<String> permissions = const ['sell']}) async {
   online = true;
   t.view.physicalSize = size;
   t.view.devicePixelRatio = 1;
@@ -85,11 +85,11 @@ Future<(AppState, List<Map<String, dynamic>>)> _pump(WidgetTester t, {bool? tabl
     'id': 1,
     'name': 'سالم',
     'email': 's@x.test',
-    'permissions': ['sell'],
+    'permissions': permissions,
     'establishment': {'name': 'مقهى'},
     'branches': [],
   });
-  app.register = Register(id: 5, code: 'R1', name: 'صندوق 1', branch: Branch(1, 'B1', 'الفرع'), location: null, isOpen: true, restaurant: true, services: services ?? const ['takeaway', 'dine_in'], noteHint: noteHint, noteChips: noteChips);
+  app.register = Register(id: 5, code: 'R1', name: 'صندوق 1', branch: Branch(1, 'B1', 'الفرع'), location: null, isOpen: true, restaurant: true, services: services ?? const ['takeaway', 'dine_in'], noteHint: noteHint, noteChips: noteChips, favorites: favorites, pinned: pinned);
   await t.pumpWidget(ChangeNotifierProvider.value(value: app, child: const MaterialApp(home: TabletPosScreen())));
   await t.pumpAndSettle();
   return (app, sent);
@@ -131,6 +131,127 @@ void main() {
     await t.tap(find.text('حفظ'));
     await t.pumpAndSettle();
     expect(find.textContaining('ثلج قليل'), findsWidgets);
+  });
+
+  test('«الأكثر استخدامًا» من الخادم (TAS-3700)، وخادم قديم بلا الحقل', () {
+    final base = {
+      'id': 5,
+      'code': 'R1',
+      'name': 'صندوق 1',
+      'branch': {'id': 1, 'name': 'الفرع'},
+      'is_open': true,
+      'restaurant': true,
+    };
+    final r = Register.fromJson({
+      ...base,
+      'favorites': {
+        'pinned': [7],
+        'top': [3],
+        'ids': [7, 3],
+      },
+    });
+    expect(r.favorites, [7, 3]);
+    expect(r.pinned, [7]);
+    expect(Register.fromJson(base).favorites, isEmpty);
+  });
+
+  testWidgets('«الأكثر استخدامًا» كما في الويب (TAS-3700): بترتيب الخادم والمثبت بنجمة، واللمسة تضيف الصنف، ويختفي أثناء البحث', (t) async {
+    await _pump(t, favorites: [2, 1], pinned: [1]);
+    expect(find.text('الأكثر استخدامًا'), findsOneWidget);
+    final chips = find.byWidgetPredicate((w) => w is ActionChip && '${w.key}'.contains('fav-'));
+    expect(chips, findsNWidgets(2));
+    expect(t.widget<ActionChip>(chips.first).key, const ValueKey('fav-2'));
+    expect(t.widget<ActionChip>(chips.first).onPressed, isNull); // كرواسون نافد اليوم
+    expect(find.descendant(of: find.byKey(const ValueKey('fav-1')), matching: find.byIcon(Icons.star_rounded)), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('fav-1')));
+    await t.pump();
+    expect(find.text('الطلب فارغ'), findsNothing);
+
+    await t.enterText(find.byType(TextField).first, 'لا');
+    await t.pump(const Duration(milliseconds: 400));
+    await t.pumpAndSettle();
+    expect(find.text('الأكثر استخدامًا'), findsNothing);
+  });
+
+  testWidgets('قائمة ⋮ للسطر كما في الويب (TAS-3700): زيادة وإنقاص وخصم بنسبة، والخصم يُرسل مع البيع لا مع طلب المطبخ', (t) async {
+    final (_, sent) = await _pump(t, permissions: ['sell', 'discount']);
+    await t.tap(find.text('لاتيه'));
+    await t.pumpAndSettle();
+    Future<void> menu(String item) async {
+      await t.tap(find.byTooltip('خيارات الصنف'));
+      await t.pumpAndSettle();
+      await t.tap(find.text(item));
+      await t.pumpAndSettle();
+    }
+
+    await menu('زيادة');
+    await menu('زيادة');
+    await menu('إنقاص');
+    expect(find.text('2'), findsWidgets);
+    await menu('خصم');
+    await t.enterText(find.widgetWithText(TextField, 'النسبة'), '10');
+    await t.pump();
+    expect(find.textContaining('قبل الخصم'), findsOneWidget);
+    await t.tap(find.text('تطبيق'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('خصم 10٪'), findsOneWidget);
+
+    await t.tap(find.text('الدفع'));
+    await t.pumpAndSettle();
+    await t.enterText(find.widgetWithText(TextField, 'المبلغ المستلم'), '50');
+    await t.tap(find.textContaining('تأكيد الدفع'));
+    await t.pumpAndSettle();
+    final sale = sent.firstWhere((s) => s['path'] == '/api/v1/pos/sales');
+    expect(sale['items'], [
+      {'product_id': 1, 'quantity': 2.0, 'modifiers': [], 'discount': 3.0},
+    ]);
+    expect(sale['restaurant']['items'], [
+      {'product_id': 1, 'quantity': 2.0, 'modifiers': []},
+    ]);
+  });
+
+  testWidgets('نافذة الصنف في السلة (TAS-3700): الكمية، والملاحظة باقتراحات النشاط، و«+ خصم» بمبلغ، والإجمالي، وبلا صلاحية خصم لا يظهر', (t) async {
+    await _pump(t, permissions: ['sell', 'discount'], noteChips: ['سكر خفيف', 'ثلج قليل']);
+    await t.tap(find.text('لاتيه'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('لاتيه').last); // سطر السلة
+    await t.pumpAndSettle();
+    expect(find.text('الكمية'), findsOneWidget);
+    await t.tap(find.descendant(of: find.byType(AlertDialog), matching: find.byIcon(Icons.add_rounded)));
+    await t.tap(find.widgetWithText(FilterChip, 'سكر خفيف'));
+    await t.tap(find.text('+ خصم'));
+    await t.pump();
+    await t.tap(find.text('مبلغ'));
+    await t.pump();
+    await t.enterText(find.widgetWithText(TextField, 'المبلغ'), '٥');
+    await t.pump();
+    expect(find.descendant(of: find.byType(AlertDialog), matching: find.textContaining('25')), findsOneWidget); // 2 × 15 − 5
+    await t.tap(find.text('حفظ'));
+    await t.pumpAndSettle();
+    expect(find.text('ملاحظة: سكر خفيف'), findsOneWidget);
+    expect(find.textContaining('خصم: '), findsOneWidget);
+    expect(find.text('2'), findsWidgets);
+
+    await t.tap(find.text('لاتيه').last);
+    await t.pumpAndSettle();
+    await t.tap(find.text('حذف'));
+    await t.pumpAndSettle();
+    expect(find.text('الطلب فارغ'), findsOneWidget);
+  });
+
+  testWidgets('بلا صلاحية الخصم: لا «خصم» في قائمة السطر ولا «+ خصم» في نافذته', (t) async {
+    await _pump(t);
+    await t.tap(find.text('لاتيه'));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('خيارات الصنف'));
+    await t.pumpAndSettle();
+    expect(find.text('خصم'), findsNothing);
+    expect(find.text('حذف'), findsOneWidget);
+    await t.tapAt(const Offset(5, 5));
+    await t.pumpAndSettle();
+    await t.tap(find.text('لاتيه').last);
+    await t.pumpAndSettle();
+    expect(find.text('+ خصم'), findsNothing);
   });
 
   testWidgets('فرع سحابي (طلب حسن 20/12): أنواع الطلب كما في الويب، والتوصيل يطلب جوال الزبون أو عنوانه ويرسلهما مع الطلب', (t) async {

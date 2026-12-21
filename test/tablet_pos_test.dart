@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
+import 'package:sabeel_staff/main.dart' show UiScale;
 import 'package:sabeel_staff/models.dart';
 import 'package:sabeel_staff/screens/shift.dart';
 import 'package:sabeel_staff/screens/tablet_pos.dart';
@@ -808,5 +809,56 @@ void main() {
     await _pump(t);
     expect(find.text('لاتيه'), findsOneWidget);
     expect(find.text('رسوم التوصيل'), findsNothing);
+  });
+
+  // TAS-3714 (طلب حسن 21/12): «وضع الشاشة الممتلية» و«تقريب لشاشة نقطة البيع» للكاشير
+  testWidgets('حجم العرض من «العمليات»: يُحفظ على الجهاز، والمختار ظاهر عند فتحها مرة أخرى', (t) async {
+    final (app, _) = await _pump(t);
+    await t.tap(find.text('العمليات'));
+    await t.pumpAndSettle();
+    expect(t.widget<ChoiceChip>(find.byKey(const ValueKey('ui-scale-1.0'))).selected, isTrue);
+    await t.tap(find.text('130٪'));
+    await t.pumpAndSettle();
+    expect(app.uiScale, 1.3);
+    expect((await SharedPreferences.getInstance()).getDouble('uiScale'), 1.3);
+    expect(find.byType(ChoiceChip), findsNothing); // أُغلقت القائمة
+    await t.tap(find.text('العمليات'));
+    await t.pumpAndSettle();
+    expect(t.widget<ChoiceChip>(find.byKey(const ValueKey('ui-scale-1.3'))).selected, isTrue);
+  });
+
+  testWidgets('ملء الشاشة: الزر يفعّله ويحفظه، ثم يصير زر الخروج', (t) async {
+    final (app, _) = await _pump(t);
+    expect(find.byTooltip('ملء الشاشة'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('fullscreen')));
+    await t.pumpAndSettle();
+    expect(app.posFullscreen, isTrue);
+    expect((await SharedPreferences.getInstance()).getBool('posFullscreen'), isTrue);
+    expect(find.byTooltip('الخروج من ملء الشاشة'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('fullscreen')));
+    await t.pumpAndSettle();
+    expect(app.posFullscreen, isFalse);
+  });
+
+  testWidgets('التكبير يبني الواجهة على عرض أصغر فتتكيف الأعمدة (1280 بحجم 125٪ = 1024)، واللمس يصل لمكانه', (t) async {
+    t.view.physicalSize = const Size(1280, 800);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    Size? seen;
+    var taps = 0;
+    await t.pumpWidget(MaterialApp(
+      builder: (_, child) => UiScale(scale: 1.25, child: child!),
+      home: Builder(builder: (c) {
+        seen = MediaQuery.sizeOf(c);
+        return Scaffold(body: Align(alignment: Alignment.bottomRight, child: SizedBox(width: 100, height: 100, child: GestureDetector(key: const ValueKey('box'), onTap: () => taps++, child: const ColoredBox(color: Colors.black)))));
+      }),
+    ));
+    expect(seen, const Size(1024, 640));
+    // المربع 100 منطقيًا يُرسم 125 على الشاشة في الزاوية
+    expect(t.getSize(find.byKey(const ValueKey('box'))), const Size(100, 100));
+    expect(t.getTopLeft(find.byKey(const ValueKey('box'))), const Offset(1280 - 125, 800 - 125));
+    expect(t.getBottomRight(find.byKey(const ValueKey('box'))), const Offset(1280, 800));
+    await t.tapAt(const Offset(1280 - 60, 800 - 60));
+    expect(taps, 1);
   });
 }

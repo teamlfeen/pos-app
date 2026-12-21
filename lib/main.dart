@@ -35,6 +35,8 @@ class LfeenStaffApp extends StatelessWidget {
       locale: app.locale,
       supportedLocales: const [Locale('ar'), Locale('en')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      // حجم العرض يشمل النوافذ والقوائم (فوق الـ Navigator)، والتخطيط يتبع العرض بعد التكبير (TAS-3714)
+      builder: (context, child) => UiScale(scale: app.uiScale, child: child!),
       home: app.booting
           ? const _Splash()
           // جهاز مخصص شاشةً للعميل (TAS-3445): يفتح عليها مباشرة بلا دخول موظف
@@ -58,4 +60,35 @@ class _Splash extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => const Scaffold(body: Center(child: CircularProgressIndicator()));
+}
+
+/// يرسم الواجهة بحجم [scale]: تُبنى على مساحة منطقية أصغر أو أكبر ثم تُمدّ على الشاشة، فتكبر الخطوط والأزرار واللمس معًا،
+/// وتتكيف الأعمدة والسلة والتصنيفات مع العرض الجديد فلا يُقص شيء
+class UiScale extends StatelessWidget {
+  const UiScale({super.key, required this.scale, required this.child});
+
+  final double scale;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (scale == 1) return child;
+    final mq = MediaQuery.of(context);
+    final size = mq.size / scale;
+    return MediaQuery(
+      data: mq.copyWith(
+        size: size,
+        devicePixelRatio: mq.devicePixelRatio * scale,
+        padding: mq.padding / scale,
+        viewPadding: mq.viewPadding / scale,
+        viewInsets: mq.viewInsets / scale,
+        systemGestureInsets: mq.systemGestureInsets / scale,
+      ),
+      child: FittedBox(
+        fit: BoxFit.fill,
+        alignment: Alignment.topLeft,
+        child: SizedBox(width: size.width, height: size.height, child: child),
+      ),
+    );
+  }
 }

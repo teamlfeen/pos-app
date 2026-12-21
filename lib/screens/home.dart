@@ -134,6 +134,8 @@ class _HomeShellState extends State<HomeShell> {
     // لكل تبويب رسائله الخاصة: التنبيه يطلع فوق زر السلة العائم بدل ما يغطيه
     final body = IndexedStack(index: shown, children: [for (final (i, tab) in tabs.indexed) ScaffoldMessenger(key: _messengers[i], child: tab)]);
     final selected = order.contains(shown) ? order.indexOf(shown) : 0;
+    // ملء الشاشة في نقطة البيع (TAS-3714): شاشة البيع وحدها بلا شريط التنقل، والخروج من زرها في الرأس
+    if (posScreen && shown == 0 && context.select<AppState, bool>((a) => a.posFullscreen)) return Scaffold(body: body);
     if (!wide) {
       return Scaffold(
         body: body,

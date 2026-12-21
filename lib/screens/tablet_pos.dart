@@ -1094,6 +1094,7 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
     final opsMenu = PopupMenuButton<String>(
       tooltip: tr('العمليات'),
       onSelected: (v) {
+        if (v.startsWith('z:')) return app.setUiScale(double.parse(v.substring(2)));
         switch (v) {
           case 'invoices':
             Navigator.push(context, MaterialPageRoute(builder: (_) => const PosInvoicesScreen()));
@@ -1137,6 +1138,35 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
             value: 'setup',
             child: ListTile(leading: const Icon(Icons.tune_rounded), title: Text(tr('إعداد الجهاز'))),
           ),
+        // حجم العرض (TAS-3714): تكبير لكاشير لا يرى جيدًا أو تصغير لتتسع الأصناف، ويُحفظ على الجهاز
+        const PopupMenuDivider(),
+        PopupMenuItem(
+          enabled: false,
+          height: 36,
+          child: Row(
+            children: [
+              const Icon(Icons.zoom_in_rounded, size: 20),
+              const SizedBox(width: 8),
+              Text(tr('حجم العرض'), style: TextStyle(fontWeight: FontWeight.w800, color: c.onSurface)),
+            ],
+          ),
+        ),
+        PopupMenuItem(
+          enabled: false,
+          child: Wrap(
+            spacing: 6,
+            children: [
+              for (final z in AppState.uiScales)
+                ChoiceChip(
+                  key: ValueKey('ui-scale-$z'),
+                  label: Text('${(z * 100).round()}٪'),
+                  selected: z == app.uiScale,
+                  showCheckmark: false,
+                  onSelected: (_) => Navigator.pop(context, 'z:$z'),
+                ),
+            ],
+          ),
+        ),
       ],
       child: compact ? const Padding(padding: EdgeInsets.all(8), child: Icon(Icons.more_vert_rounded)) : _MenuPill(icon: Icons.apps_rounded, label: tr('العمليات')),
     );
@@ -1150,6 +1180,14 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
       else if (_offlineMenu)
         Chip(avatar: const Icon(Icons.cloud_off_rounded, size: 18), label: Text(tr('دون اتصال'))),
     ];
+    // ملء الشاشة (TAS-3714) كزر الويب، وحجم العرض في «العمليات» فلا يزدحم الرأس
+    final fullBtn = IconButton.outlined(
+      key: const ValueKey('fullscreen'),
+      tooltip: app.posFullscreen ? tr('الخروج من ملء الشاشة') : tr('ملء الشاشة'),
+      style: IconButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)), side: BorderSide(color: c.outlineVariant), minimumSize: const Size(40, 40)),
+      onPressed: () => app.setPosFullscreen(!app.posFullscreen),
+      icon: Icon(app.posFullscreen ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded),
+    );
     final user = ActionChip(
       avatar: const Icon(Icons.lock_outline_rounded, size: 18),
       label: ConstrainedBox(
@@ -1167,6 +1205,7 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
             child: Row(
               children: [
                 Expanded(child: identity),
+                fullBtn,
                 ordersMenu,
                 opsMenu,
               ],
@@ -1207,6 +1246,8 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
           registerChip,
           const SizedBox(width: 6),
           user,
+          const SizedBox(width: 6),
+          fullBtn,
         ],
       ),
     );

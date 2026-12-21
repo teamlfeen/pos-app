@@ -4,6 +4,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -60,6 +61,9 @@ class AppState extends ChangeNotifier {
       await _prefs.setString('refresh', refresh);
     };
     themeMode = ThemeMode.values.byName(_prefs.getString('theme') ?? 'system');
+    final z = _prefs.getDouble('uiScale') ?? 1.0;
+    uiScale = uiScales.contains(z) ? z : 1.0;
+    posFullscreen = _prefs.getBool('posFullscreen') ?? false;
     _applyLocale(_prefs.getString('locale') ?? 'ar');
     sellMode = _prefs.getBool('sellMode') ?? false;
     // نسخة شاشة العميل: الوضع مفعّل من أول تشغيل، ومحفوظ فيقرؤه مستقبل التشغيل في أندرويد
@@ -233,6 +237,7 @@ class AppState extends ChangeNotifier {
 
   // ── الجلسة ──
   Future<void> boot() async {
+    if (posFullscreen) applySystemUi();
     if (api.token != null) {
       try {
         user = await api.me();
@@ -499,6 +504,27 @@ class AppState extends ChangeNotifier {
     _prefs.setString('theme', m.name);
     notifyListeners();
   }
+
+  /// حجم العرض للجهاز (TAS-3714): يكبّر الواجهة كلها مع النوافذ لكاشير لا يرى جيدًا، أو يصغّرها لتتسع الأصناف
+  static const uiScales = [0.85, 1.0, 1.15, 1.3];
+  double uiScale = 1.0;
+  void setUiScale(double z) {
+    if (!uiScales.contains(z)) return;
+    uiScale = z;
+    _prefs.setDouble('uiScale', z);
+    notifyListeners();
+  }
+
+  /// ملء الشاشة في نقطة البيع (TAS-3714) كزر الويب: يخفي أشرطة النظام وشريط التطبيق الجانبي، ويبقى بعد إعادة الفتح
+  bool posFullscreen = false;
+  void setPosFullscreen(bool on) {
+    posFullscreen = on;
+    _prefs.setBool('posFullscreen', on);
+    applySystemUi();
+    notifyListeners();
+  }
+
+  void applySystemUi() => SystemChrome.setEnabledSystemUIMode(posFullscreen ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge);
 
   // ── اللغة: العربية أو الإنجليزية، والخادم يرد بها (X-Locale) ──
   Locale locale = const Locale('ar');

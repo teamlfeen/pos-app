@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../api.dart';
 import '../printing.dart';
 import '../state.dart';
+import '../numbers.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import '../l10n.dart';
@@ -100,7 +100,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         }
       });
 
-  double get _paid => double.tryParse(_received.text.trim().replaceAll(',', '.')) ?? _total ?? 0;
+  double get _paid => parseAmount(_received.text) ?? _total ?? 0;
   double get _change => _method == 'cash' ? (_paid - (_total ?? 0)).clamp(0, double.infinity).toDouble() : 0;
 
   Future<void> _pay() async {
@@ -205,7 +205,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                       controller: _received,
                       autofocus: true,
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))],
+                      inputFormatters: const [AmountInputFormatter()],
                       onChanged: (_) => setState(() {}),
                       decoration: InputDecoration(labelText: tr('المبلغ المستلم'), hintText: total.toStringAsFixed(2), prefixIcon: const Icon(Icons.payments_outlined)),
                     ),

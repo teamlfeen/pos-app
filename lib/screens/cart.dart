@@ -7,6 +7,7 @@ import '../adaptive.dart';
 import '../api.dart';
 import '../models.dart';
 import '../state.dart';
+import '../numbers.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import '../l10n.dart';
@@ -316,11 +317,11 @@ Future<double?> _askNumber(BuildContext context, String title, double initial) a
         autofocus: true,
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
         textDirection: TextDirection.ltr,
-        onSubmitted: (s) => Navigator.pop(ctx, double.tryParse(s.trim()) ?? 0),
+        onSubmitted: (s) => Navigator.pop(ctx, parseAmount(s) ?? 0),
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('إلغاء'))),
-        FilledButton(onPressed: () => Navigator.pop(ctx, double.tryParse(ctrl.text.trim()) ?? 0), child: Text(tr('حفظ'))),
+        FilledButton(onPressed: () => Navigator.pop(ctx, parseAmount(ctrl.text) ?? 0), child: Text(tr('حفظ'))),
       ],
     ),
   );

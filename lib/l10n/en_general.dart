@@ -157,6 +157,7 @@ const kEnGeneral = <String, String>{
   'إعادة الطباعة': 'Reprint',
   'إلغاء': 'Cancel',
   'تأكيد': 'Confirm',
+  'اكتب المبلغ بالأرقام، ولو صفرًا.': 'Enter the amount in numbers, even if zero.',
   'اختر الصندوق': 'Choose the register',
   'تغيّر الصندوق، فتم تفريغ السلة.': 'The register changed, so the cart was cleared.',
   'لا يوجد صندوق متاح لك': 'No register available to you',

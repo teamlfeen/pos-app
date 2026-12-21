@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../api.dart';
 import '../state.dart';
+import '../numbers.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'checkout.dart';
@@ -179,23 +179,40 @@ class _InvoiceTile extends StatelessWidget {
   }
 }
 
+/// مبلغ إجباري (العهدة أو النقد المعدود): يقبل الأرقام العربية، وحقل فارغ أو غير صحيح يعرض رسالة بدل أن يُغلق بلا شيء
 Future<double?> _askAmount(BuildContext context, String title, String label, {String? hint}) {
   final ctrl = TextEditingController();
+  String? error;
   return showDialog<double>(
     context: context,
-    builder: (ctx) => AlertDialog(
-      title: Text(title),
-      content: TextField(
-        controller: ctrl,
-        autofocus: true,
-        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-        inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))],
-        decoration: InputDecoration(labelText: label, helperText: hint),
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('إلغاء'))),
-        FilledButton(onPressed: () => Navigator.pop(ctx, double.tryParse(ctrl.text.trim().replaceAll(',', '.'))), child: Text(tr('تأكيد'))),
-      ],
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setState) {
+        void submit() {
+          final v = parseAmount(ctrl.text);
+          if (v == null || v < 0) return setState(() => error = tr('اكتب المبلغ بالأرقام، ولو صفرًا.'));
+          Navigator.pop(ctx, v);
+        }
+
+        return AlertDialog(
+          title: Text(title),
+          content: TextField(
+            controller: ctrl,
+            autofocus: true,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            inputFormatters: const [AmountInputFormatter()],
+            textInputAction: TextInputAction.done,
+            onChanged: (_) {
+              if (error != null) setState(() => error = null);
+            },
+            onSubmitted: (_) => submit(),
+            decoration: InputDecoration(labelText: label, helperText: hint, errorText: error),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('إلغاء'))),
+            FilledButton(onPressed: submit, child: Text(tr('تأكيد'))),
+          ],
+        );
+      },
     ),
   );
 }

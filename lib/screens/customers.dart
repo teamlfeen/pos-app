@@ -12,6 +12,7 @@ import '../l10n.dart';
 import '../models.dart';
 import '../printing.dart';
 import '../state.dart';
+import '../numbers.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'checkout.dart' show printWithFeedback;
@@ -504,7 +505,7 @@ class _CollectSheetState extends State<_CollectSheet> {
   }
 
   Future<void> _submit() async {
-    final amount = double.tryParse(_amount.text.trim().replaceAll(',', ''));
+    final amount = parseAmount(_amount.text.replaceAll(',', ''));
     if (amount == null || amount <= 0) return setState(() => _error = tr('اكتب المبلغ المستلم.'));
     if (_method == 'cheque' && (_chqNo.text.trim().isEmpty || _chqBank.text.trim().isEmpty)) return setState(() => _error = tr('اكتب رقم الشيك والبنك.'));
     for (final f in _list('fields')) {

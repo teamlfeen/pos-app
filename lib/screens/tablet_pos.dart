@@ -7,6 +7,7 @@ import '../api.dart';
 import '../l10n.dart';
 import '../models.dart';
 import '../state.dart';
+import '../numbers.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'checkout.dart' show printWithFeedback;
@@ -2369,7 +2370,7 @@ class _PayDialogState extends State<_PayDialog> {
     }
   }
 
-  static double _num(TextEditingController c) => double.tryParse(c.text.trim().replaceAll(',', '.')) ?? 0;
+  static double _num(TextEditingController c) => parseAmount(c.text) ?? 0;
 
   double get _paid => _received.text.trim().isEmpty ? (_total ?? 0) : _num(_received);
 

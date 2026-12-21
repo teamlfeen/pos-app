@@ -1441,7 +1441,7 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
         FilledButton(
           style: FilledButton.styleFrom(
             minimumSize: const Size(0, 50),
-            textStyle: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+            textStyle: const TextStyle(fontFamily: 'Riyaz', fontFamilyFallback: kFontFallback, fontSize: 17, fontWeight: FontWeight.w800),
           ),
           onPressed: _busy || _lines.isEmpty || !app.canSell ? null : _pay,
           child: Text(tr('الدفع')),
@@ -1580,7 +1580,7 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
                       style: OutlinedButton.styleFrom(
                         minimumSize: const Size.fromHeight(56),
                         side: BorderSide(color: c.onSurface, width: 2),
-                        textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                        textStyle: const TextStyle(fontFamily: 'Riyaz', fontFamilyFallback: kFontFallback, fontSize: 16, fontWeight: FontWeight.w800),
                       ),
                       onPressed: _busy || !unsent ? null : _sendToKitchen,
                       icon: const Icon(Icons.soup_kitchen_outlined),
@@ -1592,7 +1592,7 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
                     child: FilledButton.icon(
                       style: FilledButton.styleFrom(
                         minimumSize: const Size.fromHeight(56),
-                        textStyle: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                        textStyle: const TextStyle(fontFamily: 'Riyaz', fontFamilyFallback: kFontFallback, fontSize: 18, fontWeight: FontWeight.w800),
                       ),
                       onPressed: _busy || _lines.isEmpty || !app.canSell ? null : _pay,
                       icon: const Icon(Icons.payments_outlined),
@@ -3096,8 +3096,11 @@ class _PayDialogState extends State<_PayDialog> {
       child: Row(children: [
         const Icon(Icons.local_offer_outlined, size: 18),
         const SizedBox(width: 8),
-        Expanded(child: Text('${p['name']} · ${p['code']}', style: const TextStyle(fontWeight: FontWeight.w700), overflow: TextOverflow.ellipsis)),
-        Text('−${money(_d(p['discount']))}', style: const TextStyle(fontWeight: FontWeight.w800)),
+        Expanded(child: Text('${p['name']}', style: const TextStyle(fontWeight: FontWeight.w700), overflow: TextOverflow.ellipsis)),
+        const SizedBox(width: 8),
+        Text('${p['code']}', textDirection: TextDirection.ltr, style: TextStyle(fontWeight: FontWeight.w700, letterSpacing: 1, color: c.onSurfaceVariant)),
+        const SizedBox(width: 10),
+        Text('−${money(_d(p['discount']))}', textDirection: TextDirection.ltr, style: const TextStyle(fontWeight: FontWeight.w800)),
         IconButton(
           tooltip: tr('إزالة الكود'),
           icon: const Icon(Icons.close_rounded, size: 18),
@@ -3346,7 +3349,8 @@ class _PayDialogState extends State<_PayDialog> {
           child: FilledButton.icon(
             style: FilledButton.styleFrom(
               minimumSize: const Size.fromHeight(58),
-              textStyle: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+              // الخط الاحتياطي لرمز الريال: بدونه يظهر مربعًا مكان ⃁
+              textStyle: const TextStyle(fontFamily: 'Riyaz', fontFamilyFallback: kFontFallback, fontSize: 18, fontWeight: FontWeight.w800),
             ),
             onPressed: total == null || _sending ? null : _confirm,
             icon: _sending ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.check_rounded),

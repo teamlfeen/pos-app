@@ -275,7 +275,8 @@ void main() {
     await t.enterText(find.byType(TextField).last, ' bill 10 ');
     await t.tap(find.widgetWithText(FilledButton, 'تطبيق'));
     await t.pumpAndSettle();
-    expect(find.textContaining('خصم الفاتورة · BILL10'), findsOneWidget);
+    expect(find.text('خصم الفاتورة'), findsOneWidget);
+    expect(find.text('BILL10'), findsOneWidget);
     expect(find.textContaining('27'), findsWidgets);
     await t.enterText(find.widgetWithText(TextField, 'المبلغ المستلم'), '50');
     await t.tap(find.textContaining('تأكيد الدفع'));

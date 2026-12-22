@@ -58,7 +58,7 @@ void main() {
   test('تثبيت جديد بلا إعداد محفوظ: يبقى كما هو، ولا تُعدّ الطابعة الافتراضية مختارة', () async {
     final (app, _) = await _app({});
     await app.restoreDeviceSettings();
-    expect(app.sellMode, isFalse);
+    expect(app.sellMode, isTrue); // البيع هو الافتراضي (TAS-3840)
     expect(app.printer.target.kind, 'device');
     expect(app.printer.chosen, isFalse);
   });
@@ -83,7 +83,7 @@ void main() {
   });
 
   testWidgets('«نقطة البيع» من قائمة الموقع تفتح شاشة البيع في التطبيق لا صفحة الويب، وأمر البيع يبقى في الموقع', (t) async {
-    final (app, _) = await _app({});
+    final (app, _) = await _app({'sellMode': false});
     app.register = Register(id: 1, code: 'R1', name: 'صندوق 1', branch: Branch(1, 'B1', 'الفرع'), location: null, isOpen: true, restaurant: true);
     app.merchant = {'tabs': {'dashboard': true, 'sell': true}};
     final results = <String, bool>{};

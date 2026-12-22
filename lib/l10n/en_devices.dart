@@ -83,4 +83,23 @@ const kEnDevices = <String, String>{
   'اضبط الطابعة من «إعداد الطابعة» ثم أعد الفحص.': 'Set up the printer in “Printer setup”, then check again.',
   // Register and shift
   'الصندوق والوردية': 'Register & shift',
+  // My orders and printers in sell mode (TAS-3840)
+  'طلبات المتجر': 'Store orders',
+  'رقم الطلب أو العميل أو الجوال': 'Order number, customer or mobile',
+  'لا طلبات': 'No orders',
+  'طلبات المتجر الإلكتروني في فروعك تظهر هنا.': 'Online store orders for your branches appear here.',
+  'عرض المزيد': 'Show more',
+  'الفاتورة': 'Invoice',
+  'قائمة التجهيز': 'Pick list',
+  'البوليصة': 'Waybill',
+  'الطابعات': 'Printers',
+  'طابعة الفواتير': 'Invoice printer',
+  'طابعة البوليصات': 'Waybill printer',
+  'طابعة الفواتير نفسها': 'Same as the invoice printer',
+  'البوليصة مصغّرة لعرض ورق الإيصالات.': 'The waybill is scaled down to the receipt paper width.',
+  'ملصق 100 ملم': '100 mm label',
+  'تغيير طابعة البوليصات': 'Change waybill printer',
+  'طابعة ملصقات بلوتوث': 'Bluetooth label printer',
+  'طابعة ملصقات بورق 100×150 ملم لبوليصات الشحن.': 'A label printer with 100×150 mm labels for shipping waybills.',
+  'طباعة تجريبية على طابعة البوليصات': 'Test print on the waybill printer',
 };

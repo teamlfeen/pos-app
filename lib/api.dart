@@ -421,6 +421,9 @@ class Api {
   Future<Map<String, dynamic>> cancelPayLink(int id) => post('/pos/pay-links/$id/cancel');
   Future<Map<String, dynamic>> payLinkExpiry(int id, int minutes) => post('/pos/pay-links/$id/expiry', {'minutes': minutes});
 
+  /// طلبات المتجر الإلكتروني (TAS-3840): tabs بعدّاداتها، وitems بمفاتيح الطباعة ورابط صفحة الطلب
+  Future<Map<String, dynamic>> storeOrders({String tab = 'active', String? q, int page = 1}) => get('/pos/store-orders', {'tab': tab, 'q': q, 'page': page});
+
   Future<Map<String, dynamic>> posInvoices(int registerId, {String scope = 'shift', String? q, int page = 1}) =>
       get('/pos/invoices', {'register': registerId, 'scope': scope, 'q': q, 'page': page});
 

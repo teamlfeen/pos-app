@@ -65,7 +65,7 @@ class AppState extends ChangeNotifier {
     uiScale = uiScales.contains(z) ? z : 1.0;
     posFullscreen = _prefs.getBool('posFullscreen') ?? false;
     _applyLocale(_prefs.getString('locale') ?? 'ar');
-    sellMode = _prefs.getBool('sellMode') ?? false;
+    sellMode = _prefs.getBool('sellMode') ?? true;
     // نسخة شاشة العميل: الوضع مفعّل من أول تشغيل، ومحفوظ فيقرؤه مستقبل التشغيل في أندرويد
     if (kCsBuild && _prefs.getBool('csMode') == null) _prefs.setBool('csMode', true);
     printer.addListener(notifyListeners); // حالة الطابعة (مشغولة، مفعّلة) تُحدّث الشاشات
@@ -92,8 +92,9 @@ class AppState extends ChangeNotifier {
   /// بيانات GET /merchant/home: المنشأة والفروع والفترات والتبويبات المتاحة
   Map<String, dynamic>? merchant;
 
-  /// المالك والمدير في شاشة البيع بدل لوحة التاجر (يختارها من «المزيد» ويعود من «حسابي»)
-  bool sellMode = false;
+  /// المالك والمدير في شاشة البيع بدل لوحة التاجر (يختارها من «المزيد» ويعود من «حسابي»).
+  /// البيع هو الافتراضي لمن يبيع وله صندوق (TAS-3840)، ولوحة التاجر لمن لا يبيع
+  bool sellMode = true;
 
   /// الكاشير اللوحي (TAS-3624): هل في المحل طاولات؟ يُسأل عنه أول مرة على الجهاز (null = لم يُضبط بعد)
   bool? get tabletTables => _prefs.getBool('tabletTables');
@@ -153,7 +154,7 @@ class AppState extends ChangeNotifier {
   void cache(String key, Map<String, dynamic> value) => _prefs.setString('cache:$key', jsonEncode(value));
 
   bool get hasDashboard => merchant?['tabs']?['dashboard'] == true;
-  bool get merchantMode => hasDashboard && !sellMode;
+  bool get merchantMode => hasDashboard && !(sellMode && (user?.can('sell') ?? false) && (register != null || registers.isNotEmpty));
   bool merchantTab(String k) => merchant?['tabs']?[k] == true;
 
   Future<void> loadMerchant() async {
@@ -333,7 +334,7 @@ class AppState extends ChangeNotifier {
   }
 
   // ── إعدادات هذا الجهاز على حساب الموظف (BUG-4671): الطابعة ووضع البيع وطاولات اللوحي تعود بعد حذف التطبيق وتثبيته ──
-  static const _deviceKeys = ['printerTarget', 'devicePrinter', 'autoPrint', 'sellMode', 'tabletTables'];
+  static const _deviceKeys = ['printerTarget', 'labelTarget', 'devicePrinter', 'autoPrint', 'sellMode', 'tabletTables'];
   Timer? _deviceSave;
   @visibleForTesting
   static Duration deviceSaveDelay = const Duration(seconds: 2);
@@ -524,10 +525,12 @@ class AppState extends ChangeNotifier {
   }
 
   /// طباعة على الطابعة المختارة برابط من الخادم ([printLink]) بمقاسها، أو برابط جاهز في رد سابق (مقاس 58 لطابعة الجهاز)
-  Future<void> printOnDevice(String kind, String key, {bool reprint = false, Map<String, dynamic>? link}) async {
-    final size = printer.target.size;
+  Future<void> printOnDevice(String kind, String key, {bool reprint = false, Map<String, dynamic>? link, PrinterTarget? via}) async {
+    // البوليصة على طابعة البوليصات إن اختيرت (TAS-3840)، وبمقاسها
+    via ??= printer.targetFor(kind);
+    final size = via.size;
     final ready = link != null && '${link['size'] ?? '58'}' == size ? link : null;
-    await printer.printJob(PrintJob.fromJson(ready ?? await api.printLink(kind, key, reprint: reprint, size: size)));
+    await printer.printJob(PrintJob.fromJson(ready ?? await api.printLink(kind, key, reprint: reprint, size: size)), via: via);
   }
 
   /// طابعات الشبكة في فروعي من إعدادات الطابعات بالموقع

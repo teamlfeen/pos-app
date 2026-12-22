@@ -59,7 +59,7 @@ class PrinterTarget {
   bool get isNetwork => kind == 'network';
 
   /// مقاس القالب الذي يُطلب من الخادم لهذه الطابعة
-  String get size => switch (kind) { 'os' => 'a4', 'device' => '58', _ => paper == 'a4' ? 'a4' : paper == 'thermal58' ? '58' : '80' };
+  String get size => switch (kind) { 'os' => 'a4', 'device' => '58', _ => paper == 'a4' ? 'a4' : paper == 'thermal58' ? '58' : paper == 'label100' ? '100' : '80' };
 
   Map<String, dynamic> toJson() => {'kind': kind, 'id': id, 'name': name, 'host': host, 'port': port, 'paper': paper, 'address': address, 'mode': mode};
 
@@ -119,6 +119,29 @@ class DevicePrinter extends ChangeNotifier {
     onSettings?.call();
   }
 
+  /// طابعة البوليصات (TAS-3840): طابعة ملصقات 100 ملم بجانب طابعة الفواتير، وبلا اختيار تُطبع البوليصة على طابعة الفواتير
+  PrinterTarget? get labelTarget {
+    final saved = _prefs.getString('labelTarget');
+    if (saved == null) return null;
+    try {
+      return PrinterTarget.fromJson(jsonDecode(saved) as Map<String, dynamic>);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  set labelTarget(PrinterTarget? t) {
+    t == null ? _prefs.remove('labelTarget') : _prefs.setString('labelTarget', jsonEncode(t.toJson()));
+    notifyListeners();
+    onSettings?.call();
+  }
+
+  /// الطريقة التي نجحت أولًا مع طابعة البلوتوث تُحفظ للمرة القادمة (أسرع للطابعات المزدوجة)، على الطابعة التي طُبع عليها
+  void remember(PrinterTarget t, String mode) => labelTarget?.same(t) ?? false ? labelTarget = t.withMode(mode) : target = t.withMode(mode);
+
+  /// الطابعة التي يُطبع عليها المستند: البوليصة على طابعة البوليصات إن اختيرت، والباقي على طابعة الفواتير
+  PrinterTarget targetFor(String kind) => kind == 'waybill' ? labelTarget ?? target : target;
+
   /// تغيّر إعداد الطابعة في هذا الجهاز: يُحفظ على حساب الموظف ليعود بعد إعادة التثبيت (BUG-4671)
   void Function()? onSettings;
 
@@ -129,6 +152,8 @@ class DevicePrinter extends ChangeNotifier {
   /// ما يُحفظ على الحساب من إعداد الطابعة
   Map<String, dynamic> settings() => {
         if (_prefs.containsKey('printerTarget')) 'printer': target.toJson(),
+        // بلا طابعة بوليصات: null تمسح المحفوظة على الحساب فلا تعود بعد إعادة التثبيت
+        if (_prefs.containsKey('printerTarget') || _prefs.containsKey('labelTarget')) 'label_printer': labelTarget?.toJson(),
         if (_prefs.containsKey('devicePrinter')) 'printer_on': enabled,
         if (_prefs.containsKey('autoPrint')) 'auto_print': _prefs.getBool('autoPrint'),
       };
@@ -136,6 +161,7 @@ class DevicePrinter extends ChangeNotifier {
   /// إعداد محفوظ على الحساب يعود إلى جهاز بلا إعداد (بعد حذف التطبيق وتثبيته)
   Future<void> restore(Map<String, dynamic> d) async {
     if (d['printer'] is Map) await _prefs.setString('printerTarget', jsonEncode(PrinterTarget.fromJson((d['printer'] as Map).cast<String, dynamic>()).toJson()));
+    if (d['label_printer'] is Map) await _prefs.setString('labelTarget', jsonEncode(PrinterTarget.fromJson((d['label_printer'] as Map).cast<String, dynamic>()).toJson()));
     if (d['printer_on'] is bool) await _prefs.setBool('devicePrinter', d['printer_on'] as bool);
     if (d['auto_print'] is bool) await _prefs.setBool('autoPrint', d['auto_print'] as bool);
     notifyListeners();
@@ -200,7 +226,8 @@ class DevicePrinter extends ChangeNotifier {
   }
 
   /// سبب يمنع الطباعة الآن (نفاد الورق، الغطاء، الحرارة)، أو null إن كانت الطابعة جاهزة
-  Future<String?> problem() async {
+  Future<String?> problem([PrinterTarget? via]) async {
+    final target = via ?? this.target;
     await detect();
     if (target.kind == 'network') return target.host == null ? tr('لم يُحدَّد عنوان طابعة الشبكة.') : null;
     if (target.kind == 'os') return osPrint ? null : tr('طباعة النظام غير متاحة على هذا الجهاز.');
@@ -241,7 +268,9 @@ class DevicePrinter extends ChangeNotifier {
   Future<void> Function(PrintJob job)? runner;
 
   /// يرسم الإيصال ويطبعه بالترتيب. يرمي [PrinterException] برسالة للموظف
-  Future<void> printJob(PrintJob job) {
+  /// [via] طابعة غير طابعة الفواتير (طابعة البوليصات)
+  Future<void> printJob(PrintJob job, {PrinterTarget? via}) {
+    final t = via ?? target;
     final previous = _queue;
     final done = Completer<void>();
     _queue = done.future;
@@ -252,8 +281,8 @@ class DevicePrinter extends ChangeNotifier {
       try {
         await previous;
         // نافذة طباعة النظام ينتظر فيها الموظف ما يشاء، فلا حد لها
-        final dialog = target.kind == 'os' || (job.size == 'a4' && target.kind != 'device');
-        final run = (runner ?? _run)(job);
+        final dialog = t.kind == 'os' || (job.size == 'a4' && t.kind != 'device');
+        final run = runner != null ? runner!(job) : _run(job, t);
         await (dialog ? run : run.timeout(jobTimeout, onTimeout: () => throw PrinterException(tr('الطابعة لم تستجب. تأكد أنها مشغّلة ومتصلة ثم أعد الطباعة.'))));
       } finally {
         done.complete();
@@ -263,18 +292,18 @@ class DevicePrinter extends ChangeNotifier {
     }();
   }
 
-  Future<void> _run(PrintJob job) async {
+  Future<void> _run(PrintJob job, PrinterTarget target) async {
     try {
-      final issue = await problem();
+      final issue = await problem(target);
       if (issue != null) throw PrinterException(issue);
-      if (job.pdf) return await PdfPrint.printJob(job, this);
+      if (job.pdf) return await PdfPrint.printJob(job, this, via: target);
       // طابعة شبكة بورق A4 (مكتبية لا ESC/POS) تُطبع من نافذة الطباعة كـ AirPrint
       if (target.kind == 'network' && job.size != 'a4') return await NetworkPrinter.printJob(job, target.host!, target.port);
       if (target.kind == 'bluetooth' && job.size != 'a4') {
         final t = target;
         final used = await BluetoothPrinter.printJob(job, t);
         // الطريقة التي نجحت أولًا في المرة القادمة (أسرع للطابعات المزدوجة)
-        if (used != t.mode) target = t.withMode(used);
+        if (used != t.mode) remember(t, used);
         return;
       }
       if (target.kind != 'device') return await OsPrint.printJob(job);
@@ -528,9 +557,9 @@ class PdfPrint {
   /// دقة الرسم قبل التصغير إلى عرض الورق (تكفي لباركود البوليصة)
   static const _dpi = 200.0;
 
-  static Future<void> printJob(PrintJob job, DevicePrinter printer) async {
+  static Future<void> printJob(PrintJob job, DevicePrinter printer, {PrinterTarget? via}) async {
     final pdf = await PrintPage.bytes(job.url);
-    final t = printer.target;
+    final t = via ?? printer.target;
     if (t.kind == 'os' || job.size == 'a4' || (t.kind == 'device' && printer.sunmi != true)) {
       return OsPrint.printBytes(pdf, name: 'LFEEN');
     }
@@ -550,7 +579,7 @@ class PdfPrint {
     final bytes = out.takeBytes();
     if (t.kind == 'bluetooth') {
       final used = await BluetoothPrinter.send(t, bytes);
-      if (used != t.mode) printer.target = t.withMode(used);
+      if (used != t.mode) printer.remember(t, used);
       return;
     }
     await NetworkPrinter.send(t.host!, t.port, bytes);

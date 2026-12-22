@@ -11,7 +11,10 @@ import '../l10n.dart';
 
 /// فواتير الصندوق (TAS-3284): حالة الوردية (فتحها وإغلاقها في ShiftScreen)، وإعادة طباعة أي فاتورة على طابعة الجهاز
 class PosInvoicesScreen extends StatefulWidget {
-  const PosInvoicesScreen({super.key});
+  const PosInvoicesScreen({super.key, this.embedded = false});
+
+  /// داخل «طلباتي» (TAS-3840): القائمة وحدها بلا شريط عنوان
+  final bool embedded;
 
   @override
   State<PosInvoicesScreen> createState() => _PosInvoicesScreenState();
@@ -63,7 +66,7 @@ class _PosInvoicesScreenState extends State<PosInvoicesScreen> {
     final canOpen = _session?['can_open'] == true;
     final summary = session?['summary'] as Map<String, dynamic>?;
     return Scaffold(
-      appBar: AppBar(title: Text(trf('الوردية والفواتير · :name', {'name': app.register?.name ?? ''}))),
+      appBar: widget.embedded ? null : AppBar(title: Text(trf('الوردية والفواتير · :name', {'name': app.register?.name ?? ''}))),
       body: RefreshIndicator(
         onRefresh: _load,
         child: ListView(padding: const EdgeInsets.all(16), children: [

@@ -35,6 +35,7 @@ class User {
     required this.vatNumber,
     this.workshop = false,
     this.courier = false,
+    this.onlineStore = false,
     this.logo,
     required this.branches,
     this.hasPin = true,
@@ -53,6 +54,7 @@ class User {
       vatNumber: est['vat_number']?.toString(),
       workshop: est['workshop'] == true,
       courier: est['courier'] == true,
+      onlineStore: est['online_store'] == true,
       logo: est['logo'] is String && (est['logo'] as String).isNotEmpty ? est['logo'] as String : null,
       branches: ((j['branches'] ?? []) as List).map((e) => Branch.fromJson(e)).toList(),
       hasPin: j['has_pin'] != false,
@@ -74,6 +76,9 @@ class User {
   final bool workshop;
   /// إضافة شركة الشحن مفعّلة: تظهر «الشحنات» للمندوب وموظف المحطة (TAS-3370)
   final bool courier;
+
+  /// إضافة المتجر الإلكتروني: «طلبات المتجر» في «طلباتي» (TAS-3840)
+  final bool onlineStore;
   final List<Branch> branches;
 
   /// للموظف رمز سريع يفتح به قفل الجهاز، وإلا تطلب شاشة القفل تعيينه (BUG-4670). خادم قديم بلا الحقل = له رمز

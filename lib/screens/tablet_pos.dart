@@ -3653,7 +3653,8 @@ class _DoneDialogState extends State<_DoneDialog> {
   }
 }
 
-/// قفل الكاشير اللوحي: يدخل الموظف رمزه السريع (رمز الموافقة) فيصير هو المستخدم على الجهاز بالصندوق نفسه
+/// قفل الكاشير اللوحي: يدخل الموظف رمزه السريع (رمز الموافقة) فيصير هو المستخدم على الجهاز بالصندوق نفسه.
+/// ومن لا رمز له تطلب منه الشاشة تعيينه وتأكيده ثم يكمل (BUG-4670)، ويبقى «موظف آخر له رمز» للتبديل
 class TabletLockView extends StatefulWidget {
   const TabletLockView({super.key});
 
@@ -3665,6 +3666,12 @@ class _TabletLockViewState extends State<TabletLockView> {
   String _pin = '';
   String? _error;
   bool _busy = false;
+  /// الرمز الأول أثناء التعيين، وننتظر تأكيده
+  String? _first;
+  /// اختار موظف آخر الدخول برمزه بدل تعيين رمز لصاحب الجلسة
+  bool _other = false;
+
+  bool get _setting => !_other && context.read<AppState>().user?.hasPin == false;
 
   void _press(String k) {
     if (_busy) return;
@@ -3684,11 +3691,31 @@ class _TabletLockViewState extends State<TabletLockView> {
 
   Future<void> _submit() async {
     if (_pin.length < 4) return setState(() => _error = tr('الرمز من 4 إلى 6 أرقام.'));
+    final setting = _setting;
+    if (setting && _first == null) {
+      return setState(() {
+        _first = _pin;
+        _pin = '';
+      });
+    }
+    if (setting && _pin != _first) {
+      return setState(() {
+        _error = tr('الرمزان غير متطابقين، أعد إدخاله.');
+        _first = null;
+        _pin = '';
+      });
+    }
     setState(() => _busy = true);
     try {
-      await context.read<AppState>().unlockTablet(_pin);
+      final app = context.read<AppState>();
+      setting ? await app.setOwnPin(_first!, _pin) : await app.unlockTablet(_pin);
     } on ApiException catch (e) {
-      if (mounted) setState(() => _error = e.message);
+      if (mounted) {
+        setState(() {
+          _error = e.message;
+          _first = null;
+        });
+      }
     } finally {
       if (mounted) {
         setState(() {
@@ -3718,6 +3745,7 @@ class _TabletLockViewState extends State<TabletLockView> {
   Widget build(BuildContext context) {
     final c = Theme.of(context).colorScheme;
     final app = context.watch<AppState>();
+    final setting = _setting;
     Widget key(String k) => Padding(
       padding: const EdgeInsets.all(6),
       child: SizedBox(
@@ -3743,8 +3771,20 @@ class _TabletLockViewState extends State<TabletLockView> {
               children: [
                 const BrandMark(size: 56),
                 const SizedBox(height: 14),
-                Text(tr('أدخل رمزك للمتابعة'), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+                Text(
+                  !setting ? tr('أدخل رمزك للمتابعة') : (_first == null ? tr('عيّن رمزك السري') : tr('أكّد رمزك السري')),
+                  style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+                ),
                 const SizedBox(height: 4),
+                if (setting)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 2),
+                    child: Text(
+                      _first == null ? trf('ليس لـ«:name» رمز بعد: اختر من 4 إلى 6 أرقام تفتح بها الجهاز.', {'name': app.user?.name ?? ''}) : tr('أدخل الرمز نفسه مرة أخرى.'),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: c.onSurfaceVariant),
+                    ),
+                  ),
                 Text(app.register?.name ?? '', style: TextStyle(color: c.onSurfaceVariant)),
                 const SizedBox(height: 18),
                 Row(
@@ -3784,6 +3824,16 @@ class _TabletLockViewState extends State<TabletLockView> {
                   ),
                 ),
                 const SizedBox(height: 12),
+                if (app.user?.hasPin == false)
+                  TextButton(
+                    onPressed: () => setState(() {
+                      _other = !_other;
+                      _first = null;
+                      _pin = '';
+                      _error = null;
+                    }),
+                    child: Text(_other ? tr('عيّن رمزك السري') : tr('موظف آخر له رمز')),
+                  ),
                 TextButton(onPressed: _logout, child: Text(tr('الخروج من الحساب'))),
               ],
             ),

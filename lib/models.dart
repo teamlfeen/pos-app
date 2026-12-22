@@ -37,6 +37,7 @@ class User {
     this.courier = false,
     this.logo,
     required this.branches,
+    this.hasPin = true,
   });
 
   factory User.fromJson(Map<String, dynamic> j) {
@@ -54,6 +55,7 @@ class User {
       courier: est['courier'] == true,
       logo: est['logo'] is String && (est['logo'] as String).isNotEmpty ? est['logo'] as String : null,
       branches: ((j['branches'] ?? []) as List).map((e) => Branch.fromJson(e)).toList(),
+      hasPin: j['has_pin'] != false,
     );
   }
 
@@ -73,6 +75,9 @@ class User {
   /// إضافة شركة الشحن مفعّلة: تظهر «الشحنات» للمندوب وموظف المحطة (TAS-3370)
   final bool courier;
   final List<Branch> branches;
+
+  /// للموظف رمز سريع يفتح به قفل الجهاز، وإلا تطلب شاشة القفل تعيينه (BUG-4670). خادم قديم بلا الحقل = له رمز
+  final bool hasPin;
 
   bool can(String p) => permissions.contains(p);
 

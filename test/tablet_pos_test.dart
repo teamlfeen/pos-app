@@ -21,7 +21,7 @@ http.Response _json(Object body, [int status = 200]) =>
 /// [online] false = الشبكة مقطوعة (الطلب لا يصل الخادم)
 bool online = true;
 
-Future<(AppState, List<Map<String, dynamic>>)> _pump(WidgetTester t, {bool? tables = false, List<String>? services, Map<String, Object> extra = const {}, Size size = const Size(1280, 800), String? noteHint, List<String> noteChips = const [], List<int> favorites = const [], List<int> pinned = const [], List<String> permissions = const ['sell'], bool discLine = true, bool discCodes = true}) async {
+Future<(AppState, List<Map<String, dynamic>>)> _pump(WidgetTester t, {bool? tables = false, List<String>? services, Map<String, Object> extra = const {}, Size size = const Size(1280, 800), String? noteHint, List<String> noteChips = const [], List<int> favorites = const [], List<int> pinned = const [], List<String> permissions = const ['sell'], bool discLine = true, bool discCodes = true, bool hasPin = true}) async {
   online = true;
   t.view.physicalSize = size;
   t.view.devicePixelRatio = 1;
@@ -94,6 +94,7 @@ Future<(AppState, List<Map<String, dynamic>>)> _pump(WidgetTester t, {bool? tabl
     'permissions': permissions,
     'establishment': {'name': 'مقهى'},
     'branches': [],
+    'has_pin': hasPin,
   });
   app.register = Register(id: 5, code: 'R1', name: 'صندوق 1', branch: Branch(1, 'B1', 'الفرع'), location: null, isOpen: true, restaurant: true, services: services ?? const ['takeaway', 'dine_in'], noteHint: noteHint, noteChips: noteChips, favorites: favorites, pinned: pinned, discLine: discLine, discCodes: discCodes);
   await t.pumpWidget(ChangeNotifierProvider.value(value: app, child: const MaterialApp(home: TabletPosScreen())));
@@ -509,6 +510,59 @@ void main() {
     expect(app.user!.name, 'نورة');
     expect(app.register!.id, 5);
     expect(find.text('نورة'), findsOneWidget);
+  });
+
+  testWidgets('القفل لمن لا رمز له (BUG-4670): يعيّن رمزه ويؤكده ثم يكمل، ولا يُطلب منه رمز غير موجود', (t) async {
+    final (app, sent) = await _pump(t, hasPin: false, extra: {
+      '/api/v1/auth/pin': {
+        'message': 'عُيّن رمزك السري.',
+        'user': {'id': 1, 'name': 'سالم', 'email': 's@x.test', 'permissions': ['sell'], 'establishment': {'name': 'مقهى'}, 'branches': [], 'has_pin': true},
+      },
+    });
+    Future<void> enter(String pin) async {
+      for (final k in pin.split('')) {
+        await t.tap(find.text(k).last);
+      }
+      await t.tap(find.byIcon(Icons.arrow_forward_rounded));
+      await t.pumpAndSettle();
+    }
+
+    await t.tap(find.text('سالم'));
+    await t.pumpAndSettle();
+    expect(find.text('أدخل رمزك للمتابعة'), findsNothing);
+    expect(find.text('عيّن رمزك السري'), findsOneWidget);
+
+    await enter('2580');
+    expect(find.text('أكّد رمزك السري'), findsOneWidget);
+    await enter('2581');
+    expect(find.text('الرمزان غير متطابقين، أعد إدخاله.'), findsOneWidget);
+    expect(find.text('عيّن رمزك السري'), findsOneWidget);
+    expect(sent.where((s) => s['path'] == '/api/v1/auth/pin'), isEmpty);
+
+    await enter('2580');
+    await enter('2580');
+    expect(sent.where((s) => s['path'] == '/api/v1/auth/pin').single, {'path': '/api/v1/auth/pin', 'pin': '2580', 'pin_confirmation': '2580'});
+    expect(sent.where((s) => s['path'] == '/api/v1/auth/switch'), isEmpty);
+    expect(app.tabletLocked, isFalse);
+    expect(app.tabletPinUsed, isTrue);
+    expect(app.user!.hasPin, isTrue);
+    expect(find.text('سالم'), findsOneWidget);
+  });
+
+  testWidgets('القفل لمن لا رمز له: «موظف آخر له رمز» يرجع إلى إدخال الرمز والتبديل', (t) async {
+    final (app, _) = await _pump(t, hasPin: false);
+    await t.tap(find.text('سالم'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('موظف آخر له رمز'));
+    await t.pumpAndSettle();
+    expect(find.text('أدخل رمزك للمتابعة'), findsOneWidget);
+    for (final k in ['4', '3', '2', '1']) {
+      await t.tap(find.text(k).last);
+    }
+    await t.tap(find.byIcon(Icons.arrow_forward_rounded));
+    await t.pumpAndSettle();
+    expect(app.tabletLocked, isFalse);
+    expect(app.user!.name, 'نورة');
   });
 
   testWidgets('دون اتصال: القائمة من الجهاز، والبيع نقدًا يُحفظ بوقته ثم يُرسل عند عودة الاتصال', (t) async {

@@ -50,6 +50,12 @@ const kEnPos = <String, String>{
   'رقم الطلب': 'Order number',
   'الخروج من الحساب على هذا الجهاز؟': 'Sign out on this device?',
   'أدخل رمزك للمتابعة': 'Enter your PIN to continue',
+  'عيّن رمزك السري': 'Set your PIN',
+  'أكّد رمزك السري': 'Confirm your PIN',
+  'ليس لـ«:name» رمز بعد: اختر من 4 إلى 6 أرقام تفتح بها الجهاز.': '“:name” has no PIN yet: choose 4 to 6 digits to unlock this device.',
+  'أدخل الرمز نفسه مرة أخرى.': 'Enter the same PIN again.',
+  'الرمزان غير متطابقين، أعد إدخاله.': 'The PINs do not match, enter it again.',
+  'موظف آخر له رمز': 'Another employee with a PIN',
   // Customer and address
   'ابحث عن العميل أو أضفه': 'Find or add the customer',
   'اختيار العميل': 'Choose a customer',

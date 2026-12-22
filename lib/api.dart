@@ -177,6 +177,10 @@ class Api {
   Future<(String, String?, User)> switchUser(String pin, {int? registerId}) async =>
       _session(await post('/auth/switch', {'pin': pin, 'cash_register_id': ?registerId}));
 
+  /// تعيين الموظف رمزه السريع بنفسه من شاشة القفل (BUG-4670)، ويرجع ملفه بعده
+  Future<User> setPin(String pin, String confirmation) async =>
+      User.fromJson((await post('/auth/pin', {'pin': pin, 'pin_confirmation': confirmation}))['user']);
+
   /// رمز التحقق (أو رمز استرداد) لتحدي الدخول. بعد رمز الجوال قد يطلب الخادم رمز تطبيق المصادقة ([TwoFactorRequired] جديد)
   Future<(String, String?, User)> twoFactor(String challenge, String code) async {
     try {

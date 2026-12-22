@@ -128,6 +128,14 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// من لا رمز له يعيّنه من شاشة القفل ثم يكمل على جلسته نفسها (BUG-4670)
+  Future<void> setOwnPin(String pin, String confirmation) async {
+    user = await api.setPin(pin, confirmation);
+    await _prefs.setBool('tabletLocked', false);
+    await _prefs.setBool('tabletPinUsed', true);
+    notifyListeners();
+  }
+
   /// طابور البيع دون اتصال للكاشير اللوحي
   late final OfflineSales offlineSales = OfflineSales(_prefs, api)
     ..addListener(notifyListeners)

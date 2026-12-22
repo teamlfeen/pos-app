@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
+import 'l10n.dart';
 
 class BrandMark extends StatelessWidget {
   const BrandMark({super.key, this.size = 40});
@@ -150,4 +152,34 @@ class ProductThumb extends StatelessWidget {
       ),
     );
   }
+}
+
+
+/// رمز العنوان الوطني (الدبوس فقط) بجوار عنوان العميل، بتدرّج الشعار الرسمي، ولونه الأوسط يفتح في الوضع الداكن (TAS-3807، مثل components/na-pin في الموقع).
+class NaPin extends StatelessWidget {
+  const NaPin({super.key, this.size = 15});
+  final double size;
+
+  static String svg(bool dark) =>
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke-linecap="round"><defs><linearGradient id="na" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#16a6c9"/><stop offset=".55" stop-color="${dark ? '#a197f2' : '#5a4fa8'}"/><stop offset="1" stop-color="#e3263b"/></linearGradient></defs><g stroke="url(#na)"><path d="M12 20.2 7.1 12.6a5.6 5.6 0 1 1 9.8 0Z" stroke-width="1.9" stroke-linejoin="round"/><path d="M9.2 2.3a8.6 8.6 0 0 1 6.1.4" stroke-width="1.4" stroke-dasharray="2.2 1.1"/><path d="M5.6 4.9A8.4 8.4 0 0 0 4.1 12.4M18.4 4.9a8.4 8.4 0 0 1 1.5 7.5" stroke-width="1.5" stroke-dasharray="2.6 1.2"/><path d="M5.4 15.2 9.6 21.4M18.6 15.2 14.4 21.4" stroke-width="1.4" stroke-dasharray="2.4 1.1"/></g></svg>';
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        label: tr('العنوان الوطني'),
+        child: SvgPicture.string(svg(Theme.of(context).brightness == Brightness.dark), width: size, height: size),
+      );
+}
+
+/// سطر عنوان العميل يسبقه رمز العنوان الوطني
+class NaAddress extends StatelessWidget {
+  const NaAddress(this.text, {super.key, this.maxLines = 2, this.style});
+  final String text;
+  final int maxLines;
+  final TextStyle? style;
+
+  @override
+  Widget build(BuildContext context) => Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Padding(padding: const EdgeInsetsDirectional.only(top: 2, end: 4), child: NaPin(size: (style?.fontSize ?? 14) + 1)),
+        Expanded(child: Text(text, maxLines: maxLines, overflow: TextOverflow.ellipsis, style: style)),
+      ]);
 }

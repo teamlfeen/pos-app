@@ -120,6 +120,7 @@ const kEnTransfers = <String, String>{
   'سُلِّمت الشحنة :n.': 'Shipment :n delivered.',
   'سُجِّل تعذّر تسليم الشحنة :n.': 'Failed delivery recorded for shipment :n.',
   'العنوان الوطني: :a': 'National address: :a',
+  'العنوان الوطني': 'National address',
   ':n قطعة': ':n pieces',
   'توقيع': 'Signature',
   'صورة': 'Photo',

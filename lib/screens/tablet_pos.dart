@@ -2118,12 +2118,7 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
                 children: [
                   Text([a['label'], if (a['default'] == true) tr('الافتراضي')].whereType<Object>().join(' · '), style: const TextStyle(fontWeight: FontWeight.w700)),
                   if ('${a['line'] ?? ''}'.isNotEmpty)
-                    Text(
-                      '${a['line']}',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12, color: c.onSurfaceVariant),
-                    ),
+                    NaAddress('${a['line']}', style: TextStyle(fontSize: 12, color: c.onSurfaceVariant)),
                 ],
               ),
             ),

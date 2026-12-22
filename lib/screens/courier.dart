@@ -277,7 +277,7 @@ class _ShipmentCard extends StatelessWidget {
           const SizedBox(height: 8),
           Text('${to['name']}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
           Text([to['district'], to['city']].where((e) => e != null && '$e'.isNotEmpty).join(tr('، ')), style: TextStyle(color: c.onSurfaceVariant)),
-          if (to['address'] != null) Text('${to['address']}', maxLines: 2, overflow: TextOverflow.ellipsis),
+          if (to['address'] != null) NaAddress('${to['address']}'),
           if (to['national_address'] != null) Text(trf('العنوان الوطني: :a', {'a': _ltr(to['national_address'])}), style: TextStyle(color: c.onSurfaceVariant, fontSize: 13)),
           const SizedBox(height: 6),
           Wrap(spacing: 6, runSpacing: 6, children: [

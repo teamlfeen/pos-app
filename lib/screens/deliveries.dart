@@ -182,7 +182,7 @@ class _OrderCard extends StatelessWidget {
             if (o['zone'] != null) Text('${o['zone']}', style: TextStyle(color: c.onSurfaceVariant)),
             if (o['address'] != null) ...[
               const SizedBox(height: 4),
-              Text('${o['address']}', maxLines: 3, overflow: TextOverflow.ellipsis),
+              NaAddress('${o['address']}', maxLines: 3),
             ],
             if (o['notes'] != null) ...[
               const SizedBox(height: 6),

@@ -103,6 +103,9 @@ Future<(AppState, List<Map<String, dynamic>>)> _pump(WidgetTester t, {bool? tabl
 }
 
 void main() {
+  // حفظ إعداد الجهاز على الحساب (BUG-4671) فورًا، فلا يبقى مؤقته معلقًا بعد الاختبار
+  setUp(() => AppState.deviceSaveDelay = Duration.zero);
+
   test('أنواع الطلب من الخادم، وخادم قديم بلا services يبقى سفري ومحلي', () {
     final base = {'id': 5, 'code': 'R1', 'name': 'صندوق 1', 'branch': {'id': 1, 'name': 'الفرع'}, 'is_open': true, 'restaurant': true};
     expect(Register.fromJson({...base, 'services': ['delivery', 'pickup']}).services, ['delivery', 'pickup']);

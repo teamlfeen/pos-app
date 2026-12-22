@@ -126,6 +126,9 @@ class Api {
   Future<Map<String, dynamic>> post(String path, [Map<String, dynamic>? data]) =>
       _send(() => _http.post(_uri(path), headers: _headers, body: jsonEncode(data ?? {})));
 
+  Future<Map<String, dynamic>> put(String path, [Map<String, dynamic>? data]) =>
+      _send(() => _http.put(_uri(path), headers: _headers, body: jsonEncode(data ?? {})));
+
   Future<Map<String, dynamic>> delete(String path) => _send(() => _http.delete(_uri(path), headers: _headers));
 
   /// تجديد واحد مشترك: الطلبات التي ردّت 401 معًا تنتظر الطلب نفسه، لأن الرفرش يُستخدم مرة واحدة

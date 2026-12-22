@@ -116,6 +116,29 @@ class DevicePrinter extends ChangeNotifier {
   set target(PrinterTarget t) {
     _prefs.setString('printerTarget', jsonEncode(t.toJson()));
     notifyListeners();
+    onSettings?.call();
+  }
+
+  /// تغيّر إعداد الطابعة في هذا الجهاز: يُحفظ على حساب الموظف ليعود بعد إعادة التثبيت (BUG-4671)
+  void Function()? onSettings;
+
+  /// اختار الموظف طابعة لهذا الجهاز (أو فيه طابعة Sunmi مدمجة): صفحات الموقع داخل التطبيق تطبع عليها،
+  /// وإلا بقيت على طابعة الصندوق في الموقع، ولا تذهب إلى طابعة افتراضية لم يخترها أحد (BUG-4671)
+  bool get chosen => enabled && (_prefs.containsKey('printerTarget') || sunmi == true);
+
+  /// ما يُحفظ على الحساب من إعداد الطابعة
+  Map<String, dynamic> settings() => {
+        if (_prefs.containsKey('printerTarget')) 'printer': target.toJson(),
+        if (_prefs.containsKey('devicePrinter')) 'printer_on': enabled,
+        if (_prefs.containsKey('autoPrint')) 'auto_print': _prefs.getBool('autoPrint'),
+      };
+
+  /// إعداد محفوظ على الحساب يعود إلى جهاز بلا إعداد (بعد حذف التطبيق وتثبيته)
+  Future<void> restore(Map<String, dynamic> d) async {
+    if (d['printer'] is Map) await _prefs.setString('printerTarget', jsonEncode(PrinterTarget.fromJson((d['printer'] as Map).cast<String, dynamic>()).toJson()));
+    if (d['printer_on'] is bool) await _prefs.setBool('devicePrinter', d['printer_on'] as bool);
+    if (d['auto_print'] is bool) await _prefs.setBool('autoPrint', d['auto_print'] as bool);
+    notifyListeners();
   }
 
   /// الطابعة المدمجة متاحة: مباشرة (Sunmi) أو عبر خدمة الطباعة في أندرويد
@@ -135,11 +158,13 @@ class DevicePrinter extends ChangeNotifier {
   set enabled(bool v) {
     _prefs.setBool('devicePrinter', v);
     notifyListeners();
+    onSettings?.call();
   }
 
   set autoPrint(bool v) {
     _prefs.setBool('autoPrint', v);
     notifyListeners();
+    onSettings?.call();
   }
 
   /// وضع جهاز الكاشير: جهاز بطابعة Sunmi مدمجة يعمل بأزرار وتنقّل أكبر، ويمكن إيقافه من «طابعة الجهاز» (TAS-3286)

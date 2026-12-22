@@ -18,6 +18,7 @@ import '../widgets.dart';
 /// والصفحة بلا قائمة الموقع ولا رأسه، فالتنقل من شريط التطبيق. الروابط الخارجية تُفتح في المتصفح.
 /// يفتح صفحة الموقع: داخل التطبيق على الجوال، وفي تبويب جديد في نسخة الويب (هي نفسها على الموقع)
 Future<void> openWebPage(BuildContext context, String title, String url) async {
+  if (openNativeSell(context, url)) return;
   if (kIsWeb) {
     await launchUrl(Uri.parse(url), webOnlyWindowName: '_blank');
     return;
@@ -27,6 +28,18 @@ Future<void> openWebPage(BuildContext context, String title, String url) async {
       builder: (_) => WebPageScreen(title: title, url: url),
     ),
   );
+}
+
+/// نقطة البيع في الموقع (/pos) تفتح شاشة البيع في التطبيق نفسه (BUG-4671): طابعته وإعداداته، لا صفحة الويب.
+/// true = فُتحت شاشة البيع. أمر بيع محدد (?order=) يبقى في صفحة الموقع
+bool openNativeSell(BuildContext context, String url) {
+  final app = context.read<AppState>();
+  final u = Uri.tryParse(url);
+  if (kIsWeb || u == null || u.path != '/pos' || u.queryParameters.containsKey('order') || !app.canSell || !app.merchantTab('sell')) return false;
+  if (u.host.isNotEmpty && u.host != Uri.parse(app.server).host) return false;
+  Navigator.of(context).popUntil((r) => r.isFirst);
+  app.setSellMode(true);
+  return true;
 }
 
 class WebPageScreen extends StatefulWidget {
@@ -51,9 +64,14 @@ class _WebPageScreenState extends State<WebPageScreen> {
     super.initState();
     _web = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      // طباعة المستند من الصفحة (TAS-3779): الفاتورة وورقة التجهيز والبوليصة تُطبع فورًا على طابعة التطبيق المحفوظة
-      ..addJavaScriptChannel('LfeenPrint', onMessageReceived: (m) => _print(m.message))
-      ..setNavigationDelegate(
+      // الصفحة تعرف أنها داخل التطبيق: نقطة البيع لا تحوّل إلى إعداد أجهزة المتصفح (BUG-4671)
+      ..addJavaScriptChannel('LfeenApp', onMessageReceived: (_) {});
+    // طباعة المستند من الصفحة (TAS-3779): الفاتورة وورقة التجهيز والبوليصة تُطبع فورًا على طابعة التطبيق المحفوظة،
+    // إن اختار الموظف طابعة لهذا الجهاز (BUG-4671)، وإلا بقيت على طابعة الصندوق في الموقع
+    if (context.read<AppState>().printer.chosen) {
+      _web.addJavaScriptChannel('LfeenPrint', onMessageReceived: (m) => _print(m.message));
+    }
+    _web.setNavigationDelegate(
         NavigationDelegate(
           onProgress: (p) => mounted ? setState(() => _progress = p / 100) : null,
           onPageFinished: (_) async {
@@ -61,6 +79,7 @@ class _WebPageScreenState extends State<WebPageScreen> {
             if (mounted) setState(() => _canBack = back);
           },
           onNavigationRequest: (r) {
+            if (r.isMainFrame && openNativeSell(context, r.url)) return NavigationDecision.prevent;
             final u = Uri.tryParse(r.url);
             if (u == null || u.host.isEmpty || u.host == _host || u.scheme == 'about' || u.scheme == 'data' || u.scheme == 'blob') return NavigationDecision.navigate;
             launchUrl(u, mode: LaunchMode.externalApplication);

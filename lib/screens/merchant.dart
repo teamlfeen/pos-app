@@ -1136,7 +1136,7 @@ class _MoreScreenState extends State<MoreScreen> {
     }
   }
 
-  void _open(String title, String url) => Navigator.of(context).push(
+  void _open(String title, String url) => openNativeSell(context, url) ? null : Navigator.of(context).push(
     CupertinoPageRoute(
       builder: (_) => WebPageScreen(title: title, url: url),
     ),

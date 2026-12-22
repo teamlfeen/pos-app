@@ -75,7 +75,9 @@ class AppState extends ChangeNotifier {
   final Api api;
 
   /// طابعة الجهاز المدمجة (Sunmi)، تُكشف عند التشغيل
-  late final DevicePrinter printer = DevicePrinter(_prefs)..detect();
+  late final DevicePrinter printer = DevicePrinter(_prefs)
+    ..detect()
+    ..onSettings = saveDeviceSettings;
 
   User? user;
   List<Register> registers = [];
@@ -99,6 +101,7 @@ class AppState extends ChangeNotifier {
   Future<void> setTabletTables(bool on) async {
     await _prefs.setBool('tabletTables', on);
     notifyListeners();
+    saveDeviceSettings();
   }
 
   /// قفل الكاشير اللوحي: يبقى مقفلًا بعد إعادة تشغيل التطبيق حتى يُدخل موظف رمزه
@@ -166,6 +169,7 @@ class AppState extends ChangeNotifier {
     sellMode = on;
     _prefs.setBool('sellMode', on);
     notifyListeners();
+    saveDeviceSettings();
   }
 
   // ── وضع شاشة العميل (TAS-3445): الجهاز شاشة للعميل بلا دخول موظف، ويفتح عليها في كل تشغيل ──
@@ -250,6 +254,7 @@ class AppState extends ChangeNotifier {
       try {
         user = await api.me();
         await Future.wait([loadRegisters(), loadMerchant()]);
+        unawaited(restoreDeviceSettings());
         startNotes();
         reportDevice();
         ReceiptRenderer.warm(api.baseUrl);
@@ -281,6 +286,7 @@ class AppState extends ChangeNotifier {
       await _prefs.remove('refresh');
     }
     await Future.wait([loadRegisters(), loadMerchant()]);
+    unawaited(restoreDeviceSettings());
     startNotes();
     reportDevice();
     ReceiptRenderer.warm(api.baseUrl);
@@ -323,6 +329,50 @@ class AppState extends ChangeNotifier {
       final bt = await BluetoothPrinter.state();
       await api.post('/device-info', {...printer.info, if (bt['log'] is List) 'bluetooth_log': bt['log'], 'app_version': version});
       await _prefs.setString('deviceReported', key);
+    } catch (_) {}
+  }
+
+  // ── إعدادات هذا الجهاز على حساب الموظف (BUG-4671): الطابعة ووضع البيع وطاولات اللوحي تعود بعد حذف التطبيق وتثبيته ──
+  static const _deviceKeys = ['printerTarget', 'devicePrinter', 'autoPrint', 'sellMode', 'tabletTables'];
+  Timer? _deviceSave;
+  @visibleForTesting
+  static Duration deviceSaveDelay = const Duration(seconds: 2);
+
+  /// يحفظ الإعداد الحالي بعد ثانيتين من آخر تغيير (التغييرات المتتالية طلب واحد)
+  void saveDeviceSettings() {
+    if (kIsWeb || user == null) return;
+    _deviceSave?.cancel();
+    _deviceSave = Timer(deviceSaveDelay, () async {
+      await printer.detect();
+      if (printer.model.trim().isEmpty || !_deviceKeys.any(_prefs.containsKey)) return;
+      try {
+        await api.put('/device-settings', {
+          'model': printer.model,
+          ...printer.settings(),
+          if (_prefs.containsKey('sellMode')) 'sell_mode': sellMode,
+          if (tabletTables != null) 'tables': tabletTables,
+        });
+      } catch (_) {}
+    });
+  }
+
+  /// جهاز بلا أي إعداد (تثبيت جديد) يأخذ آخر إعداد حُفظ لهذا الطراز على الحساب، وجهاز له إعداده يحفظه
+  Future<void> restoreDeviceSettings() async {
+    if (kIsWeb || user == null) return;
+    if (_deviceKeys.any(_prefs.containsKey)) return saveDeviceSettings();
+    await printer.detect();
+    if (printer.model.trim().isEmpty) return;
+    try {
+      final d = (await api.get('/device-settings', {'model': printer.model}))['data'];
+      if (d is! Map) return;
+      final m = d.cast<String, dynamic>();
+      await printer.restore(m);
+      if (m['sell_mode'] is bool) {
+        sellMode = m['sell_mode'] as bool;
+        await _prefs.setBool('sellMode', sellMode);
+      }
+      if (m['tables'] is bool) await _prefs.setBool('tabletTables', m['tables'] as bool);
+      notifyListeners();
     } catch (_) {}
   }
 

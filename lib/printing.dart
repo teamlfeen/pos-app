@@ -36,13 +36,14 @@ class PrintJob {
 /// الطابعة المختارة لهذا الجهاز (TAS-3385): device = طابعة الجهاز المدمجة (Sunmi أو خدمة الطباعة في أندرويد)،
 /// وnetwork = طابعة إيصالات على الشبكة من إعدادات الطابعات في الموقع (ESC/POS على المنفذ 9100)،
 /// وos = طباعة النظام (AirPrint في iOS ونافذة الطباعة في أندرويد) للورق A4 وأي طابعة يعرفها الجهاز،
-/// وbluetooth = طابعة إيصالات بالبلوتوث في أندرويد (BUG-4551): [address] عنوانها، و[mode] الطريقة التي نجحت آخر مرة (spp/ble/auto)
+/// وbluetooth = طابعة إيصالات بالبلوتوث في أندرويد (BUG-4551): [address] عنوانها، و[mode] الطريقة التي نجحت آخر مرة (spp/ble/auto)،
+/// و[lang] لغة أوامر الطابعة (tspl أو escpos، وnull = حسب الورق: TSPL لملصقات 100 ملم وESC/POS للإيصالات)
 class PrinterTarget {
-  const PrinterTarget(this.kind, {this.id, this.name = '', this.host, this.port = 9100, this.paper = 'thermal80', this.address, this.mode = 'auto'});
+  const PrinterTarget(this.kind, {this.id, this.name = '', this.host, this.port = 9100, this.paper = 'thermal80', this.address, this.mode = 'auto', this.lang});
 
   factory PrinterTarget.fromJson(Map<String, dynamic> j) => PrinterTarget('${j['kind'] ?? 'network'}',
       id: (j['id'] as num?)?.toInt(), name: '${j['name'] ?? ''}', host: j['host'] as String?, port: (j['port'] as num?)?.toInt() ?? 9100, paper: '${j['paper'] ?? 'thermal80'}',
-      address: j['address'] as String?, mode: '${j['mode'] ?? 'auto'}');
+      address: j['address'] as String?, mode: '${j['mode'] ?? 'auto'}', lang: j['lang'] is String ? j['lang'] as String : null);
 
   /// طابعة من GET /printers
   factory PrinterTarget.network(Map<String, dynamic> p) => PrinterTarget.fromJson({...p, 'kind': 'network'});
@@ -55,15 +56,23 @@ class PrinterTarget {
   final String paper;
   final String? address;
   final String mode;
+  final String? lang;
 
   bool get isNetwork => kind == 'network';
+
+  /// أوامر TSPL (معيار طابعات الملصقات: TSC وXprinter وGprinter وأمثالها) بدل ESC/POS، فطابعة الملصقات تتجاهل صورة ESC/POS بصمت
+  /// (بلاغ حسن 23/12: «مقترن وكل شي بس ما يطبع شي»). الافتراضي لورق الملصقات TSPL، ويُبدَّل من الطباعة التجريبية إن لم تخرج الورقة
+  bool get tspl => (lang ?? (paper == 'label100' ? 'tspl' : 'escpos')) == 'tspl';
 
   /// مقاس القالب الذي يُطلب من الخادم لهذه الطابعة
   String get size => switch (kind) { 'os' => 'a4', 'device' => '58', _ => paper == 'a4' ? 'a4' : paper == 'thermal58' ? '58' : paper == 'label100' ? '100' : '80' };
 
-  Map<String, dynamic> toJson() => {'kind': kind, 'id': id, 'name': name, 'host': host, 'port': port, 'paper': paper, 'address': address, 'mode': mode};
+  Map<String, dynamic> toJson() => {'kind': kind, 'id': id, 'name': name, 'host': host, 'port': port, 'paper': paper, 'address': address, 'mode': mode, if (lang != null) 'lang': lang};
 
-  PrinterTarget withMode(String m) => PrinterTarget(kind, id: id, name: name, host: host, port: port, paper: paper, address: address, mode: m);
+  PrinterTarget withMode(String m) => PrinterTarget(kind, id: id, name: name, host: host, port: port, paper: paper, address: address, mode: m, lang: lang);
+
+  /// اللغة الأخرى (TSPL ⇄ ESC/POS)
+  PrinterTarget otherLang() => PrinterTarget(kind, id: id, name: name, host: host, port: port, paper: paper, address: address, mode: mode, lang: tspl ? 'escpos' : 'tspl');
 
   bool same(PrinterTarget o) => kind == o.kind && id == o.id && address == o.address;
 }
@@ -310,7 +319,7 @@ class DevicePrinter extends ChangeNotifier {
       if (issue != null) throw PrinterException(issue);
       if (job.pdf) return await PdfPrint.printJob(job, this, via: target);
       // طابعة شبكة بورق A4 (مكتبية لا ESC/POS) تُطبع من نافذة الطباعة كـ AirPrint
-      if (target.kind == 'network' && job.size != 'a4') return await NetworkPrinter.printJob(job, target.host!, target.port);
+      if (target.kind == 'network' && job.size != 'a4') return await NetworkPrinter.printJob(job, target.host!, target.port, tspl: target.tspl);
       if (target.kind == 'bluetooth' && job.size != 'a4') {
         final t = target;
         final used = await BluetoothPrinter.printJob(job, t);
@@ -342,16 +351,18 @@ class DevicePrinter extends ChangeNotifier {
 /// طابعة إيصالات على الشبكة (TAS-3385): صفحة الإيصال تُحوَّل PDF بعرض المنطقة المطبوعة ثم صورة بدقة الطابعة،
 /// وتُرسل نقطيًا بأوامر ESC/POS على المنفذ 9100 فتطبع العربية والشعار وQR كما في الموقع بلا خطوط في الطابعة
 class NetworkPrinter {
-  static Future<void> printJob(PrintJob job, String host, int port) async => send(host, port, await escpos(job));
+  static Future<void> printJob(PrintJob job, String host, int port, {bool tspl = false}) async => send(host, port, await encode(job, tspl: tspl));
 
   /// الإيصال بأوامر ESC/POS النقطية (للشبكة والبلوتوث)
-  static Future<Uint8List> escpos(PrintJob job) async {
-    final out = BytesBuilder()..add(EscPos.init);
+  static Future<Uint8List> escpos(PrintJob job) => encode(job);
+
+  /// المستند صورةً نقطية بلغة الطابعة: ESC/POS للإيصالات، أو TSPL لطابعات الملصقات ([tspl])
+  static Future<Uint8List> encode(PrintJob job, {bool tspl = false}) async {
+    final pages = <({Uint8List rgba, int width, int rows, int top})>[];
     if (ReceiptRenderer.supported) {
       // أندرويد (BUG-4575): الرسم بعرض [PrintJob.dots] نقطة فعلية كطابعة الجهاز. طباعة WebView إلى PDF (convertHtml)
       // تختلف نتيجتها باختلاف الجهاز: في تابلت HONOR خرج إيصال 80 بنصف عرض الورقة مقصوصًا من اليسار وقبله فراغ طويل
-      final page = await ReceiptRenderer.bitmap(job);
-      out.add(EscPos.raster(page.rgba, page.width, page.rows, from: page.top));
+      pages.add(await ReceiptRenderer.bitmap(job));
     } else {
       final html = await PrintPage.fetch(job.url);
       // convertHtml: WebView النظام يرسم الصفحة كما يطبعها المتصفح (mPDF في الخادم لا يدعم CSS قوالب الإيصال)
@@ -360,8 +371,24 @@ class NetworkPrinter {
       await for (final page in Printing.raster(pdf, dpi: job.dots / (job.mm / 25.4))) {
         final rgba = Uint8List.fromList(page.pixels);
         final rows = ReceiptRenderer.threshold(rgba, page.width, page.height);
-        out.add(EscPos.raster(rgba, page.width, rows, from: ReceiptRenderer.top(rgba, page.width, rows)));
+        pages.add((rgba: rgba, width: page.width, rows: rows, top: ReceiptRenderer.top(rgba, page.width, rows)));
       }
+    }
+    return bytesOf(pages, tspl: tspl);
+  }
+
+  /// صفحات أبيض وأسود بأوامر الطابعة
+  static Uint8List bytesOf(List<({Uint8List rgba, int width, int rows, int top})> pages, {bool tspl = false}) {
+    final out = BytesBuilder();
+    if (tspl) {
+      for (final p in pages) {
+        out.add(Tspl.labels(p.rgba, p.width, p.rows, from: p.top));
+      }
+      return out.takeBytes();
+    }
+    out.add(EscPos.init);
+    for (final p in pages) {
+      out.add(EscPos.raster(p.rgba, p.width, p.rows, from: p.top));
     }
     out.add(EscPos.feedAndCut);
     return out.takeBytes();
@@ -440,10 +467,10 @@ class BluetoothPrinter {
   static Future<String> printJob(PrintJob job, PrinterTarget t) async {
     final clock = Stopwatch()..start();
     unawaited(_channel.invokeMethod('btOpen', {'address': t.address, 'mode': t.mode}).catchError((_) => null));
-    final bytes = await NetworkPrinter.escpos(job);
+    final bytes = await NetworkPrinter.encode(job, tspl: t.tspl);
     final drawn = clock.elapsedMilliseconds;
     final used = await send(t, bytes);
-    log('job ${clock.elapsedMilliseconds}ms: draw=$drawn send=${clock.elapsedMilliseconds - drawn} ${bytes.length}B via $used');
+    log('job ${clock.elapsedMilliseconds}ms: draw=$drawn send=${clock.elapsedMilliseconds - drawn} ${bytes.length}B via $used ${t.tspl ? 'tspl' : 'escpos'}');
     return used;
   }
 
@@ -471,6 +498,36 @@ class BluetoothPrinter {
         'address' => tr('عنوان طابعة البلوتوث غير صحيح. اخترها من جديد في إعداد الطابعة.'),
         _ => trf('تعذّر الاتصال بطابعة البلوتوث «:name». تأكد أنها تعمل وقريبة من الجهاز، وأنها غير متصلة بجهاز آخر.', {'name': name}),
       };
+}
+
+/// أوامر TSPL لطابعات الملصقات: صورة نقطية (BITMAP) على ملصقات 100×150 ملم بدقة 8 نقاط/ملم (203 نقطة/بوصة)،
+/// والمستند الأطول من ملصق يُقسم على ملصقات متتالية. في TSPL البت 1 أبيض والبت 0 يُطبع (عكس ESC/POS)
+class Tspl {
+  static const widthMm = 100, heightMm = 150, dotsPerMm = 8;
+
+  /// الصورة الأضيق من الملصق (الورقة التجريبية بعرض الإيصال) تُوسَّط عليه
+  static Uint8List labels(Uint8List rgba, int w, int rows, {int from = 0}) {
+    final bw = (w + 7) >> 3;
+    final perLabel = heightMm * dotsPerMm;
+    final x0 = max(0, (widthMm * dotsPerMm - w) ~/ 2);
+    final out = BytesBuilder();
+    final ascii = latin1.encoder;
+    var y = from;
+    while (y < rows) {
+      final h = min(perLabel, rows - y);
+      out.add(ascii.convert('SIZE $widthMm mm,$heightMm mm\r\nGAP 2 mm,0 mm\r\nDIRECTION 1,0\r\nREFERENCE 0,0\r\nDENSITY 10\r\nCLS\r\nBITMAP $x0,0,$bw,$h,0,'));
+      final data = Uint8List(bw * h)..fillRange(0, bw * h, 0xff);
+      for (var r = 0; r < h; r++) {
+        for (var x = 0; x < w; x++) {
+          if (rgba[((y + r) * w + x) * 4] < 128) data[r * bw + (x >> 3)] &= ~(0x80 >> (x & 7)) & 0xff;
+        }
+      }
+      out.add(data);
+      out.add(ascii.convert('\r\nPRINT 1,1\r\n'));
+      y += h;
+    }
+    return out.takeBytes();
+  }
 }
 
 /// أوامر ESC/POS للطباعة النقطية
@@ -583,12 +640,7 @@ class PdfPrint {
       await SunmiPrinter.cutPaper();
       return;
     }
-    final out = BytesBuilder()..add(EscPos.init);
-    for (final p in pages) {
-      out.add(EscPos.raster(p.rgba, p.width, p.rows, from: p.top));
-    }
-    out.add(EscPos.feedAndCut);
-    final bytes = out.takeBytes();
+    final bytes = NetworkPrinter.bytesOf([for (final p in pages) (rgba: p.rgba, width: p.width, rows: p.rows, top: p.top)], tspl: t.tspl);
     if (t.kind == 'bluetooth') {
       final used = await BluetoothPrinter.send(t, bytes);
       if (used != t.mode) printer.remember(t, used);

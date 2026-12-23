@@ -110,7 +110,7 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
               for (final p in _network ?? const <PrinterTarget>[])
                 option(PrinterTarget.fromJson({...p.toJson(), 'paper': 'label100'}), Icons.lan_outlined, p.name, '${p.host}:${p.port} · ${_paper('label100')}'),
               if (BluetoothPrinter.supported) ...[
-                if (label?.kind == 'bluetooth') option(label, Icons.bluetooth_rounded, label!.name.isEmpty ? '${label.address}' : label.name, '${tr('بلوتوث')} · ${_paper(label.paper)}'),
+                if (label?.kind == 'bluetooth') option(label, Icons.bluetooth_rounded, label!.name.isEmpty ? '\u2066${label.address}\u2069' : label.name, '${tr('بلوتوث')} · ${_paper(label.paper)} · ${label.tspl ? 'TSPL' : 'ESC/POS'}'),
                 ListTile(
                   leading: const Icon(Icons.bluetooth_searching_rounded),
                   title: Text(label?.kind == 'bluetooth' ? tr('تغيير طابعة البوليصات') : tr('طابعة ملصقات بلوتوث')),
@@ -127,16 +127,52 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
           OutlinedButton.icon(
             onPressed: printer.busy || app.register == null
                 ? null
-                : () async {
-                    final ok = await printWithFeedback(context, () => app.printOnDevice('test', app.register!.key, via: label));
-                    if (ok && mounted) toast(context, tr('طُبعت الورقة التجريبية.'));
-                  },
+                : () => _labelTest(app, label),
             icon: const Icon(Icons.local_shipping_outlined),
             label: Text(tr('طباعة تجريبية على طابعة البوليصات')),
           ),
         ],
       ],
     );
+  }
+
+  /// طابعات الملصقات تختلف في لغة أوامرها (TSPL أو ESC/POS) ولا ترد بما تفهمه: بعد الورقة التجريبية يؤكد الموظف أنها خرجت،
+  /// وإلا تتحول الطابعة إلى اللغة الأخرى وتُعاد الورقة، فتعمل أي طابعة دون أن يعرف أحد لغتها
+  Future<void> _labelTest(AppState app, PrinterTarget label) async {
+    var t = label;
+    for (var round = 0; round < 2; round++) {
+      final ok = await printWithFeedback(context, () => app.printOnDevice('test', app.register!.key, via: t));
+      if (!ok || !mounted) return;
+      final out = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(tr('هل خرجت الورقة التجريبية؟')),
+          content: Text(round == 0 ? tr('أُرسلت إلى طابعة البوليصات. إن لم يخرج شيء نجرّب لغة أوامر أخرى تفهمها طابعتك.') : tr('جرّبنا لغة الأوامر الأخرى. هل خرجت الورقة الآن؟')),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('لم يخرج شيء'))),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('خرجت'))),
+          ],
+        ),
+      );
+      if (!mounted || out == null) return;
+      if (out) {
+        toast(context, tr('طابعة البوليصات جاهزة.'));
+        return;
+      }
+      t = t.otherLang();
+      app.printer.labelTarget = t;
+    }
+    if (mounted) {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          icon: const Icon(Icons.print_disabled_rounded),
+          title: Text(tr('لم تخرج الورقة بلغتي الأوامر')),
+          content: Text(tr('تأكد أن في الطابعة ملصقات وأن ضوءها أخضر، ثم اضغط زر التغذية فيها مرة حتى تتعرف على الملصق، وأعد الطباعة التجريبية.')),
+          actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('حسنًا')))],
+        ),
+      );
+    }
   }
 
   Future<void> _check() async {
@@ -209,7 +245,7 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
                       subtitle: Text(tr('أضفها من الإعدادات ← الطابعات في لوحة التحكم بنوع «طابعة شبكة (IP)».')),
                     ),
                   if (BluetoothPrinter.supported) ...[
-                    if (target.kind == 'bluetooth') _option(target, Icons.bluetooth_rounded, target.name.isEmpty ? '${target.address}' : target.name, '${tr('بلوتوث')} · ${_paper(target.paper)}'),
+                    if (target.kind == 'bluetooth') _option(target, Icons.bluetooth_rounded, target.name.isEmpty ? '\u2066${target.address}\u2069' : target.name, '${tr('بلوتوث')} · ${_paper(target.paper)}'),
                     ListTile(
                       leading: const Icon(Icons.bluetooth_searching_rounded),
                       title: Text(target.kind == 'bluetooth' ? tr('تغيير طابعة البلوتوث') : tr('طابعة بلوتوث')),
@@ -481,7 +517,7 @@ class _BluetoothPickerSheetState extends State<BluetoothPickerSheet> {
                       ListTile(
                         leading: Icon(d['printer'] == true ? Icons.print_rounded : Icons.bluetooth_rounded),
                         title: Text('${d['name']}'.isEmpty ? tr('جهاز بلا اسم') : '${d['name']}'),
-                        subtitle: Text(['${d['address']}', if (d['bonded'] == true) tr('مقترن') else tr('قريب'), if (d['type'] == 'ble') 'BLE'].join(' · ')),
+                        subtitle: Text(['\u2066${d['address']}\u2069', if (d['bonded'] == true) tr('مقترن') else tr('قريب'), if (d['type'] == 'ble') 'BLE'].join(' · ')),
                         trailing: const Icon(Icons.chevron_right_rounded),
                         onTap: () => _pick(d),
                       ),

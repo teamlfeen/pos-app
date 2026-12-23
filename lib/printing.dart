@@ -479,11 +479,18 @@ class BluetoothPrinter {
     if (supported) unawaited(_channel.invokeMethod('btLog', line).catchError((_) => null));
   }
 
+  /// بايت في الثانية لطابعات 58 (BUG-4901): الصغيرة منها ذاكرتها محدودة ولا تطبّق تحكم التدفق، فإن وصلها الإيصال
+  /// أسرع مما تطبع ضاعت أوامر الصورة وخرج ورق طويل بلا محتوى. 16 ك.ب/ث أبطأ من طباعة أي طابعة 58 لسطور حبر كاملة
+  /// (48 بايتًا للسطر، 8 أسطر للملم)، والفراغ الأبيض يُرسل مضغوطًا فلا يبطؤ. طابعات 80 بلا تمهّل كما كانت
+  static const rate58 = 16000;
+
+  static int rateFor(PrinterTarget t) => !t.tspl && t.size == '58' ? rate58 : 0;
+
   static Future<String> send(PrinterTarget t, Uint8List bytes) async {
     try {
       // حد أعلى للانتظار: طابعة لا ترد لا تُبقي «جارٍ الطباعة» بلا نهاية
       return await _channel
-              .invokeMethod<String>('btSend', {'address': t.address, 'bytes': bytes, 'mode': t.mode})
+              .invokeMethod<String>('btSend', {'address': t.address, 'bytes': bytes, 'mode': t.mode, 'rate': rateFor(t)})
               .timeout(const Duration(seconds: 75), onTimeout: () => throw PrinterException(message('timeout', t.name))) ??
           t.mode;
     } on PlatformException catch (e) {
@@ -496,6 +503,8 @@ class BluetoothPrinter {
         'off' => tr('البلوتوث مغلق في الجهاز. شغّله ثم أعد المحاولة.'),
         'unsupported' => tr('هذا الجهاز لا يدعم البلوتوث.'),
         'address' => tr('عنوان طابعة البلوتوث غير صحيح. اخترها من جديد في إعداد الطابعة.'),
+        // لا يُعاد الإرسال تلقائيًا حتى لا يخرج الإيصال مرتين أو ورق بلا فائدة (BUG-4901)
+        'partial' => trf('انقطع الاتصال بطابعة البلوتوث «:name» أثناء الطباعة. تأكد أنها تعمل ثم أعد الطباعة.', {'name': name}),
         _ => trf('تعذّر الاتصال بطابعة البلوتوث «:name». تأكد أنها تعمل وقريبة من الجهاز، وأنها غير متصلة بجهاز آخر.', {'name': name}),
       };
 }

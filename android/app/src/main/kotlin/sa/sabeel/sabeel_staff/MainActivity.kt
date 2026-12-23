@@ -157,6 +157,7 @@ class MainActivity : FlutterActivity() {
                 call.argument<String>("address") ?: return result.error("args", "address", null),
                 call.argument<ByteArray>("bytes") ?: return result.error("args", "bytes", null),
                 call.argument<String>("mode") ?: "auto",
+                call.argument<Int>("rate") ?: 0,
                 result,
             )
             // TAS-3706: الاتصال بالطابعة في أثناء رسم الإيصال، وزمن مراحل الطباعة في سجل الطابعة

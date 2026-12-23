@@ -148,7 +148,11 @@ object BluetoothPrinters {
      * يرسل [bytes] إلى الطابعة [address] في خيط خلفي. [mode]: spp أو ble أو auto (حسب نوع الجهاز، وBLE بديلًا للمزدوج).
      * يرد بالطريقة التي نجحت (spp/ble) ليحفظها التطبيق ويبدأ بها في المرة القادمة.
      */
-    fun send(context: Context, address: String, bytes: ByteArray, mode: String, result: MethodChannel.Result) {
+    /**
+     * [rate] بايت في الثانية (0 = بلا تمهّل): طابعات 58 الصغيرة ذاكرتها محدودة ولا تطبّق تحكم التدفق، فإذا وصلها الإيصال
+     * أسرع مما تطبع ضاعت أوامر الصورة وطبعت بياناتها أسطرًا فارغة طويلة (BUG-4901)
+     */
+    fun send(context: Context, address: String, bytes: ByteArray, mode: String, rate: Int, result: MethodChannel.Result) {
         fun reply(ok: String?, code: String?, msg: String?) {
             main.post { if (ok != null) result.success(ok) else result.error(code ?: "connect", msg, logLines()) }
         }
@@ -183,7 +187,7 @@ object BluetoothPrinters {
                     log("sent via $m")
                     reply(m, null, null)
                 }
-                val error = if (m == "spp") sendSpp(d, bytes, sent) else sendBle(context, d, bytes, sent)
+                val error = if (m == "spp") sendSpp(d, bytes, rate, sent) else sendBle(context, d, bytes, sent)
                 if (error == null) {
                     log("ok via $m")
                     if (!replied) reply(m, null, null)
@@ -191,6 +195,9 @@ object BluetoothPrinters {
                 }
                 // خطأ بعد الإرسال (عند الإغلاق): وصلت البيانات ورُدّ بالنجاح
                 if (replied) return@execute
+                // انقطع الاتصال بعد أن وصل جزء من الإيصال (أُطفئت الطابعة مثلًا): لا يُعاد الإرسال بطريقة أخرى،
+                // فالطابعة تكمل ما وصلها وإعادة الإيصال كله تُخرج ورقًا بلا فائدة بعد تشغيلها (BUG-4901)
+                if (error.startsWith(PARTIAL)) return@execute reply(null, "partial", error)
                 last = error
             }
             reply(null, "connect", last)
@@ -198,6 +205,9 @@ object BluetoothPrinters {
     }
 
     private val queue = Executors.newSingleThreadExecutor()
+
+    /** بادئة خطأ الإرسال الجزئي: وصل جزء من الإيصال إلى الطابعة */
+    private const val PARTIAL = "partial: "
 
     /** اتصال SPP فُتح في أثناء رسم الإيصال ([open])، يُستخدم في الإرسال التالي للطابعة نفسها. يُقرأ ويُكتب على خيط [queue] فقط */
     private class Opened(val address: String, val way: String, val socket: BluetoothSocket)
@@ -259,7 +269,10 @@ object BluetoothPrinters {
         }
     }
 
-    private fun sendSpp(d: BluetoothDevice, bytes: ByteArray, sent: () -> Unit): String? {
+    /** انقطاع بعد كتابة [written] بايت من الإيصال */
+    private class PartialWrite(val written: Int, cause: Exception) : java.io.IOException(cause.message, cause)
+
+    private fun sendSpp(d: BluetoothDevice, bytes: ByteArray, rate: Int, sent: () -> Unit): String? {
         var last = "spp failed"
         // اتصال فُتح مسبقًا مع الرسم: يُكتب فيه مباشرة، وإن انقطع يُتصل من جديد بالطرق المعتادة
         val o = opened?.takeIf { it.address == d.address }
@@ -267,8 +280,10 @@ object BluetoothPrinters {
         if (o != null) {
             try {
                 if (!o.socket.isConnected) throw java.io.IOException("not connected")
-                write(o.socket, bytes, "spp/${o.way} (opened)", sent)
+                write(o.socket, bytes, "spp/${o.way} (opened)", rate, sent)
                 return null
+            } catch (e: PartialWrite) {
+                return "${PARTIAL}spp/${o.way} (opened) ${e.written}/${bytes.size}B: ${e.message ?: ""}".also { log(it) }
             } catch (e: Exception) {
                 last = "spp/${o.way} (opened): ${e.javaClass.simpleName} ${e.message ?: ""}"
                 log(last)
@@ -284,8 +299,10 @@ object BluetoothPrinters {
                 socket.connect()
                 worked[d.address] = name
                 log("spp/$name connect ${System.currentTimeMillis() - started}ms")
-                write(socket, bytes, "spp/$name", sent)
+                write(socket, bytes, "spp/$name", rate, sent)
                 return null
+            } catch (e: PartialWrite) {
+                return "${PARTIAL}spp/$name ${e.written}/${bytes.size}B: ${e.message ?: ""}".also { log(it) }
             } catch (e: Exception) {
                 last = "spp/$name: ${e.javaClass.simpleName} ${e.message ?: ""}"
                 log(last)
@@ -296,17 +313,28 @@ object BluetoothPrinters {
         return last
     }
 
-    private fun write(socket: BluetoothSocket, bytes: ByteArray, way: String, sent: () -> Unit) {
+    private fun write(socket: BluetoothSocket, bytes: ByteArray, way: String, rate: Int, sent: () -> Unit) {
         val started = System.currentTimeMillis()
         val out = socket.outputStream
+        // بتمهّل: أجزاء صغيرة لا يتجاوز مجموعها [rate] بايتًا في الثانية
+        val size = if (rate > 0) 256 else 1024
         var i = 0
-        while (i < bytes.size) {
-            val n = minOf(1024, bytes.size - i)
-            out.write(bytes, i, n)
-            i += n
+        try {
+            while (i < bytes.size) {
+                val n = minOf(size, bytes.size - i)
+                out.write(bytes, i, n)
+                i += n
+                if (rate > 0) {
+                    val due = i * 1000L / rate - (System.currentTimeMillis() - started)
+                    if (due > 0) Thread.sleep(due)
+                }
+            }
+            out.flush()
+        } catch (e: Exception) {
+            if (i > 0) throw PartialWrite(i, e)
+            throw e
         }
-        out.flush()
-        log("$way write ${bytes.size}B ${System.currentTimeMillis() - started}ms")
+        log("$way write ${bytes.size}B ${System.currentTimeMillis() - started}ms rate=$rate")
         sent()
         // طابعات كثيرة تُسقط ما في ذاكرتها إن أُغلق الاتصال فورًا
         Thread.sleep(minOf(4000L, 600L + bytes.size / 20))
@@ -384,12 +412,14 @@ object BluetoothPrinters {
                 }
                 if (!ok) {
                     // المكدس مشغول: ننتظر قليلًا ونعيد المحاولة
-                    if (++busy > 100) return "ble write: busy".also { log(it) }
+                    if (++busy > 100) return "${if (i > 0) PARTIAL else ""}ble write $i/${bytes.size}B: busy".also { log(it) }
                     Thread.sleep(20)
                     continue
                 }
                 busy = 0
-                if (!written.await(5, TimeUnit.SECONDS) || status.isNotEmpty()) return "ble write: ${status.ifEmpty { "timeout" }}".also { log(it) }
+                if (!written.await(5, TimeUnit.SECONDS) || status.isNotEmpty()) {
+                    return "${if (i > 0) PARTIAL else ""}ble write $i/${bytes.size}B: ${status.ifEmpty { "timeout" }}".also { log(it) }
+                }
                 i += part.size
             }
             log("ble write ${bytes.size}B ${System.currentTimeMillis() - writing}ms")

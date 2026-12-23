@@ -60,6 +60,35 @@ void main() {
     expect(() => BluetoothPrinter.send(bad, Uint8List(1)), throwsA(isA<PrinterException>()));
   });
 
+  test('a 58 mm receipt is sent paced and a cut connection mid-receipt is not retried (BUG-4901)', () async {
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final rates = <int>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method != 'btSend') return null;
+      rates.add(call.arguments['rate'] as int);
+      if (call.arguments['address'] == 'cut') {
+        throw PlatformException(code: 'partial', message: 'partial: spp/secure 2048/9000B: Broken pipe');
+      }
+      return 'spp';
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    const p58 = PrinterTarget('bluetooth', name: 'Q199', address: 'aa', mode: 'spp', paper: 'thermal58');
+    const p80 = PrinterTarget('bluetooth', name: 'TA', address: 'aa', mode: 'spp', paper: 'thermal80');
+    const label = PrinterTarget('bluetooth', name: 'L', address: 'aa', mode: 'spp', paper: 'label100');
+    await BluetoothPrinter.send(p58, Uint8List(4));
+    await BluetoothPrinter.send(p80, Uint8List(4));
+    await BluetoothPrinter.send(label, Uint8List(4));
+    expect(rates, [BluetoothPrinter.rate58, 0, 0]);
+
+    const cut = PrinterTarget('bluetooth', name: 'Q199', address: 'cut', mode: 'spp', paper: 'thermal58');
+    await expectLater(
+      () => BluetoothPrinter.send(cut, Uint8List(4)),
+      throwsA(isA<PrinterException>().having((e) => e.message, 'message', contains('أثناء الطباعة'))),
+    );
+    expect(kEnGeneral['انقطع الاتصال بطابعة البلوتوث «:name» أثناء الطباعة. تأكد أنها تعمل ثم أعد الطباعة.'], isNotNull);
+  });
+
   group('print delay (TAS-3706)', () {
     setUp(() => debugDefaultTargetPlatformOverride = TargetPlatform.android);
     tearDown(() => debugDefaultTargetPlatformOverride = null);

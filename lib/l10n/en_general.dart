@@ -317,6 +317,7 @@ const kEnGeneral = <String, String>{
   'البلوتوث مغلق في الجهاز. شغّله ثم أعد المحاولة.': 'Bluetooth is off on this device. Turn it on and try again.',
   'عنوان طابعة البلوتوث غير صحيح. اخترها من جديد في إعداد الطابعة.': 'The Bluetooth printer address is not valid. Choose it again in the printer settings.',
   'تعذّر الاتصال بطابعة البلوتوث «:name». تأكد أنها تعمل وقريبة من الجهاز، وأنها غير متصلة بجهاز آخر.': 'Could not connect to the Bluetooth printer ":name". Make sure it is on, close to the device, and not connected to another device.',
+  'انقطع الاتصال بطابعة البلوتوث «:name» أثناء الطباعة. تأكد أنها تعمل ثم أعد الطباعة.': 'The connection to the Bluetooth printer ":name" was lost while printing. Make sure it is on, then print again.',
   'عرض ورق الطابعة': 'Printer paper width',
   'لا توجد أجهزة مقترنة. شغّل الطابعة ثم ابحث عنها، أو اقرنها من إعدادات البلوتوث في الجهاز.': 'No paired devices. Turn the printer on and search for it, or pair it from the device Bluetooth settings.',
   'جهاز بلا اسم': 'Unnamed device',

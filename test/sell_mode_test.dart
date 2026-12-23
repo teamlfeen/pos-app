@@ -20,7 +20,7 @@ const _order = {
   'invoice': null, 'awb': 'SPL-3840', 'carrier': 'سبل', 'url': 'https://pos.test/online-orders/abcdefghij0123456789',
 };
 
-/// تفاصيل الطلب للشاشة الأصلية (GET /pos/store-orders/<key>)
+/// تفاصيل الطلب للشاشة الأصلية (`GET /pos/store-orders/<key>`)
 final _detail = {
   ..._order, 'branch': 'جازان', 'created_at': '2026-12-22 19:10', 'customer': {'name': 'سارة', 'phone': '0551112233'}, 'address': 'جدة — حي الروضة', 'map': null, 'notes': null,
   'items': [{'name': 'شاحن سيارة', 'unit': null, 'quantity': 2, 'price': 35, 'total': 70, 'options': [], 'note': null}],

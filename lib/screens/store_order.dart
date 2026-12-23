@@ -43,6 +43,12 @@ class _StoreOrderScreenState extends State<StoreOrderScreen> {
 
   void _print(String kind, String key) {
     final app = context.read<AppState>();
+    // فاتورة التوصيل للعميل على جهاز فيه طابعة ملصقات وحدها (جوال حسن 23/12): تُطبع عليها بدل ألا تُطبع
+    final label = app.printer.labelTarget;
+    if (kind == 'invoice' && !app.printer.readyFor('invoice') && label != null && app.printer.readyFor('waybill')) {
+      printWithFeedback(context, () => app.printOnDevice(kind, key, via: label));
+      return;
+    }
     if (!app.printer.readyFor(kind)) {
       needPrinter(context, kind);
       return;
@@ -63,7 +69,7 @@ class _StoreOrderScreenState extends State<StoreOrderScreen> {
         if (reason == null) return;
         body = {'reason': reason};
       case 'payment':
-        body = await _payment();
+        body = await _payment(a);
         if (body == null) return;
     }
     if (a['confirm'] != null && mounted) {
@@ -90,7 +96,9 @@ class _StoreOrderScreenState extends State<StoreOrderScreen> {
       final invoice = _o!['invoice'] as Map?;
       final app = context.read<AppState>();
       if (r['print'] == 'waybill' && app.printer.readyFor('waybill')) _print('waybill', widget.orderKey);
-      if (r['print'] == 'invoice' && invoice != null && app.printer.readyFor('invoice')) _print('invoice', '${invoice['key']}');
+      if (r['print'] == 'invoice' && invoice != null && (app.printer.readyFor('invoice') || (app.printer.labelTarget != null && app.printer.readyFor('waybill')))) {
+        _print('invoice', '${invoice['key']}');
+      }
     } on ApiException catch (e) {
       if (mounted) toast(context, e.message);
     } finally {
@@ -120,8 +128,8 @@ class _StoreOrderScreenState extends State<StoreOrderScreen> {
     );
   }
 
-  /// التحصيل في صندوق الفرع: الباقي على العميل نقدًا أو بالشبكة
-  Future<Map<String, dynamic>?> _payment() {
+  /// التحصيل في صندوق الفرع: الباقي على العميل نقدًا أو بالشبكة، والمدفوع في المتجر تصدر فاتورته وتُطبع بلا تحصيل
+  Future<Map<String, dynamic>?> _payment(Map<String, dynamic> a) {
     final o = _o!;
     final registers = (o['registers'] as List).cast<Map>();
     final terminals = (o['terminals'] as List).cast<Map>();
@@ -142,9 +150,9 @@ class _StoreOrderScreenState extends State<StoreOrderScreen> {
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Text(tr('التحصيل وإصدار الفاتورة'), style: Theme.of(ctx).textTheme.titleLarge),
+              Text(due > 0 ? tr('التحصيل وإصدار الفاتورة') : '${a['label']}', style: Theme.of(ctx).textTheme.titleLarge),
               const SizedBox(height: 4),
-              Text(due > 0 ? trf('المطلوب من العميل: :amount', {'amount': money(due)}) : tr('الطلب مدفوع في المتجر، وتصدر فاتورته الآن.')),
+              Text(due > 0 ? trf('المطلوب من العميل: :amount', {'amount': money(due)}) : tr('الطلب مدفوع في المتجر، فلا تحصيل. تصدر فاتورته الآن وتُطبع للعميل.')),
               const SizedBox(height: 12),
               if (registers.length > 1)
                 DropdownButtonFormField(
@@ -175,8 +183,8 @@ class _StoreOrderScreenState extends State<StoreOrderScreen> {
               ],
               const SizedBox(height: 16),
               FilledButton(
-                onPressed: () => Navigator.pop(ctx, {'cash_register_id': register, 'method': method, if (method == 'card') 'payment_terminal_id': terminal}),
-                child: Text(tr('تم التسليم وإصدار الفاتورة')),
+                onPressed: () => Navigator.pop(ctx, {'cash_register_id': register, if (due > 0) 'method': method, if (due > 0 && method == 'card') 'payment_terminal_id': terminal}),
+                child: Text(due > 0 ? tr('تم التسليم وإصدار الفاتورة') : '${a['label']}'),
               ),
             ]),
           ),

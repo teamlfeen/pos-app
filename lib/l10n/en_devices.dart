@@ -104,7 +104,7 @@ const kEnDevices = <String, String>{
   'التكلفة': 'Cost',
   'الشحن: :name': 'Shipping: :name',
   'الصنف غير متوفر حاليًا': 'The item is currently unavailable',
-  'الطلب مدفوع في المتجر، وتصدر فاتورته الآن.': 'The order was paid in the store; its invoice is issued now.',
+  'الطلب مدفوع في المتجر، فلا تحصيل. تصدر فاتورته الآن وتُطبع للعميل.': 'The order was paid in the store, so nothing to collect. Its invoice is issued now and printed for the customer.',
   'العنوان خارج نطاق التوصيل': 'The address is outside the delivery area',
   'المجموع': 'Subtotal',
   'المطلوب عند التسليم': 'Due on delivery',

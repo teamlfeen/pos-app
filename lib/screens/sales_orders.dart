@@ -10,7 +10,7 @@ import '../widgets.dart';
 import 'checkout.dart';
 import 'pos_invoices.dart';
 import 'printer_settings.dart';
-import 'web_page.dart';
+import 'store_order.dart';
 import '../l10n.dart';
 
 /// «طلباتي» في وضع البيع (TAS-3840): فواتير الصندوق وطلبات المتجر الإلكتروني في مكان واحد،
@@ -141,17 +141,20 @@ class _StoreOrderCard extends StatelessWidget {
     final busy = app.printer.busy;
     final fresh = o['status'] == 'new';
     // كل مستند على طابعته (البوليصة على طابعة البوليصات): بلا طابعة جاهزة يُعرض إعدادها بدل صفحة الويب
-    void print(String kind, String key) => app.printer.readyFor(kind) ? printWithFeedback(context, () => app.printOnDevice(kind, key)) : _needPrinter(context, kind);
+    void print(String kind, String key) => app.printer.readyFor(kind) ? printWithFeedback(context, () => app.printOnDevice(kind, key)) : needPrinter(context, kind);
+    // الطلب شاشة أصلية في التطبيق لا صفحة متصفح (طلب حسن 23/12)
     Future<void> open() async {
-      await openWebPage(context, '${o['number']}', '${o['url']}');
+      await Navigator.push(context, MaterialPageRoute(builder: (_) => StoreOrderScreen(orderKey: '${o['key']}', number: '${o['number']}')));
       onChanged();
     }
 
-    // الطباعة من البطاقة نفسها كالفواتير، وصفحة الطلب في الموقع من «تفاصيل الطلب» فقط
+    // الطباعة من البطاقة نفسها كالفواتير، والطلب كاملًا وإجراءاته بالضغط عليه
     return Card(
       key: Key('store-order-${o['key']}'),
       clipBehavior: Clip.antiAlias,
-      child: Padding(
+      child: InkWell(
+        onTap: open,
+        child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Row(children: [
@@ -190,16 +193,17 @@ class _StoreOrderCard extends StatelessWidget {
               if (invoice != null)
                 TextButton.icon(onPressed: busy ? null : () => print('invoice', '${invoice['key']}'), icon: const Icon(Icons.receipt_long_outlined, size: 18), label: Text(tr('الفاتورة'))),
               TextButton.icon(onPressed: busy ? null : () => print('pick-list', '${o['key']}'), icon: const Icon(Icons.checklist_rounded, size: 18), label: Text(tr('قائمة التجهيز'))),
-              TextButton.icon(onPressed: open, icon: const Icon(Icons.open_in_new_rounded, size: 18), label: Text(tr('تفاصيل الطلب'))),
+              TextButton.icon(onPressed: open, icon: const Icon(Icons.chevron_left_rounded, size: 18), label: Text(tr('تفاصيل الطلب'))),
             ]),
           ]),
         ),
+      ),
     );
   }
 }
 
 /// لا طابعة جاهزة لهذا المستند: إعدادها في خطوة واحدة، والطباعة بعدها من الزر نفسه
-Future<void> _needPrinter(BuildContext context, String kind) => showDialog<void>(
+Future<void> needPrinter(BuildContext context, String kind) => showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
         icon: const Icon(Icons.print_disabled_rounded),

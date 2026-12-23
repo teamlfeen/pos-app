@@ -99,7 +99,7 @@ void main() {
       expect(await BluetoothPrinter.printJob(PrintJob('https://pos.lfeen.com/device-print/x', dots: 576, mm: 72, size: '80'), t), 'spp');
       await Future<void>.delayed(Duration.zero);
       expect(calls.take(3), ['btOpen', 'render', 'btSend']);
-      expect(logs.single, matches(RegExp(r'^job \d+ms: draw=\d+ send=\d+ \d+B via spp$')));
+      expect(logs.single, matches(RegExp(r'^job \d+ms: draw=\d+ send=\d+ \d+B via spp (escpos|tspl)$')));
     });
 
     test('after login the receipt fonts of the same server are loaded once, and a bad server is ignored', () async {

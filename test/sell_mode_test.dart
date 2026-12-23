@@ -20,6 +20,19 @@ const _order = {
   'invoice': null, 'awb': 'SPL-3840', 'carrier': 'سبل', 'url': 'https://pos.test/online-orders/abcdefghij0123456789',
 };
 
+/// تفاصيل الطلب للشاشة الأصلية (GET /pos/store-orders/<key>)
+final _detail = {
+  ..._order, 'branch': 'جازان', 'created_at': '2026-12-22 19:10', 'customer': {'name': 'سارة', 'phone': '0551112233'}, 'address': 'جدة — حي الروضة', 'map': null, 'notes': null,
+  'items': [{'name': 'شاحن سيارة', 'unit': null, 'quantity': 2, 'price': 35, 'total': 70, 'options': [], 'note': null}],
+  'subtotal': 70, 'delivery_fee': 0, 'due': 70,
+  'shipping': {'carrier': 'سبل', 'service': null, 'awb': 'SPL-3840', 'status': 'أُنشئت البوليصة', 'cost': 18.98, 'tracking_url': null, 'events': []},
+  'actions': [
+    {'key': 'collect', 'label': 'تحصيل وإصدار الفاتورة', 'style': 'primary', 'input': 'payment'},
+    {'key': 'cancel', 'label': 'إلغاء الطلب', 'style': 'danger', 'input': 'reason'},
+  ],
+  'registers': [{'id': 5, 'name': 'صندوق 1'}], 'terminals': [],
+};
+
 /// TAS-3840: من يبيع يبدأ بالبيع، وشريط سفلي بخمسة خيارات، و«طلباتي» فيها طلبات المتجر، والبوليصة على طابعة البوليصات
 Future<(AppState, List<String>)> _app(WidgetTester t, {Map<String, Object> prefs = const {}}) async {
   SharedPreferences.setMockInitialValues({'token': 't', 'refresh': 'r', ...prefs});
@@ -53,6 +66,11 @@ Future<(AppState, List<String>)> _app(WidgetTester t, {Map<String, Object> prefs
               {'key': 'cancelled', 'label': 'ملغاة', 'count': 0},
             ],
             'items': [_order], 'more': false, 'page': 1,
+          }),
+        '/api/v1/pos/store-orders/abcdefghij0123456789' => _json({'data': _detail}),
+        '/api/v1/pos/store-orders/abcdefghij0123456789/collect' => _json({
+            'message': 'تم التسليم وصدرت الفاتورة.', 'print': 'invoice',
+            'data': {..._detail, 'status_label': 'مكتمل', 'actions': [], 'invoice': {'key': 'inv0000000000000000a', 'number': 'INV-1-000040'}},
           }),
         final p when p.startsWith('/api/v1/print/') => _json({'data': {'url': 'https://pos.test/p', 'dots': 800, 'mm': 100, 'size': req.url.queryParameters['size'] ?? '58', 'pdf': false}}),
         '/api/v1/registers/5/session' => _json({'data': {'session': null, 'can_open': true}}),
@@ -148,10 +166,6 @@ void main() {
     await t.tap(find.text('طلبات المتجر'));
     await t.pumpAndSettle(const Duration(milliseconds: 100));
 
-    await t.tap(find.textContaining('WEB-MAIN-000031'));
-    await t.pump(const Duration(milliseconds: 100));
-    expect(seen.where((s) => s.contains('web-session')), isEmpty);
-
     await t.tap(find.text('البوليصة'));
     await t.pump(const Duration(milliseconds: 100));
     expect(seen, contains('GET /api/v1/print/waybill/abcdefghij0123456789?size=100'));
@@ -164,6 +178,39 @@ void main() {
     expect(seen.where((s) => s.contains('/print/pick-list/')), isEmpty);
     await t.tap(find.text('إلغاء'));
     await t.pump(const Duration(seconds: 10)); // التنبيهات وحفظ إعداد الجهاز
+    app.stopNotes();
+  });
+
+  testWidgets('الطلب شاشة أصلية لا صفحة متصفح: الأصناف والشحنة والبوليصة، والتحصيل منها', (t) async {
+    final (app, seen) = await _app(t, prefs: {
+      'labelTarget': jsonEncode(const PrinterTarget('bluetooth', name: 'BlueTooth Printer', address: '66:32:F9:27:65:47', paper: 'label100').toJson()),
+    });
+    final jobs = <String>[];
+    app.printer.runner = (job) async => jobs.add(job.size);
+    await t.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('طلباتي')));
+    await t.pump(const Duration(milliseconds: 100));
+    await t.tap(find.text('طلبات المتجر'));
+    await t.pumpAndSettle(const Duration(milliseconds: 100));
+
+    await t.tap(find.textContaining('WEB-MAIN-000031'));
+    await t.pumpAndSettle(const Duration(milliseconds: 100));
+    expect(seen, contains('GET /api/v1/pos/store-orders/abcdefghij0123456789'));
+    expect(seen.where((s) => s.contains('web-session')), isEmpty);
+    expect(find.text('شاحن سيارة'), findsOneWidget);
+    expect(find.textContaining('SPL-3840'), findsWidgets);
+
+    await t.tap(find.byKey(const Key('order-waybill')));
+    await t.pump(const Duration(milliseconds: 100));
+    expect(jobs, ['100']);
+
+    await t.tap(find.byKey(const Key('order-action-collect')));
+    await t.pumpAndSettle(const Duration(milliseconds: 100));
+    await t.tap(find.text('تم التسليم وإصدار الفاتورة'));
+    await t.pumpAndSettle(const Duration(milliseconds: 100));
+    expect(seen, contains('POST /api/v1/pos/store-orders/abcdefghij0123456789/collect'));
+    expect(find.textContaining('INV-1-000040'), findsOneWidget);
+    expect(find.byKey(const Key('order-action-collect')), findsNothing);
+    await t.pump(const Duration(seconds: 10));
     app.stopNotes();
   });
 }

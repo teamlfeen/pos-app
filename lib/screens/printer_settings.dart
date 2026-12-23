@@ -110,7 +110,7 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
               for (final p in _network ?? const <PrinterTarget>[])
                 option(PrinterTarget.fromJson({...p.toJson(), 'paper': 'label100'}), Icons.lan_outlined, p.name, '${p.host}:${p.port} · ${_paper('label100')}'),
               if (BluetoothPrinter.supported) ...[
-                if (label?.kind == 'bluetooth') option(label, Icons.bluetooth_rounded, label!.name.isEmpty ? '\u2066${label.address}\u2069' : label.name, '${tr('بلوتوث')} · ${_paper(label.paper)} · ${label.tspl ? 'TSPL' : 'ESC/POS'}'),
+                if (label?.kind == 'bluetooth') option(label, Icons.bluetooth_rounded, label!.name.isEmpty ? '\u2066${label.address}\u2069' : label.name, '${tr('بلوتوث')} · ${_paper(label.paper)} · ${label.cmdName}'),
                 ListTile(
                   leading: const Icon(Icons.bluetooth_searching_rounded),
                   title: Text(label?.kind == 'bluetooth' ? tr('تغيير طابعة البوليصات') : tr('طابعة ملصقات بلوتوث')),
@@ -245,7 +245,7 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
                       subtitle: Text(tr('أضفها من الإعدادات ← الطابعات في لوحة التحكم بنوع «طابعة شبكة (IP)».')),
                     ),
                   if (BluetoothPrinter.supported) ...[
-                    if (target.kind == 'bluetooth') _option(target, Icons.bluetooth_rounded, target.name.isEmpty ? '\u2066${target.address}\u2069' : target.name, '${tr('بلوتوث')} · ${_paper(target.paper)}'),
+                    if (target.kind == 'bluetooth') _option(target, Icons.bluetooth_rounded, target.name.isEmpty ? '\u2066${target.address}\u2069' : target.name, '${tr('بلوتوث')} · ${_paper(target.paper)}${target.cmd == 'phomemo' ? ' · Phomemo' : ''}'),
                     ListTile(
                       leading: const Icon(Icons.bluetooth_searching_rounded),
                       title: Text(target.kind == 'bluetooth' ? tr('تغيير طابعة البلوتوث') : tr('طابعة بلوتوث')),

@@ -37,7 +37,8 @@ class PrintJob {
 /// وnetwork = طابعة إيصالات على الشبكة من إعدادات الطابعات في الموقع (ESC/POS على المنفذ 9100)،
 /// وos = طباعة النظام (AirPrint في iOS ونافذة الطباعة في أندرويد) للورق A4 وأي طابعة يعرفها الجهاز،
 /// وbluetooth = طابعة إيصالات بالبلوتوث في أندرويد (BUG-4551): [address] عنوانها، و[mode] الطريقة التي نجحت آخر مرة (spp/ble/auto)،
-/// و[lang] لغة أوامر الطابعة (tspl أو escpos، وnull = حسب الورق: TSPL لملصقات 100 ملم وESC/POS للإيصالات)
+/// و[lang] لغة أوامر الطابعة (tspl أو escpos أو phomemo، وnull = حسب الورق واسم الطابعة: TSPL لملصقات 100 ملم،
+/// وPhomemo للطابعات المحمولة من أسمائها، وESC/POS للإيصالات)
 class PrinterTarget {
   const PrinterTarget(this.kind, {this.id, this.name = '', this.host, this.port = 9100, this.paper = 'thermal80', this.address, this.mode = 'auto', this.lang});
 
@@ -62,7 +63,12 @@ class PrinterTarget {
 
   /// أوامر TSPL (معيار طابعات الملصقات: TSC وXprinter وGprinter وأمثالها) بدل ESC/POS، فطابعة الملصقات تتجاهل صورة ESC/POS بصمت
   /// (بلاغ حسن 23/12: «مقترن وكل شي بس ما يطبع شي»). الافتراضي لورق الملصقات TSPL، ويُبدَّل من الطباعة التجريبية إن لم تخرج الورقة
-  bool get tspl => (lang ?? (paper == 'label100' ? 'tspl' : 'escpos')) == 'tspl';
+  bool get tspl => cmd == 'tspl';
+
+  /// لغة الأوامر: escpos أو tspl أو phomemo
+  String get cmd => lang ?? (paper == 'label100' ? 'tspl' : kind == 'bluetooth' && Phomemo.named(name) ? 'phomemo' : 'escpos');
+
+  String get cmdName => switch (cmd) { 'tspl' => 'TSPL', 'phomemo' => 'Phomemo', _ => 'ESC/POS' };
 
   /// مقاس القالب الذي يُطلب من الخادم لهذه الطابعة
   String get size => switch (kind) { 'os' => 'a4', 'device' => '58', _ => paper == 'a4' ? 'a4' : paper == 'thermal58' ? '58' : paper == 'label100' ? '100' : '80' };
@@ -319,7 +325,7 @@ class DevicePrinter extends ChangeNotifier {
       if (issue != null) throw PrinterException(issue);
       if (job.pdf) return await PdfPrint.printJob(job, this, via: target);
       // طابعة شبكة بورق A4 (مكتبية لا ESC/POS) تُطبع من نافذة الطباعة كـ AirPrint
-      if (target.kind == 'network' && job.size != 'a4') return await NetworkPrinter.printJob(job, target.host!, target.port, tspl: target.tspl);
+      if (target.kind == 'network' && job.size != 'a4') return await NetworkPrinter.printJob(job, target.host!, target.port, cmd: target.cmd);
       if (target.kind == 'bluetooth' && job.size != 'a4') {
         final t = target;
         final used = await BluetoothPrinter.printJob(job, t);
@@ -351,13 +357,13 @@ class DevicePrinter extends ChangeNotifier {
 /// طابعة إيصالات على الشبكة (TAS-3385): صفحة الإيصال تُحوَّل PDF بعرض المنطقة المطبوعة ثم صورة بدقة الطابعة،
 /// وتُرسل نقطيًا بأوامر ESC/POS على المنفذ 9100 فتطبع العربية والشعار وQR كما في الموقع بلا خطوط في الطابعة
 class NetworkPrinter {
-  static Future<void> printJob(PrintJob job, String host, int port, {bool tspl = false}) async => send(host, port, await encode(job, tspl: tspl));
+  static Future<void> printJob(PrintJob job, String host, int port, {String cmd = 'escpos'}) async => send(host, port, await encode(job, cmd: cmd));
 
   /// الإيصال بأوامر ESC/POS النقطية (للشبكة والبلوتوث)
   static Future<Uint8List> escpos(PrintJob job) => encode(job);
 
-  /// المستند صورةً نقطية بلغة الطابعة: ESC/POS للإيصالات، أو TSPL لطابعات الملصقات ([tspl])
-  static Future<Uint8List> encode(PrintJob job, {bool tspl = false}) async {
+  /// المستند صورةً نقطية بلغة الطابعة [cmd]: ESC/POS للإيصالات، أو TSPL لطابعات الملصقات، أو Phomemo للمحمولة
+  static Future<Uint8List> encode(PrintJob job, {String cmd = 'escpos'}) async {
     final pages = <({Uint8List rgba, int width, int rows, int top})>[];
     if (ReceiptRenderer.supported) {
       // أندرويد (BUG-4575): الرسم بعرض [PrintJob.dots] نقطة فعلية كطابعة الجهاز. طباعة WebView إلى PDF (convertHtml)
@@ -374,13 +380,19 @@ class NetworkPrinter {
         pages.add((rgba: rgba, width: page.width, rows: rows, top: ReceiptRenderer.top(rgba, page.width, rows)));
       }
     }
-    return bytesOf(pages, tspl: tspl);
+    return bytesOf(pages, cmd: cmd);
   }
 
   /// صفحات أبيض وأسود بأوامر الطابعة
-  static Uint8List bytesOf(List<({Uint8List rgba, int width, int rows, int top})> pages, {bool tspl = false}) {
+  static Uint8List bytesOf(List<({Uint8List rgba, int width, int rows, int top})> pages, {String cmd = 'escpos'}) {
     final out = BytesBuilder();
-    if (tspl) {
+    if (cmd == 'phomemo') {
+      for (final p in pages) {
+        out.add(Phomemo.page(p.rgba, p.width, p.rows, from: p.top));
+      }
+      return out.takeBytes();
+    }
+    if (cmd == 'tspl') {
       for (final p in pages) {
         out.add(Tspl.labels(p.rgba, p.width, p.rows, from: p.top));
       }
@@ -467,10 +479,10 @@ class BluetoothPrinter {
   static Future<String> printJob(PrintJob job, PrinterTarget t) async {
     final clock = Stopwatch()..start();
     unawaited(_channel.invokeMethod('btOpen', {'address': t.address, 'mode': t.mode}).catchError((_) => null));
-    final bytes = await NetworkPrinter.encode(job, tspl: t.tspl);
+    final bytes = await NetworkPrinter.encode(job, cmd: t.cmd);
     final drawn = clock.elapsedMilliseconds;
     final used = await send(t, bytes);
-    log('job ${clock.elapsedMilliseconds}ms: draw=$drawn send=${clock.elapsedMilliseconds - drawn} ${bytes.length}B via $used ${t.tspl ? 'tspl' : 'escpos'}');
+    log('job ${clock.elapsedMilliseconds}ms: draw=$drawn send=${clock.elapsedMilliseconds - drawn} ${bytes.length}B via $used ${t.cmd}');
     return used;
   }
 
@@ -484,7 +496,7 @@ class BluetoothPrinter {
   /// (48 بايتًا للسطر، 8 أسطر للملم)، والفراغ الأبيض يُرسل مضغوطًا فلا يبطؤ. طابعات 80 بلا تمهّل كما كانت
   static const rate58 = 16000;
 
-  static int rateFor(PrinterTarget t) => !t.tspl && t.size == '58' ? rate58 : 0;
+  static int rateFor(PrinterTarget t) => t.cmd != 'tspl' && t.size == '58' ? rate58 : 0;
 
   static Future<String> send(PrinterTarget t, Uint8List bytes) async {
     try {
@@ -535,6 +547,41 @@ class Tspl {
       out.add(ascii.convert('\r\nPRINT 1,1\r\n'));
       y += h;
     }
+    return out.takeBytes();
+  }
+}
+
+/// طابعات Phomemo المحمولة (M110 وM120 وM220 وأمثالها، BUG-4901): بروتوكولها ليس ESC/POS القياسي. تعمل افتراضيًا على
+/// ملصقات بفواصل وتتقدم إلى الفاصل التالي بعد كل صورة، فإيصال ESC/POS بشرائحه وصور فراغه الضيقة خرج شريطًا طويلًا
+/// من الملصقات الفارغة. هنا: نوع الورق لفة متصلة، ثم الإيصال كله صورة GS v 0 واحدة، ثم الخاتمة
+/// (المرجع: مشغّل CUPS المفتوح phomemo-tools، ملف rastertopm110.py وphomemo-m110.drv)
+class Phomemo {
+  /// أسماء البلوتوث: الطراز (M110 …) أو الرقم التسلسلي الذي تعلنه M110 (مثل Q199E3A61470669)
+  static final _names = RegExp(r'^(M0[24]\w*|M1[12]0|M22[01]|M421|M832|T02|D30\w*|Q\d{3}[0-9A-F]{8,})$', caseSensitive: false);
+
+  static bool named(String name) => _names.hasMatch(name.trim());
+
+  /// نوع الورق (الأمر 1F 11): 10 ملصقات بفواصل، و11 لفة متصلة، و38 ملصقات بعلامة سوداء
+  static const continuous = 11;
+
+  static Uint8List page(Uint8List rgba, int w, int rows, {int from = 0}) {
+    final bw = (w + 7) >> 3;
+    final h = max(0, rows - from);
+    final out = BytesBuilder()
+      ..add([0x1b, 0x4e, 0x0d, 5]) // السرعة
+      ..add([0x1b, 0x4e, 0x04, 10]) // الكثافة
+      ..add([0x1f, 0x11, continuous]);
+    final data = Uint8List(bw * h);
+    for (var r = 0; r < h; r++) {
+      for (var x = 0; x < w; x++) {
+        if (rgba[((from + r) * w + x) * 4] < 128) data[r * bw + (x >> 3)] |= 0x80 >> (x & 7);
+      }
+    }
+    out
+      ..add([0x1d, 0x76, 0x30, 0, bw & 0xff, bw >> 8, h & 0xff, h >> 8])
+      ..add(data)
+      ..add([0x1f, 0xf0, 0x05, 0x00])
+      ..add([0x1f, 0xf0, 0x03, 0x00]);
     return out.takeBytes();
   }
 }
@@ -649,7 +696,7 @@ class PdfPrint {
       await SunmiPrinter.cutPaper();
       return;
     }
-    final bytes = NetworkPrinter.bytesOf([for (final p in pages) (rgba: p.rgba, width: p.width, rows: p.rows, top: p.top)], tspl: t.tspl);
+    final bytes = NetworkPrinter.bytesOf([for (final p in pages) (rgba: p.rgba, width: p.width, rows: p.rows, top: p.top)], cmd: t.cmd);
     if (t.kind == 'bluetooth') {
       final used = await BluetoothPrinter.send(t, bytes);
       if (used != t.mode) printer.remember(t, used);

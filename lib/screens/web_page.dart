@@ -75,6 +75,9 @@ class _WebPageScreenState extends State<WebPageScreen> {
         NavigationDelegate(
           onProgress: (p) => mounted ? setState(() => _progress = p / 100) : null,
           onPageFinished: (_) async {
+            // المستندات التي لها طابعة مختارة هنا (طابعة البوليصات وحدها تكفي للبوليصة): غيرها يبقى على طباعة الموقع
+            final kinds = printKinds.where(context.read<AppState>().printer.choseFor).map((k) => "'$k'").join(',');
+            _web.runJavaScript('window.LfeenPrintKinds=[$kinds]').catchError((_) {});
             final back = await _web.canGoBack();
             if (mounted) setState(() => _canBack = back);
           },
@@ -106,6 +109,10 @@ class _WebPageScreenState extends State<WebPageScreen> {
     final kind = '${m['kind']}', key = '${m['key']}';
     if (!printKinds.contains(kind) || !RegExp(r'^[a-z0-9]{20}$').hasMatch(key)) return;
     final app = context.read<AppState>();
+    if (!app.printer.readyFor(kind)) {
+      toast(context, kind == 'waybill' ? tr('اختر طابعة البوليصات من «الطابعات» أولًا.') : tr('اختر طابعة الفواتير من «الطابعات» أولًا.'));
+      return;
+    }
     toast(context, tr('جارٍ الطباعة…'));
     try {
       await app.printOnDevice(kind, key, reprint: m['copy'] == 'reprint');

@@ -133,4 +133,37 @@ void main() {
     await t.pump(const Duration(seconds: 10)); // التنبيهات وحفظ إعداد الجهاز
     app.stopNotes();
   });
+
+  testWidgets('جوال بطابعة بوليصات فقط: البوليصة تُطبع من البطاقة، والضغط على الطلب لا يفتح صفحة الويب', (t) async {
+    // جهاز حسن (HONOR VKJ-NX9، 23/12): طابعة الملصقات وحدها، ولا طابعة فواتير، فكان زر البوليصة مخفيًا
+    final (app, seen) = await _app(t, prefs: {
+      'labelTarget': jsonEncode(const PrinterTarget('bluetooth', name: 'BlueTooth Printer', address: '66:32:F9:27:65:47', paper: 'label100').toJson()),
+    });
+    final jobs = <String>[];
+    app.printer.runner = (job) async => jobs.add(job.size);
+    expect(app.printer.choseFor('waybill'), isTrue);
+    expect(app.printer.choseFor('invoice'), isFalse);
+    await t.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('طلباتي')));
+    await t.pump(const Duration(milliseconds: 100));
+    await t.tap(find.text('طلبات المتجر'));
+    await t.pumpAndSettle(const Duration(milliseconds: 100));
+
+    await t.tap(find.textContaining('WEB-MAIN-000031'));
+    await t.pump(const Duration(milliseconds: 100));
+    expect(seen.where((s) => s.contains('web-session')), isEmpty);
+
+    await t.tap(find.text('البوليصة'));
+    await t.pump(const Duration(milliseconds: 100));
+    expect(seen, contains('GET /api/v1/print/waybill/abcdefghij0123456789?size=100'));
+    expect(jobs, ['100']);
+
+    // قائمة التجهيز بلا طابعة فواتير: إعداد الطابعة بدل طباعة لا تصل
+    await t.tap(find.text('قائمة التجهيز'));
+    await t.pump(const Duration(milliseconds: 100));
+    expect(find.text('اختر طابعة الفواتير'), findsOneWidget);
+    expect(seen.where((s) => s.contains('/print/pick-list/')), isEmpty);
+    await t.tap(find.text('إلغاء'));
+    await t.pump(const Duration(seconds: 10)); // التنبيهات وحفظ إعداد الجهاز
+    app.stopNotes();
+  });
 }

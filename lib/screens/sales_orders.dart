@@ -9,6 +9,7 @@ import '../theme.dart';
 import '../widgets.dart';
 import 'checkout.dart';
 import 'pos_invoices.dart';
+import 'printer_settings.dart';
 import 'web_page.dart';
 import '../l10n.dart';
 
@@ -139,18 +140,18 @@ class _StoreOrderCard extends StatelessWidget {
     final invoice = o['invoice'] as Map<String, dynamic>?;
     final busy = app.printer.busy;
     final fresh = o['status'] == 'new';
-    void print(String kind, String key) => printWithFeedback(context, () => app.printOnDevice(kind, key));
+    // كل مستند على طابعته (البوليصة على طابعة البوليصات): بلا طابعة جاهزة يُعرض إعدادها بدل صفحة الويب
+    void print(String kind, String key) => app.printer.readyFor(kind) ? printWithFeedback(context, () => app.printOnDevice(kind, key)) : _needPrinter(context, kind);
     Future<void> open() async {
       await openWebPage(context, '${o['number']}', '${o['url']}');
       onChanged();
     }
 
+    // الطباعة من البطاقة نفسها كالفواتير، وصفحة الطلب في الموقع من «تفاصيل الطلب» فقط
     return Card(
       key: Key('store-order-${o['key']}'),
       clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: open,
-        child: Padding(
+      child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Row(children: [
@@ -184,18 +185,35 @@ class _StoreOrderCard extends StatelessWidget {
               ),
             const SizedBox(height: 4),
             Wrap(spacing: 4, children: [
-              if (app.printer.ready) ...[
-                if (invoice != null)
-                  TextButton.icon(onPressed: busy ? null : () => print('invoice', '${invoice['key']}'), icon: const Icon(Icons.receipt_long_outlined, size: 18), label: Text(tr('الفاتورة'))),
-                TextButton.icon(onPressed: busy ? null : () => print('pick-list', '${o['key']}'), icon: const Icon(Icons.checklist_rounded, size: 18), label: Text(tr('قائمة التجهيز'))),
-                if (o['awb'] != null)
-                  TextButton.icon(onPressed: busy ? null : () => print('waybill', '${o['key']}'), icon: const Icon(Icons.local_shipping_outlined, size: 18), label: Text(tr('البوليصة'))),
-              ],
-              TextButton.icon(onPressed: open, icon: const Icon(Icons.open_in_new_rounded, size: 18), label: Text(tr('فتح الطلب'))),
+              if (o['awb'] != null)
+                TextButton.icon(key: Key('store-waybill-${o['key']}'), onPressed: busy ? null : () => print('waybill', '${o['key']}'), icon: const Icon(Icons.local_shipping_outlined, size: 18), label: Text(tr('البوليصة'))),
+              if (invoice != null)
+                TextButton.icon(onPressed: busy ? null : () => print('invoice', '${invoice['key']}'), icon: const Icon(Icons.receipt_long_outlined, size: 18), label: Text(tr('الفاتورة'))),
+              TextButton.icon(onPressed: busy ? null : () => print('pick-list', '${o['key']}'), icon: const Icon(Icons.checklist_rounded, size: 18), label: Text(tr('قائمة التجهيز'))),
+              TextButton.icon(onPressed: open, icon: const Icon(Icons.open_in_new_rounded, size: 18), label: Text(tr('تفاصيل الطلب'))),
             ]),
           ]),
         ),
-      ),
     );
   }
 }
+
+/// لا طابعة جاهزة لهذا المستند: إعدادها في خطوة واحدة، والطباعة بعدها من الزر نفسه
+Future<void> _needPrinter(BuildContext context, String kind) => showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.print_disabled_rounded),
+        title: Text(kind == 'waybill' ? tr('اختر طابعة البوليصات') : tr('اختر طابعة الفواتير')),
+        content: Text(kind == 'waybill' ? tr('البوليصة تُطبع على طابعة البوليصات في هذا الجهاز (بلوتوث أو شبكة). اخترها مرة واحدة، ثم اطبع من الزر نفسه.') : tr('اختر طابعة لهذا الجهاز مرة واحدة، ثم اطبع من الزر نفسه.')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('إلغاء'))),
+          FilledButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              Navigator.push(context, MaterialPageRoute(builder: (_) => const PrinterSettingsScreen()));
+            },
+            child: Text(tr('إعداد الطابعة')),
+          ),
+        ],
+      ),
+    );

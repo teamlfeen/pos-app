@@ -147,7 +147,16 @@ class DevicePrinter extends ChangeNotifier {
 
   /// اختار الموظف طابعة لهذا الجهاز (أو فيه طابعة Sunmi مدمجة): صفحات الموقع داخل التطبيق تطبع عليها،
   /// وإلا بقيت على طابعة الصندوق في الموقع، ولا تذهب إلى طابعة افتراضية لم يخترها أحد (BUG-4671)
-  bool get chosen => enabled && (_prefs.containsKey('printerTarget') || sunmi == true);
+  bool get chosen => choseFor('invoice') || choseFor('waybill');
+
+  /// اختار الموظف طابعة لهذا المستند: البوليصة بطابعة البوليصات وحدها تكفي، ولو لم تُختر طابعة فواتير (جوال بطابعة ملصقات فقط)
+  bool choseFor(String kind) {
+    final main = _prefs.containsKey('printerTarget') || sunmi == true;
+    return enabled && (kind == 'waybill' ? main || labelTarget != null : main);
+  }
+
+  /// المستند له طابعة جاهزة على هذا الجهاز (طابعة البوليصات للبوليصة، وطابعة الفواتير لغيرها)
+  bool readyFor(String kind) => enabled && availableFor(targetFor(kind));
 
   /// ما يُحفظ على الحساب من إعداد الطابعة
   Map<String, dynamic> settings() => {
@@ -171,10 +180,13 @@ class DevicePrinter extends ChangeNotifier {
   bool get builtIn => sunmi == true || system;
 
   /// الطابعة المختارة متاحة
-  bool get available => switch (target.kind) {
-        'network' => !kIsWeb && target.host != null,
+  bool get available => availableFor(target);
+
+  /// طابعة بعينها متاحة على هذا الجهاز
+  bool availableFor(PrinterTarget t) => switch (t.kind) {
+        'network' => !kIsWeb && t.host != null,
         'os' => osPrint,
-        'bluetooth' => BluetoothPrinter.supported && target.address != null,
+        'bluetooth' => BluetoothPrinter.supported && t.address != null,
         _ => builtIn,
       };
 

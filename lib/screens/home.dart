@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../adaptive.dart';
+import '../order_alarm.dart';
 import '../state.dart';
 import 'account.dart';
 import 'cart.dart';
@@ -13,6 +14,7 @@ import 'sales_orders.dart';
 import 'shift.dart';
 import 'tables.dart';
 import 'tablet_pos.dart';
+import 'web_page.dart';
 import 'work_orders.dart';
 import '../l10n.dart';
 
@@ -79,6 +81,19 @@ class _HomeShellState extends State<HomeShell> {
     if (t == 3 && _app.hasDashboard) return _app.setSellMode(false);
     setState(() => _tab = t);
     if (t == 2) _requestsKey.currentState?.refresh();
+    // فتح الطاولات يكفي لإسكات طلبات المنيو المنتظرة (TAS-3945)
+    if (t == 4) _app.alarm.mute('menu');
+  }
+
+  /// «افتح الطلبات» في شريط المنبّه: طلبات المنيو في الطاولات، وطلبات المتجر في «طلباتي» لمن يبيع، وغيرها صفحتها في الموقع
+  void _openOrders() {
+    final a = _app.alarm;
+    final ch = a.channel;
+    a.mute();
+    final reg = _app.register;
+    if (ch == 'menu' && (reg?.restaurant ?? false) && (reg?.services.contains('dine_in') ?? true)) return setTab(4);
+    if (ch == 'online' && _app.canSell && (_app.user?.onlineStore ?? false)) return setTab(2);
+    if (a.url != null) openWebPage(context, tr('الطلبات'), a.url!);
   }
 
   @override
@@ -154,7 +169,11 @@ class _HomeShellState extends State<HomeShell> {
     ];
     // لكل تبويب رسائله الخاصة: التنبيه يطلع فوق زر السلة العائم بدل ما يغطيه
     _opened.add(shown);
-    final body = IndexedStack(index: shown, children: [for (final (i, tab) in tabs.indexed) ScaffoldMessenger(key: _messengers[i], child: _opened.contains(i) ? tab : const SizedBox())]);
+    // شريط منبّه الطلب الجديد فوق التبويب الحالي ما دام يرن (TAS-3945)
+    final body = Column(children: [
+      OrderAlarmBar(alarm: _app.alarm, onOpen: _openOrders),
+      Expanded(child: IndexedStack(index: shown, children: [for (final (i, tab) in tabs.indexed) ScaffoldMessenger(key: _messengers[i], child: _opened.contains(i) ? tab : const SizedBox())])),
+    ]);
     final selected = order.contains(shown) ? order.indexOf(shown) : 0;
     // ملء الشاشة في نقطة البيع (TAS-3714): شاشة البيع وحدها بلا شريط التنقل، والخروج من زرها في الرأس
     if (posScreen && shown == 0 && context.select<AppState, bool>((a) => a.posFullscreen)) return Scaffold(body: body);

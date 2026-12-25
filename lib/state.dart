@@ -12,6 +12,7 @@ import 'api.dart';
 import 'l10n.dart';
 import 'models.dart';
 import 'offline_sales.dart';
+import 'order_alarm.dart';
 import 'printing.dart';
 
 /// خادم التطبيق: pos.lfeen.com، ويُغيَّر عند البناء فقط (--dart-define=LFEEN_SERVER=<الرابط>). لا يختاره المستخدم (طلب حسن 10/12)
@@ -75,6 +76,9 @@ class AppState extends ChangeNotifier {
   final Api api;
 
   /// طابعة الجهاز المدمجة (Sunmi)، تُكشف عند التشغيل
+  /// منبّه الطلب الجديد (TAS-3945): يبدأ ويتوقف مع الإشعارات
+  late final OrderAlarm alarm = OrderAlarm(api, _prefs);
+
   late final DevicePrinter printer = DevicePrinter(_prefs)
     ..detect()
     ..onSettings = saveDeviceSettings;
@@ -209,10 +213,14 @@ class AppState extends ChangeNotifier {
   StaffNote? incoming;
   Timer? _notePoll;
 
-  void stopNotes() => _notePoll?.cancel();
+  void stopNotes() {
+    _notePoll?.cancel();
+    alarm.stop();
+  }
 
   void startNotes() {
     _notePoll?.cancel();
+    alarm.start();
     refreshNotes();
     _notePoll = Timer.periodic(const Duration(seconds: 30), (_) => refreshNotes());
   }
@@ -301,6 +309,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> _clearSession({bool notify = false}) async {
     _notePoll?.cancel();
+    alarm.stop();
     unread = 0;
     incoming = null;
     api.token = null;

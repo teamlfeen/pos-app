@@ -376,4 +376,11 @@ const kEnGeneral = <String, String>{
   'أضف إلى Google Wallet': 'Add to Google Wallet',
   'حُفظ اختيارك.': 'Your choice was saved.',
   'تعذّر فتح المحفظة.': 'Could not open the wallet.',
+  // منبّه الطلب الجديد (TAS-3945)
+  'طلب جديد بانتظارك': 'A new order is waiting for you',
+  'إسكات': 'Mute',
+  'افتح الطلبات': 'Open orders',
+  'نغمة الطلب الجديد': 'New order ringtone',
+  'تتكرر حتى تفتح الطلبات أو تقبلها، لطلبات المنيو والمتجر الإلكتروني وتذاكر المطبخ في فروعك.': 'Repeats until you open or accept the orders, for menu orders, online store orders and kitchen tickets in your branches.',
+  'جرّب النغمة': 'Try the tone',
 };

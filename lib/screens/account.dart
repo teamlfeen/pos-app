@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../adaptive.dart';
 import '../l10n.dart';
+import '../order_alarm.dart';
 import '../state.dart';
 import '../widgets.dart';
 import 'attendance_card.dart';
@@ -74,6 +75,7 @@ class AccountScreen extends StatelessWidget {
         const AttendanceCard(),
         const SizedBox(height: 12),
         const StaffWalletCard(),
+        OrderAlarmCard(alarm: app.alarm),
         if (u.can('sell') || u.can('quote') || u.can('manage-cash') || u.can('collect')) ...[
           Card(
             clipBehavior: Clip.antiAlias,

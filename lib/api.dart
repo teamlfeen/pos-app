@@ -429,6 +429,10 @@ class Api {
 
   Future<Map<String, dynamic>> saveStaffPass(List<String> channels) => put('/wallet-pass', {'channels': channels});
 
+  /// منبّه الطلب الجديد (TAS-3945): ما ينتظر الموظف وتفضيله
+  Future<Map<String, dynamic>> orderAlarm() => get('/order-alarm');
+  Future<Map<String, dynamic>> saveOrderAlarm({bool? on, String? tone}) => put('/order-alarm', {'on': ?on, 'tone': ?tone});
+
   /// طلب المتجر شاشةً أصلية (TAS-3840): التفاصيل، والإجراء التالي (accept, ready, ship, track, cancel-shipment, cancel, collect)
   Future<Map<String, dynamic>> storeOrder(String key) => get('/pos/store-orders/$key');
 

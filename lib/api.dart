@@ -424,6 +424,11 @@ class Api {
   /// طلبات المتجر الإلكتروني (TAS-3840): tabs بعدّاداتها، وitems بمفاتيح الطباعة ورابط صفحة الطلب
   Future<Map<String, dynamic>> storeOrders({String tab = 'active', String? q, int page = 1}) => get('/pos/store-orders', {'tab': tab, 'q': q, 'page': page});
 
+  /// بطاقة الموظف في المحفظة (TAS-3938): المتاح والمختار وعدد المنتظر ورابطا Apple/Google
+  Future<Map<String, dynamic>> staffPass() => get('/wallet-pass');
+
+  Future<Map<String, dynamic>> saveStaffPass(List<String> channels) => put('/wallet-pass', {'channels': channels});
+
   /// طلب المتجر شاشةً أصلية (TAS-3840): التفاصيل، والإجراء التالي (accept, ready, ship, track, cancel-shipment, cancel, collect)
   Future<Map<String, dynamic>> storeOrder(String key) => get('/pos/store-orders/$key');
 

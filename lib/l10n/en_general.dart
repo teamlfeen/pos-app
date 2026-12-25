@@ -366,4 +366,14 @@ const kEnGeneral = <String, String>{
   // الدفع اللاتلامسي من خلف شاشة العميل (TAS-3614)
   'هذا الجهاز لا يدعم الدفع اللاتلامسي. ادفع على جهاز الشبكة.': 'This device does not support contactless payment. Pay on the card terminal.',
   'تعذّر فتح الدفع على هذا الجهاز.': 'Could not open the payment on this device.',
+  // بطاقة الموظف في المحفظة (TAS-3938)
+  'بطاقة المحفظة': 'Wallet pass',
+  'أضف بطاقتي إلى المحفظة': 'Add my pass to the wallet',
+  'بطاقة في محفظة جوالك تعرض عدد الطلبات التي تنتظرك، ويصلك منها إشعار على شاشة القفل حين يصل طلب جديد.': 'A pass in your phone wallet that shows how many orders are waiting for you, with a lock-screen notification when a new order arrives.',
+  'تُشعرني بـ': 'Notify me about',
+  'تنتظرك :n': ':n waiting for you',
+  'أضف إلى Apple Wallet': 'Add to Apple Wallet',
+  'أضف إلى Google Wallet': 'Add to Google Wallet',
+  'حُفظ اختيارك.': 'Your choice was saved.',
+  'تعذّر فتح المحفظة.': 'Could not open the wallet.',
 };

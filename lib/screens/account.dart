@@ -21,6 +21,7 @@ import 'sessions.dart';
 import 'pos_invoices.dart';
 import 'printer_settings.dart';
 import 'second_screen.dart';
+import 'staff_wallet_card.dart';
 
 class AccountScreen extends StatelessWidget {
   const AccountScreen({super.key});
@@ -72,6 +73,7 @@ class AccountScreen extends StatelessWidget {
         const SizedBox(height: 12),
         const AttendanceCard(),
         const SizedBox(height: 12),
+        const StaffWalletCard(),
         if (u.can('sell') || u.can('quote') || u.can('manage-cash') || u.can('collect')) ...[
           Card(
             clipBehavior: Clip.antiAlias,

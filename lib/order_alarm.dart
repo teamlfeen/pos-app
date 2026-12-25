@@ -181,7 +181,7 @@ class OrderAlarmBar extends StatelessWidget {
                   child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(tr('طلب جديد بانتظارك'), style: TextStyle(color: c.onInverseSurface, fontWeight: FontWeight.w700)),
                     if (alarm.lines.isNotEmpty)
-                      Text(alarm.lines.join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: c.onInverseSurface.withValues(alpha: .8), fontSize: 12)),
+                      Text(alarm.lines.join('\n'), maxLines: 3, overflow: TextOverflow.ellipsis, style: TextStyle(color: c.onInverseSurface.withValues(alpha: .8), fontSize: 12)),
                   ]),
                 ),
                 TextButton(key: const Key('order-alarm-mute'), onPressed: alarm.mute, style: TextButton.styleFrom(foregroundColor: c.onInverseSurface), child: Text(tr('إسكات'))),

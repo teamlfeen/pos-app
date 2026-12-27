@@ -630,6 +630,8 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
 
   void _setCustomer(Customer c) {
     setState(() {
+      final prev = _t.customer;
+      if (prev != null && prev.id != c.id) _clearCustomerFields(prev);
       _t.customer = c;
       _phoneMatch = null;
       _binding = true;
@@ -643,12 +645,30 @@ class _TabletPosScreenState extends State<TabletPosScreen> {
   }
 
   void _removeCustomer() => setState(() {
-    _t
-      ..customer = null
-      ..addressId = null;
+    final prev = _t.customer;
+    if (prev != null) _clearCustomerFields(prev);
+    _t.customer = null;
     _addresses = null;
     _addressesFor = null;
   });
+
+  /// إزالة العميل أو تبديله تمسح ما أُخذ من ملفه (BUG-4673): عنوانه المحفوظ وموقعه، وجواله واسمه إن لم يغيّرهما الكاشير،
+  /// فلا ينتقل عنوانه إلى طلب عميل آخر، ويُختار عنوان العميل التالي الافتراضي، وتبدأ نافذة البحث فارغة
+  void _clearCustomerFields(Customer c) {
+    _binding = true;
+    if (_t.addressId != null) {
+      _t
+        ..addressId = null
+        ..address = ''
+        ..lat = null
+        ..lng = null
+        ..zone = null;
+      _cAddress.text = '';
+    }
+    if ((c.phone ?? '').isNotEmpty && _t.phone.trim() == c.phone) _cPhone.text = _t.phone = '';
+    if (_t.name.trim() == c.name) _cName.text = _t.name = '';
+    _binding = false;
+  }
 
   Future<void> _loadAddresses() async {
     final c = _tabs.isEmpty ? null : _t.customer;

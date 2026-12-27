@@ -668,6 +668,41 @@ void main() {
       expect(find.text('ابحث عن العميل أو أضفه'), findsOneWidget);
     });
 
+    // BUG-4673: إزالة العميل كانت تُبقي عنوانه وجواله، فيذهب الطلب إلى عنوانه، وتبدأ نافذة البحث بجواله، ولا يُختار عنوانه الافتراضي إن عاد
+    testWidgets('إزالة العميل تمسح عنوانه وموقعه وجواله، وإعادة اختياره تختار عنوانه الافتراضي', (t) async {
+      final (_, sent) = await _pump(t, services: ['delivery'], extra: {'/api/v1/customers': customers, '/api/v1/customers/41/addresses': addresses});
+      await t.tap(find.text('ابحث عن العميل أو أضفه'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('نورة سالم'));
+      await t.pumpAndSettle();
+      expect(find.text('البيت · الافتراضي'), findsOneWidget);
+
+      await t.tap(find.byTooltip('إزالة العميل'));
+      await t.pump();
+      expect(find.text('ابحث عن العميل أو أضفه'), findsOneWidget);
+      expect(find.widgetWithText(TextField, 'النرجس، طريق الملك سلمان'), findsNothing);
+      expect(find.textContaining('النرجس'), findsNothing);
+      expect(find.widgetWithText(TextField, '0551234567'), findsNothing);
+
+      // نافذة البحث تبدأ فارغة، ثم يعود العميل بعنوانه الافتراضي
+      await t.tap(find.text('ابحث عن العميل أو أضفه'));
+      await t.pumpAndSettle();
+      final q = t.widget<TextField>(find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField)).first);
+      expect(q.controller!.text, '');
+      await t.tap(find.text('نورة سالم'));
+      await t.pumpAndSettle();
+      expect(find.text('البيت · الافتراضي'), findsOneWidget);
+
+      await t.tap(find.text('لاتيه'));
+      await t.pump();
+      await t.tap(find.text('الدفع'));
+      await t.pumpAndSettle();
+      await t.tap(find.textContaining('تأكيد الدفع'));
+      await t.pumpAndSettle();
+      final sale = sent.firstWhere((s) => s['path'] == '/api/v1/pos/sales');
+      expect(sale['restaurant']['delivery'], {'name': 'نورة سالم', 'phone': '0551234567', 'address': 'البيت — النرجس، طريق الملك سلمان', 'lat': 24.85, 'lng': 46.66});
+    });
+
     testWidgets('عميل جديد بالاسم والجوال من نافذة الاختيار', (t) async {
       final (_, sent) = await _pump(t, services: ['pickup'], extra: {
         'GET /api/v1/customers': {'data': []},

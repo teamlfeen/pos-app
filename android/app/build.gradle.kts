@@ -24,8 +24,8 @@ android {
     }
 
     defaultConfig {
-        // Same id as the iOS app (TAS-4030). The Kotlin namespace stays internal.
-        applicationId = "com.lfeen.plus"
+        // LFEEN POS app id (TAS-4030). The Kotlin namespace stays internal.
+        applicationId = "com.lfeen.pos"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion

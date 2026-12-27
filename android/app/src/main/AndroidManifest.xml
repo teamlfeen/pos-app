@@ -83,7 +83,7 @@
             android:name=".SecondScreenActivity"
             android:exported="false"
             android:launchMode="singleInstance"
-            android:taskAffinity="com.lfeen.plus.second"
+            android:taskAffinity="com.lfeen.pos.second"
             android:excludeFromRecents="true"
             android:resizeableActivity="true"
             android:noHistory="false"

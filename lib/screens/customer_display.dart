@@ -122,7 +122,12 @@ class _CustomerDisplayScreenState extends State<CustomerDisplayScreen> {
       // الدخول برمز OTP يحتاج الموظف، فلا يصلح لشاشة العميل: الخادم يرسل JWT الجهاز
       await np.ready((provider['nearpay'] as Map?) ?? const {});
       _stage('waiting');
-      return await np.purchase(minor: (req['minor'] as num? ?? 0).toInt(), uuid: '${req['uuid']}', reference: '${req['reference'] ?? ''}');
+      final minor = (req['minor'] as num? ?? 0).toInt();
+      // استرداد مرتجع إلى البطاقة نفسها (BUG-5211): refund_of = intentUUID لعملية الشراء
+      if (req['cmd'] == 'refund') {
+        return await np.refund(minor: minor, intentUuid: '${req['refund_of']}', refundUuid: '${req['uuid']}', reference: '${req['reference'] ?? ''}');
+      }
+      return await np.purchase(minor: minor, uuid: '${req['uuid']}', reference: '${req['reference'] ?? ''}');
     } on NearPayException catch (e) {
       return {'status': 'failed', 'response_code': e.code.length > 10 ? e.code.substring(0, 10) : e.code, 'message': e.message};
     } finally {

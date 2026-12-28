@@ -197,6 +197,14 @@ class NearPay {
     final receiptData = _json((resp['receipt'] as Map?)?['data']) ?? _json(_last(tx['events'])?['receipt']?['data']) ?? const {};
     final text = '${raw['receipt'] ?? ''}'; // ReceiptData.toString() احتياطًا
     String? field(String k) => RegExp('\\b$k=([^,)]+)').firstMatch(text)?.group(1)?.trim();
+    // نوع البطاقة في النص كائن متداخل (BUG-5211): cardScheme=CardScheme(name=LanguageContent(arabic=مدى, english=mada), id=P1)
+    String? schemeText() {
+      final m = RegExp(r'\bcardScheme=(\w+\()?').firstMatch(text);
+      if (m == null) return null;
+      if (m.group(1) == null) return field('cardScheme');
+      final rest = text.substring(m.end, (m.end + 300).clamp(0, text.length));
+      return RegExp(r'english=([^,)]+)').firstMatch(rest)?.group(1)?.trim() ?? RegExp(r'\bid=([A-Za-z0-9]+)').firstMatch(rest)?.group(1);
+    }
 
     final statusText = '${raw['status'] ?? resp['status'] ?? ''}'.toLowerCase();
     final approved = statusText == 'approved' || receiptData['isApproved'] == true || (statusText.isEmpty && field('isApproved') == 'true');
@@ -207,7 +215,7 @@ class NearPay {
       'status': approved ? 'approved' : 'declined',
       'rrn': ?_clip(rrn?.toString(), 20),
       'auth_code': ?_clip((approval is Map ? approval['value'] : approval ?? receiptData['authCode'] ?? field('value'))?.toString(), 12),
-      'card_scheme': ?scheme(receiptData['cardScheme'] ?? receiptData['card']?['brandCode'] ?? field('cardScheme')),
+      'card_scheme': ?scheme(receiptData['cardScheme'] ?? receiptData['card']?['brandCode'] ?? schemeText()),
       'masked_pan': ?_clip((receiptData['pan'] ?? receiptData['card']?['pan'] ?? tx['card']?['pan'] ?? field('pan'))?.toString(), 25),
       'response_code': ?_clip((receiptData['actionCode'] ?? field('actionCode'))?.toString(), 10),
       'message': ?_clip(message is Map ? (L10n.en ? message['english'] : message['arabic'] ?? message['english'])?.toString() : message?.toString(), 255),

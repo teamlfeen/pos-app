@@ -91,6 +91,17 @@ void main() {
       expect(r['response_code'], '116');
     });
 
+    test('نوع البطاقة من الكائن المتداخل في نص الإيصال (BUG-5211)', () {
+      final r = NearPay.unify({
+        'ok': true,
+        'status': 'approved',
+        'receipt': 'MadaReceipt(retrievalReferenceNumber=744826000000, cardScheme=CardScheme(name=LanguageContent(arabic=مدى, english=mada), id=P1), pan=5069 68** **** 8386, isApproved=true, actionCode=000)',
+      });
+      expect(r['card_scheme'], 'mada');
+      expect(r['masked_pan'], '5069 68** **** 8386');
+      expect(NearPay.unify({'ok': true, 'status': 'approved', 'receipt': 'R(cardScheme=CardScheme(name=null, id=VC), pan=4115)'})['card_scheme'], 'visa');
+    });
+
     test('فشل الـ SDK: إلغاء العميل cancelled، وغيره failed برسالة للكاشير', () {
       expect(NearPay.unify({'ok': false, 'error': 'TRANSACTION', 'message': 'TransactionFailure(message=Transaction Cancelled)'})['status'], 'cancelled');
       final f = NearPay.unify({'ok': false, 'error': 'NO_SDK'});

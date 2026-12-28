@@ -118,16 +118,27 @@ class _CustomerDisplayScreenState extends State<CustomerDisplayScreen> {
       final st = NearPay.screenStage(name);
       if (st != null) _stage(st);
     };
-    try {
+    final cfg = (provider['nearpay'] as Map?) ?? const {};
+    final minor = (req['minor'] as num? ?? 0).toInt();
+    Future<Map<String, dynamic>> run() async {
       // الدخول برمز OTP يحتاج الموظف، فلا يصلح لشاشة العميل: الخادم يرسل JWT الجهاز
-      await np.ready((provider['nearpay'] as Map?) ?? const {});
+      await np.ready(cfg);
       _stage('waiting');
-      final minor = (req['minor'] as num? ?? 0).toInt();
       // استرداد مرتجع إلى البطاقة نفسها (BUG-5211): refund_of = intentUUID لعملية الشراء
       if (req['cmd'] == 'refund') {
-        return await np.refund(minor: minor, intentUuid: '${req['refund_of']}', refundUuid: '${req['uuid']}', reference: '${req['reference'] ?? ''}');
+        return np.refund(minor: minor, intentUuid: '${req['refund_of']}', refundUuid: '${req['uuid']}', reference: '${req['reference'] ?? ''}');
       }
-      return await np.purchase(minor: minor, uuid: '${req['uuid']}', reference: '${req['reference'] ?? ''}');
+      return np.purchase(minor: minor, uuid: '${req['uuid']}', reference: '${req['reference'] ?? ''}');
+    }
+
+    try {
+      var r = await run();
+      // القارئ لم يفتح (BUG-5211، بعد استرداد): اتصال جديد بالجهاز ومحاولة واحدة أخرى، ثم يختار الكاشير
+      if (r['response_code'] == 'NO_READER') {
+        await np.reset();
+        r = await run();
+      }
+      return r;
     } on NearPayException catch (e) {
       return {'status': 'failed', 'response_code': e.code.length > 10 ? e.code.substring(0, 10) : e.code, 'message': e.message};
     } finally {

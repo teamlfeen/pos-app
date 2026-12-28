@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -58,6 +59,7 @@ class NearPay {
     _channel.setMethodCallHandler((call) async {
       if (call.method == 'event') {
         final a = (call.arguments as Map?) ?? const {};
+        _readerSeen = true;
         onEvent?.call('${a['name']}', a['detail'] as String?);
       }
     });
@@ -73,6 +75,13 @@ class NearPay {
 
   /// الجهاز المتصل الآن (البيئة ورقم الجهاز): لا يُعاد الدخول لكل عملية
   String? _session;
+
+  /// BUG-5211: الـ SDK قد لا يفتح القارئ ولا يرد (بعد استرداد مثلًا)، فلا تبقى العملية معلّقة.
+  /// [readerTimeout] مهلة أول حدث من القارئ، و[cancelGrace] مهلة رد الـ SDK على إلغاء الكاشير
+  Duration readerTimeout = const Duration(seconds: 25);
+  Duration cancelGrace = const Duration(seconds: 6);
+  Completer<Map>? _op;
+  bool _readerSeen = false;
 
   Future<Map> _call(String method, [Map<String, dynamic>? args]) async {
     try {
@@ -129,10 +138,42 @@ class NearPay {
   Future<String> verifyOtp(String mobile, String code) async => '${_check(await _call('verifyOtp', {'mobile': mobile, 'code': code}))['user_uuid']}';
 
   Future<Map<String, dynamic>> purchase({required int minor, required String uuid, required String reference}) async =>
-      unify(await _call('purchase', {'amount': minor, 'uuid': uuid, 'reference': reference}));
+      unify(await _run('purchase', {'amount': minor, 'uuid': uuid, 'reference': reference}, uuid));
 
   Future<Map<String, dynamic>> refund({required int minor, required String intentUuid, required String refundUuid, required String reference}) async =>
-      unify(await _call('refund', {'amount': minor, 'intent_uuid': intentUuid, 'refund_uuid': refundUuid, 'reference': reference}));
+      unify(await _run('refund', {'amount': minor, 'intent_uuid': intentUuid, 'refund_uuid': refundUuid, 'reference': reference}, refundUuid));
+
+  /// عملية قراءة تنتهي دائمًا: برد الـ SDK، أو NO_READER إن لم يفتح القارئ في المهلة، أو CANCELLED بعد إلغاء لم يرد عليه.
+  /// رد متأخر بموافقة شراء بعدها يُعكس على البطاقة، فلا يُخصم العميل بلا فاتورة
+  Future<Map> _run(String method, Map<String, dynamic> args, String uuid) async {
+    final op = Completer<Map>();
+    _op = op;
+    _readerSeen = false;
+    _call(method, args).then((r) {
+      if (!op.isCompleted) {
+        op.complete(r);
+        return;
+      }
+      if (method == 'purchase' && r['ok'] == true && '${r['status'] ?? ''}'.toLowerCase() != 'declined') reverse(uuid);
+    });
+    final watchdog = Timer(readerTimeout, () {
+      if (_readerSeen || op.isCompleted) return;
+      _call('cancel');
+      op.complete(const {'ok': false, 'error': 'NO_READER'});
+    });
+    try {
+      return await op.future;
+    } finally {
+      watchdog.cancel();
+      if (identical(_op, op)) _op = null;
+    }
+  }
+
+  /// يعيد الاتصال بالجهاز من جديد في العملية التالية (القارئ لم يفتح): تُغلق واجهته ويُترك الجهاز الحالي
+  Future<void> reset() async {
+    _session = null;
+    await _call('reset');
+  }
 
   /// عكس عملية الشراء (خلال 60 ثانية من نير باي): true إن عُكست
   Future<bool> reverse(String intentUuid) async {
@@ -140,8 +181,14 @@ class NearPay {
     return r['ok'] == true && '${r['status'] ?? ''}'.toLowerCase() != 'declined';
   }
 
-  /// يوقف القراءة الجارية بطلب الكاشير (BUG-5211)، فتنتهي العملية بـ «أُلغيت»
-  Future<void> cancel() async => _call('cancel');
+  /// يوقف القراءة الجارية بطلب الكاشير (BUG-5211)، فتنتهي العملية بـ «أُلغيت» ولو لم يرد الـ SDK
+  Future<void> cancel() async {
+    final op = _op;
+    await _call('cancel');
+    if (op == null) return;
+    await Future.any([op.future, Future<void>.delayed(cancelGrace)]);
+    if (!op.isCompleted) op.complete(const {'ok': false, 'error': 'CANCELLED'});
+  }
 
   Future<void> logout(Map cfg) async {
     final prefs = await _prefs();
@@ -166,6 +213,7 @@ class NearPay {
       'NO_TERMINAL' => tr('رقم الجهاز غير مرتبط بحسابك في نير باي.'),
       'OTP' => tr('رمز الدخول غير صحيح أو انتهت صلاحيته.'),
       'REVERSE' => tr('تعذّر إلغاء العملية من الجهاز.'),
+      'NO_READER' => tr('لم تفتح نير باي قارئ البطاقة. أعد المحاولة.'),
       _ => tr('لم تكتمل العملية على البطاقة.'),
     };
     return detail == null || detail.isEmpty ? known : '$known ($detail)';
@@ -183,6 +231,7 @@ class NearPay {
   /// يوحّد رد الشراء أو الاسترداد إلى حقول أجهزة الشبكة على الخادم
   static Map<String, dynamic> unify(Map raw) {
     if (raw['ok'] != true) {
+      if (raw['error'] == 'CANCELLED') return {'status': 'cancelled', 'message': tr('ألغى الكاشير العملية.'), 'response_code': 'CANCELLED'};
       final msg = '${raw['message'] ?? ''}';
       final cancelled = RegExp(r'cancel|dismiss', caseSensitive: false).hasMatch(msg);
       return {

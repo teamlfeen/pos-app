@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -151,6 +152,53 @@ void main() {
     test('نسخة بلا القناة (iOS أو الويب أو نسخة قديمة) = غير متاح', () async {
       final np = NearPay(channel: const MethodChannel('lfeen/none'));
       expect((await np.support()).sdk, isFalse);
+    });
+  });
+
+  group('عملية لا يرد عليها الـ SDK (BUG-5211)', () {
+    // الشراء لا يرد إلا حين يُكمَل يدويًا، كما حدث بعد استرداد على جهاز حسن
+    Completer<Map>? pending;
+    setUp(() {
+      pending = null;
+      native['purchase'] = (_) => const {};
+      native['cancel'] = (_) => {'ok': true};
+      native['reverse'] = (_) => {'ok': true, 'status': 'approved'};
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call.method);
+        if (call.method == 'purchase') return (pending = Completer<Map>()).future;
+        final f = native[call.method];
+        return f == null ? {'ok': false, 'error': 'NOT_MOCKED'} : f(call.arguments as Map?);
+      });
+    });
+
+    test('القارئ لم يفتح في المهلة: تُلغى القراءة وترجع NO_READER برسالة للكاشير', () async {
+      final np = nearPay()..readerTimeout = const Duration(milliseconds: 50);
+      final r = await np.purchase(minor: 1950, uuid: 'u-1', reference: 'INV-1');
+      expect(r['status'], 'failed');
+      expect(r['response_code'], 'NO_READER');
+      expect(calls, contains('cancel'));
+    });
+
+    test('إلغاء الكاشير لا يرد عليه الـ SDK: ترجع «أُلغيت» بعد المهلة، والموافقة المتأخرة تُعكس', () async {
+      final np = nearPay()
+        ..readerTimeout = const Duration(seconds: 5)
+        ..cancelGrace = const Duration(milliseconds: 50);
+      final result = np.purchase(minor: 1950, uuid: 'u-2', reference: 'INV-2');
+      await Future<void>.delayed(Duration.zero);
+      await np.cancel();
+      expect((await result)['status'], 'cancelled');
+      pending!.complete({'ok': true, 'status': 'approved'});
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      expect(calls, contains('reverse'));
+    });
+
+    test('رد الـ SDK في وقته يُستخدم كما هو بلا عكس', () async {
+      final np = nearPay()..readerTimeout = const Duration(seconds: 5);
+      final result = np.purchase(minor: 1950, uuid: 'u-3', reference: 'INV-3');
+      await Future<void>.delayed(Duration.zero);
+      pending!.complete({'ok': true, 'status': 'approved'});
+      expect((await result)['status'], 'approved');
+      expect(calls, isNot(contains('reverse')));
     });
   });
 

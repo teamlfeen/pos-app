@@ -215,6 +215,8 @@ const kEnPos = <String, String>{
   '— بالبطاقة على هذا الجوال: جاهز': '— card on this phone: ready',
   'لم تكتمل العملية على البطاقة.': 'The card transaction did not complete.',
   'تعذّر إلغاء العملية من الجهاز.': 'Could not reverse the transaction on the device.',
+  'لم تفتح نير باي قارئ البطاقة. أعد المحاولة.': 'NearPay did not open the card reader. Try again.',
+  'ألغى الكاشير العملية.': 'The cashier cancelled the transaction.',
   'قُبلت البطاقة ولم تصدر الفاتورة. أعد الإصدار بالعملية نفسها، أو اطلب من المدير استرداد المبلغ.':
       'The card was approved but the invoice was not issued. Issue again with the same transaction, or ask a manager to refund the amount.',
   'انقطع الاتصال بعد قبول البطاقة. أعد الإصدار عند عودته بالعملية نفسها.': 'The connection dropped after the card was approved. Issue again with the same transaction when it is back.',

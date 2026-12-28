@@ -32,6 +32,8 @@ interface NearPayEngine {
     fun reverse(intentUuid: String, done: (Map<String, Any?>) -> Unit)
     /** إيقاف القراءة الجارية بطلب الكاشير (BUG-5211): الـ SDK يُنهي العملية بـ «أُلغيت» */
     fun cancel()
+    /** القارئ لم يفتح ولم يرد الـ SDK (BUG-5211): تُغلق واجهته ويُترك الجهاز، فيُعاد الدخول في العملية التالية */
+    fun reset()
     fun logout(userUuid: String?)
 }
 
@@ -98,6 +100,7 @@ class NearPayChannel(private val activity: Activity, messenger: BinaryMessenger)
                     call.argument<String>("refund_uuid") ?: "", call.argument<String>("reference") ?: "", event, reply)
                 "reverse" -> e.reverse(call.argument<String>("intent_uuid") ?: "", reply)
                 "cancel" -> { e.cancel(); reply(mapOf("ok" to true)) }
+                "reset" -> { e.reset(); reply(mapOf("ok" to true)) }
                 "logout" -> { e.logout(call.argument<String>("user_uuid")); reply(mapOf("ok" to true)) }
                 else -> main.post { result.notImplemented() }
             }

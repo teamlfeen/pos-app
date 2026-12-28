@@ -192,6 +192,36 @@ void main() {
       expect(calls, contains('reverse'));
     });
 
+    Future<void> event(String name) => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .handlePlatformMessage(channel.name, channel.codec.encodeMethodCall(MethodCall('event', {'name': name})), (_) {});
+
+    test('واجهة القراءة ظهرت ثم أُغلقت بلا رد (صورة حسن): ترجع CLOSED بعد المهلة', () async {
+      final np = nearPay()
+        ..readerTimeout = const Duration(milliseconds: 20)
+        ..cancelGrace = const Duration(milliseconds: 50);
+      final result = np.purchase(minor: 1950, uuid: 'u-4', reference: 'INV-4');
+      await Future<void>.delayed(Duration.zero);
+      await event('displayed');
+      await Future<void>.delayed(const Duration(milliseconds: 40)); // القارئ ظهر: لا NO_READER
+      await event('dismissed');
+      final r = await result;
+      expect(r['status'], 'failed');
+      expect(r['response_code'], 'CLOSED');
+    });
+
+    test('بعد قراءة البطاقة لا يُنهي إغلاقُ الواجهة العملية، فتنتظر موافقة البنك', () async {
+      final np = nearPay()
+        ..readerTimeout = const Duration(milliseconds: 20)
+        ..cancelGrace = const Duration(milliseconds: 20);
+      final result = np.purchase(minor: 1950, uuid: 'u-5', reference: 'INV-5');
+      await Future<void>.delayed(Duration.zero);
+      await event('reading');
+      await event('closed');
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      pending!.complete({'ok': true, 'status': 'approved'});
+      expect((await result)['status'], 'approved');
+    });
+
     test('رد الـ SDK في وقته يُستخدم كما هو بلا عكس', () async {
       final np = nearPay()..readerTimeout = const Duration(seconds: 5);
       final result = np.purchase(minor: 1950, uuid: 'u-3', reference: 'INV-3');

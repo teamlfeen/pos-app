@@ -60,6 +60,7 @@ class NearPay {
       if (call.method == 'event') {
         final a = (call.arguments as Map?) ?? const {};
         _readerSeen = true;
+        _opEvent?.call('${a['name']}');
         onEvent?.call('${a['name']}', a['detail'] as String?);
       }
     });
@@ -77,11 +78,14 @@ class NearPay {
   String? _session;
 
   /// BUG-5211: الـ SDK قد لا يفتح القارئ ولا يرد (بعد استرداد مثلًا)، فلا تبقى العملية معلّقة.
-  /// [readerTimeout] مهلة أول حدث من القارئ، و[cancelGrace] مهلة رد الـ SDK على إلغاء الكاشير
+  /// [readerTimeout] مهلة أول حدث من القارئ، و[cancelGrace] مهلة رد الـ SDK على إلغاء الكاشير أو على إغلاق واجهة القراءة
+  /// قبل قراءة البطاقة، و[maxDuration] أقصى مدة للعملية كلها
   Duration readerTimeout = const Duration(seconds: 25);
   Duration cancelGrace = const Duration(seconds: 6);
+  Duration maxDuration = const Duration(seconds: 150);
   Completer<Map>? _op;
   bool _readerSeen = false;
+  void Function(String name)? _opEvent;
 
   Future<Map> _call(String method, [Map<String, dynamic>? args]) async {
     try {
@@ -149,23 +153,46 @@ class NearPay {
     final op = Completer<Map>();
     _op = op;
     _readerSeen = false;
+    void end(Map r) {
+      if (!op.isCompleted) op.complete(r);
+    }
+
     _call(method, args).then((r) {
-      if (!op.isCompleted) {
-        op.complete(r);
-        return;
-      }
+      if (!op.isCompleted) return end(r);
       if (method == 'purchase' && r['ok'] == true && '${r['status'] ?? ''}'.toLowerCase() != 'declined') reverse(uuid);
     });
     final watchdog = Timer(readerTimeout, () {
       if (_readerSeen || op.isCompleted) return;
       _call('cancel');
-      op.complete(const {'ok': false, 'error': 'NO_READER'});
+      end(const {'ok': false, 'error': 'NO_READER'});
+    });
+    // واجهة القراءة أُغلقت قبل قراءة البطاقة ولم يرد الـ SDK (صورة حسن 28/12): لا تبقى نقطة البيع «بانتظار البطاقة»
+    var read = false;
+    Timer? closed;
+    _opEvent = (name) {
+      if (name == 'reading' || name == 'read' || name == 'finished' || name == 'pin') read = true;
+      if (!read && (name == 'dismissed' || name == 'closed' || name == 'error')) {
+        closed ??= Timer(cancelGrace, () => end(const {'ok': false, 'error': 'CLOSED'}));
+      } else if (name == 'displayed' || name == 'waiting' || read) {
+        closed?.cancel();
+        closed = null;
+      }
+    };
+    final cap = Timer(maxDuration, () {
+      if (op.isCompleted) return;
+      _call('cancel');
+      end(const {'ok': false, 'error': 'TIMEOUT'});
     });
     try {
       return await op.future;
     } finally {
       watchdog.cancel();
-      if (identical(_op, op)) _op = null;
+      cap.cancel();
+      closed?.cancel();
+      if (identical(_op, op)) {
+        _op = null;
+        _opEvent = null;
+      }
     }
   }
 
@@ -214,6 +241,8 @@ class NearPay {
       'OTP' => tr('رمز الدخول غير صحيح أو انتهت صلاحيته.'),
       'REVERSE' => tr('تعذّر إلغاء العملية من الجهاز.'),
       'NO_READER' => tr('لم تفتح نير باي قارئ البطاقة. أعد المحاولة.'),
+      'CLOSED' => tr('أُغلقت واجهة القراءة قبل أن تُقرأ البطاقة. أعد المحاولة.'),
+      'TIMEOUT' => tr('انتهت مهلة العملية على الجهاز. أعد المحاولة.'),
       _ => tr('لم تكتمل العملية على البطاقة.'),
     };
     return detail == null || detail.isEmpty ? known : '$known ($detail)';

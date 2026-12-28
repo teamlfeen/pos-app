@@ -12,7 +12,7 @@ import io.nearpay.terminalsdk.User
 import io.nearpay.terminalsdk.data.dto.*
 import io.nearpay.terminalsdk.listeners.*
 import io.nearpay.terminalsdk.listeners.failures.*
-import io.nearpay.terminalsdk.utils.enums.*
+import io.nearpay.terminalsdk.SdkEnvironment
 import kotlinx.serialization.json.Json
 
 object NearPayEngines {
@@ -69,7 +69,7 @@ private class TerminalSdkEngine : NearPayEngine {
     override fun verifyOtp(mobile: String, code: String, done: (Map<String, Any?>) -> Unit) {
         val s = sdk ?: return done(fail("INIT", "not initialized"))
         s.verify(LoginData(mobile = mobile, code = code), object : VerifyMobileListener {
-            override fun onVerifyMobileSuccess(user: User) = done(ok("user_uuid" to user.userUUID(), "name" to user.name))
+            override fun onVerifyMobileSuccess(user: User) = done(ok("user_uuid" to user.userUUID, "name" to user.name))
             override fun onVerifyMobileFailure(verifyMobileFailure: VerifyMobileFailure) = done(fail("OTP", verifyMobileFailure))
         })
     }

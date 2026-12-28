@@ -5,6 +5,7 @@ import '../api.dart';
 import '../models.dart';
 import '../state.dart';
 import '../theme.dart';
+import '../l10n.dart';
 
 /// بطاقة الحضور: حالة اليوم وزر تسجيل الحضور/الانصراف وملخص الشهر.
 /// تختفي لو الحساب مو مربوط بملف موظف (404).
@@ -44,7 +45,7 @@ class _AttendanceCardState extends State<AttendanceCard> {
       if (!mounted) return;
       setState(() => _s = s);
       final last = s.periods.isEmpty ? null : s.periods.last;
-      toast(context, action == 'check-in' ? 'تم تسجيل حضورك الساعة ${last?.inAt ?? s.checkIn}' : 'تم تسجيل انصرافك الساعة ${last?.outAt ?? s.checkOut}');
+      toast(context, action == 'check-in' ? trf('تم تسجيل حضورك الساعة :time', {'time': '${last?.inAt ?? s.checkIn}'}) : trf('تم تسجيل انصرافك الساعة :time', {'time': '${last?.outAt ?? s.checkOut}'}));
     } on ApiException catch (e) {
       if (mounted) toast(context, e.message);
     }
@@ -58,16 +59,16 @@ class _AttendanceCardState extends State<AttendanceCard> {
     if (_notLinked || _s == null) return const SizedBox.shrink();
     final s = _s!;
     final open = s.canCheckOut && s.periods.isNotEmpty ? s.periods.last.inAt : null;
-    final late = s.lateMinutes > 0 ? ' · تأخير ${minutesLabel(s.lateMinutes)}' : '';
+    final late = s.lateMinutes > 0 ? ' · ${trf('تأخير :m', {'m': minutesLabel(s.lateMinutes)})}' : '';
     final state = s.leave != null
-        ? 'في إجازة ${s.leave}'
+        ? trf('في إجازة :leave', {'leave': '${s.leave}'})
         : open != null
-            ? 'حاضر منذ $open$late'
+            ? '${trf('حاضر منذ :time', {'time': open})}$late'
             : s.checkOut != null
-                ? 'انصرفت الساعة ${s.checkOut} · ${minutesLabel(s.workedMinutes)}$late'
+                ? '${trf('انصرفت الساعة :time · :worked', {'time': '${s.checkOut}', 'worked': minutesLabel(s.workedMinutes)})}$late'
                 : s.isOffDay
-                    ? 'اليوم إجازتك الأسبوعية'
-                    : 'لم تسجّل حضورك بعد';
+                    ? tr('اليوم إجازتك الأسبوعية')
+                    : tr('لم تسجّل حضورك بعد');
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -75,9 +76,9 @@ class _AttendanceCardState extends State<AttendanceCard> {
           Row(children: [
             const Icon(Icons.fingerprint_rounded, size: 26),
             const SizedBox(width: 8),
-            const Text('الحضور والانصراف', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+            Text(tr('الحضور والانصراف'), style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
             const Spacer(),
-            Text('الدوام \u2066${s.shift}\u2069', style: TextStyle(color: c.onSurfaceVariant, fontSize: 12.5)),
+            Text(trf('الدوام \u2066:shift\u2069', {'shift': s.shift}), style: TextStyle(color: c.onSurfaceVariant, fontSize: 12.5)),
           ]),
           const SizedBox(height: 10),
           Text(state, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
@@ -87,7 +88,7 @@ class _AttendanceCardState extends State<AttendanceCard> {
               for (final (i, p) in s.periods.indexed)
                 Chip(
                   visualDensity: VisualDensity.compact,
-                  label: Text('الفترة ${i + 1}: \u2066${p.inAt} – ${p.outAt ?? '…'}\u2069', style: const TextStyle(fontSize: 12.5)),
+                  label: Text(trf('الفترة :n: \u2066:from – :to\u2069', {'n': i + 1, 'from': p.inAt, 'to': p.outAt ?? '…'}), style: const TextStyle(fontSize: 12.5)),
                 ),
             ]),
           ],
@@ -98,14 +99,14 @@ class _AttendanceCardState extends State<AttendanceCard> {
               icon: _busy
                   ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2.2))
                   : Icon(s.canCheckIn ? Icons.login_rounded : Icons.logout_rounded),
-              label: Text(s.canCheckIn ? (s.periods.isEmpty ? 'تسجيل الحضور' : 'حضور فترة جديدة') : 'تسجيل الانصراف'),
+              label: Text(s.canCheckIn ? (s.periods.isEmpty ? tr('تسجيل الحضور') : tr('حضور فترة جديدة')) : tr('تسجيل الانصراف')),
             ),
           const SizedBox(height: 12),
           Row(children: [
-            _Mini('حضور الشهر', '${s.presentDays}/${s.workDays}'),
-            _Mini('غياب', '${s.absentDays}'),
-            _Mini('تأخير', minutesLabel(s.monthLate)),
-            if (s.leaveBalance != null) _Mini('رصيد الإجازة', '${qty(s.leaveBalance!)} يوم'),
+            _Mini(tr('حضور الشهر'), '${s.presentDays}/${s.workDays}'),
+            _Mini(tr('غياب'), '${s.absentDays}'),
+            _Mini(tr('تأخير'), minutesLabel(s.monthLate)),
+            if (s.leaveBalance != null) _Mini(tr('رصيد الإجازة'), trf(':n يوم', {'n': qty(s.leaveBalance!)})),
           ]),
         ]),
       ),

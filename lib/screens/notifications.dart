@@ -11,6 +11,7 @@ import 'home.dart';
 import 'purchase_requests.dart';
 import 'requests.dart';
 import 'transfer_requests.dart';
+import '../l10n.dart';
 
 /// فتح الطلب المرتبط بالإشعار (طلب فاتورة → التفاصيل، طلب شراء → القائمة)
 void openNoteTarget(BuildContext context, StaffNote n) {
@@ -94,8 +95,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   Widget build(BuildContext context) {
     final hasUnread = _items.any((n) => !n.read);
     return Scaffold(
-      appBar: AppBar(title: const Text('الإشعارات'), actions: [
-        if (hasUnread) TextButton(onPressed: _readAll, child: const Text('تعليم الكل كمقروء')),
+      appBar: AppBar(title: Text(tr('الإشعارات')), actions: [
+        if (hasUnread) TextButton(onPressed: _readAll, child: Text(tr('تعليم الكل كمقروء'))),
         const SizedBox(width: 4),
       ]),
       body: _loading
@@ -105,11 +106,11 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
               child: _error != null
                   ? ListView(padding: const EdgeInsets.all(16), children: [ErrorBox(_error!)])
                   : _items.isEmpty
-                      ? ListView(children: const [
+                      ? ListView(children: [
                           EmptyState(
                             icon: Icons.notifications_none_rounded,
-                            title: 'لا توجد إشعارات',
-                            subtitle: 'تصلك هنا نتائج طلباتك: تحصيل الفواتير، واعتماد طلبات الشراء، وصرف طلبات التحويل، والرفض وسببه، وجاهزية طلبات المطبخ.',
+                            title: tr('لا توجد إشعارات'),
+                            subtitle: tr('تصلك هنا نتائج طلباتك: تحصيل الفواتير، واعتماد طلبات الشراء، وصرف طلبات التحويل، والرفض وسببه، وجاهزية طلبات المطبخ.'),
                           ),
                         ])
                       : ListView.separated(
@@ -174,7 +175,7 @@ class NotesBell extends StatelessWidget {
   Widget build(BuildContext context) {
     final n = context.select<AppState, int>((a) => a.unread);
     return IconButton(
-      tooltip: 'الإشعارات',
+      tooltip: tr('الإشعارات'),
       onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const NotificationsScreen())),
       icon: Badge(isLabelVisible: n > 0, label: Text('$n'), child: Icon(n > 0 ? Icons.notifications_active_rounded : Icons.notifications_none_rounded)),
     );

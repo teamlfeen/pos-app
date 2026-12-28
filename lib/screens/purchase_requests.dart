@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../api.dart';
+import '../l10n.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -48,7 +49,7 @@ class _PurchaseRequestsScreenState extends State<PurchaseRequestsScreen> {
   Future<void> _new() async {
     final created = await Navigator.push<Map<String, dynamic>>(context, MaterialPageRoute(builder: (_) => const NewPurchaseRequestScreen()));
     if (created != null && mounted) {
-      toast(context, 'تم إرسال الطلب ${created['number']} للاعتماد');
+      toast(context, trf('تم إرسال الطلب :n للاعتماد', {'n': '${created['number']}'}));
       _load();
     }
   }
@@ -56,8 +57,8 @@ class _PurchaseRequestsScreenState extends State<PurchaseRequestsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('طلبات الشراء')),
-      floatingActionButton: FloatingActionButton.extended(onPressed: _new, icon: const Icon(Icons.add_rounded), label: const Text('طلب جديد')),
+      appBar: AppBar(title: Text(tr('طلبات الشراء'))),
+      floatingActionButton: FloatingActionButton.extended(onPressed: _new, icon: const Icon(Icons.add_rounded), label: Text(tr('طلب جديد'))),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
@@ -68,9 +69,9 @@ class _PurchaseRequestsScreenState extends State<PurchaseRequestsScreen> {
                       ? ListView(children: [
                           EmptyState(
                             icon: Icons.inventory_2_outlined,
-                            title: 'ما عندك طلبات شراء',
-                            subtitle: 'اطلب الأصناف اللي نقصت في فرعك، ومسؤول المشتريات يعتمدها ويطلبها من المورد.',
-                            action: FilledButton.icon(onPressed: _new, icon: const Icon(Icons.add_rounded), label: const Text('طلب جديد')),
+                            title: tr('ما عندك طلبات شراء'),
+                            subtitle: tr('اطلب الأصناف اللي نقصت في فرعك، ومسؤول المشتريات يعتمدها ويطلبها من المورد.'),
+                            action: FilledButton.icon(onPressed: _new, icon: const Icon(Icons.add_rounded), label: Text(tr('طلب جديد'))),
                           ),
                         ])
                       : ListView.separated(
@@ -109,7 +110,7 @@ class _RequestCard extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                   decoration: BoxDecoration(color: c.error.withValues(alpha: .12), borderRadius: BorderRadius.circular(999)),
-                  child: Text('عاجل', style: TextStyle(color: c.error, fontSize: 12, fontWeight: FontWeight.w700)),
+                  child: Text(tr('عاجل'), style: TextStyle(color: c.error, fontSize: 12, fontWeight: FontWeight.w700)),
                 ),
               ],
               const Spacer(),
@@ -118,14 +119,14 @@ class _RequestCard extends StatelessWidget {
             const SizedBox(height: 6),
             Text('${r['location']['branch']} — ${r['location']['name']}', style: TextStyle(color: c.onSurfaceVariant, fontSize: 13)),
             const SizedBox(height: 6),
-            Text(items.map((i) => '${i['name']} × ${qty(_d(i['approved_quantity'] ?? i['quantity']))}').join('، '), maxLines: 2, overflow: TextOverflow.ellipsis),
+            Text(items.map((i) => '${i['name']} × ${qty(_d(i['approved_quantity'] ?? i['quantity']))}').join(tr('، ')), maxLines: 2, overflow: TextOverflow.ellipsis),
             if (po != null) ...[
               const SizedBox(height: 6),
-              Text('أمر الشراء \u2066${po['number']}\u2069 · ${po['status_label']}', style: TextStyle(color: c.onSurfaceVariant, fontSize: 13)),
+              Text(trf('أمر الشراء \u2066:n\u2069 · :status', {'n': '${po['number']}', 'status': '${po['status_label']}'}), style: TextStyle(color: c.onSurfaceVariant, fontSize: 13)),
             ],
             if (r['status'] == 'rejected' && r['review']?['note'] != null) ...[
               const SizedBox(height: 6),
-              Text('سبب الرفض: ${r['review']['note']}', style: TextStyle(color: c.error, fontSize: 13)),
+              Text(trf('سبب الرفض: :note', {'note': '${r['review']['note']}'}), style: TextStyle(color: c.error, fontSize: 13)),
             ],
           ]),
         ),
@@ -146,36 +147,36 @@ class _RequestCard extends StatelessWidget {
         maxChildSize: .92,
         builder: (_, sc) => ListView(controller: sc, padding: const EdgeInsets.fromLTRB(18, 0, 18, 24), children: [
           Row(children: [
-            Text('طلب \u2066${r['number']}\u2069', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+            Text(trf('طلب \u2066:n\u2069', {'n': '${r['number']}'}), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
             const Spacer(),
             StatusChip('${r['status']}', '${r['status_label']}'),
           ]),
           const SizedBox(height: 10),
-          InfoRow('الموقع', '${r['location']['branch']} — ${r['location']['name']}'),
-          InfoRow('التاريخ', dateTime(DateTime.tryParse('${r['created_at']}')?.toLocal())),
-          if (r['needed_by'] != null) InfoRow('مطلوب قبل', '\u2066${r['needed_by']}\u2069'),
-          if (review != null) InfoRow(r['status'] == 'rejected' ? 'رفضه' : 'اعتمده', '${review['by'] ?? '—'}'),
+          InfoRow(tr('الموقع'), '${r['location']['branch']} — ${r['location']['name']}'),
+          InfoRow(tr('التاريخ'), dateTime(DateTime.tryParse('${r['created_at']}')?.toLocal())),
+          if (r['needed_by'] != null) InfoRow(tr('مطلوب قبل'), '\u2066${r['needed_by']}\u2069'),
+          if (review != null) InfoRow(r['status'] == 'rejected' ? tr('رفضه') : tr('اعتمده'), '${review['by'] ?? '—'}'),
           if (review?['note'] != null) Padding(padding: const EdgeInsets.only(top: 4), child: Text('${review!['note']}')),
-          if (r['notes'] != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text('ملاحظاتك: ${r['notes']}')),
+          if (r['notes'] != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(trf('ملاحظاتك: :notes', {'notes': '${r['notes']}'}))),
           const Divider(height: 24),
           for (final i in items)
             ListTile(
               contentPadding: EdgeInsets.zero,
               title: Text('${i['name']}'),
               subtitle: Text([
-                'الرصيد ${qty(_d(i['stock']))} ${i['unit']}',
+                trf('الرصيد :q :unit', {'q': qty(_d(i['stock'])), 'unit': '${i['unit']}'}),
                 if (i['note'] != null) '${i['note']}',
               ].join(' · ')),
               trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
                 Text('${qty(_d(i['quantity']))} ${i['unit']}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                if (i['approved_quantity'] != null) Text('المعتمد ${qty(_d(i['approved_quantity']))}', style: TextStyle(color: Theme.of(context).colorScheme.error, fontSize: 12)),
+                if (i['approved_quantity'] != null) Text(trf('المعتمد :q', {'q': qty(_d(i['approved_quantity']))}), style: TextStyle(color: Theme.of(context).colorScheme.error, fontSize: 12)),
               ]),
             ),
           if (r['status'] == 'pending') ...[
             const SizedBox(height: 12),
             OutlinedButton.icon(
               icon: const Icon(Icons.close_rounded),
-              label: const Text('إلغاء الطلب'),
+              label: Text(tr('إلغاء الطلب')),
               onPressed: () async {
                 try {
                   await context.read<AppState>().api.cancelPurchaseRequest(r['key'] as String);
@@ -241,7 +242,7 @@ class _NewPurchaseRequestScreenState extends State<NewPurchaseRequestScreen> {
   void _fillLow() {
     final low = ((_loc?['low'] ?? []) as List).cast<Map<String, dynamic>>();
     if (low.isEmpty) {
-      toast(context, 'ما فيه أصناف تحت حد الطلب في هذا الموقع');
+      toast(context, tr('ما فيه أصناف تحت حد الطلب في هذا الموقع'));
       return;
     }
     setState(() {
@@ -288,14 +289,14 @@ class _NewPurchaseRequestScreenState extends State<NewPurchaseRequestScreen> {
   Widget build(BuildContext context) {
     final c = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('طلب شراء جديد')),
+      appBar: AppBar(title: Text(tr('طلب شراء جديد'))),
       bottomNavigationBar: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
           child: FilledButton(
             onPressed: _busy || _lines.isEmpty || _location == null ? null : _submit,
             style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-            child: _busy ? const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2.5)) : Text('إرسال للاعتماد (${_lines.length} صنف)'),
+            child: _busy ? const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2.5)) : Text(trf('إرسال للاعتماد (:n صنف)', {'n': _lines.length})),
           ),
         ),
       ),
@@ -305,19 +306,19 @@ class _NewPurchaseRequestScreenState extends State<NewPurchaseRequestScreen> {
           initialValue: _location,
           key: ValueKey(_location == null ? 'loading' : 'ready'),
           isExpanded: true,
-          decoration: const InputDecoration(labelText: 'الموقع اللي يحتاج البضاعة'),
+          decoration: InputDecoration(labelText: tr('الموقع اللي يحتاج البضاعة')),
           items: [for (final l in _locations) DropdownMenuItem(value: l['id'] as int, child: Text('${l['branch']} — ${l['name']}', overflow: TextOverflow.ellipsis))],
           onChanged: (v) => setState(() => _location = v),
         ),
         const SizedBox(height: 12),
         Row(children: [
-          Expanded(child: OutlinedButton.icon(onPressed: _add, icon: const Icon(Icons.search_rounded), label: const Text('أضف صنف'))),
+          Expanded(child: OutlinedButton.icon(onPressed: _add, icon: const Icon(Icons.search_rounded), label: Text(tr('أضف صنف')))),
           const SizedBox(width: 8),
           Expanded(
             child: OutlinedButton.icon(
               onPressed: _loc == null ? null : _fillLow,
               icon: const Icon(Icons.trending_down_rounded),
-              label: Text('تحت حد الطلب (${((_loc?['low'] ?? []) as List).length})'),
+              label: Text(trf('تحت حد الطلب (:n)', {'n': ((_loc?['low'] ?? []) as List).length})),
             ),
           ),
         ]),
@@ -325,7 +326,7 @@ class _NewPurchaseRequestScreenState extends State<NewPurchaseRequestScreen> {
         if (_lines.isEmpty)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 24),
-            child: Text('أضف الأصناف اللي يحتاجها الموقع.', textAlign: TextAlign.center, style: TextStyle(color: c.onSurfaceVariant)),
+            child: Text(tr('أضف الأصناف اللي يحتاجها الموقع.'), textAlign: TextAlign.center, style: TextStyle(color: c.onSurfaceVariant)),
           ),
         for (final l in _lines)
           Card(
@@ -336,7 +337,7 @@ class _NewPurchaseRequestScreenState extends State<NewPurchaseRequestScreen> {
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(l.name, style: const TextStyle(fontWeight: FontWeight.w700)),
-                      Text('الرصيد ${qty(l.stock)} ${l.unit}', style: TextStyle(color: c.onSurfaceVariant, fontSize: 12.5)),
+                      Text(trf('الرصيد :q :unit', {'q': qty(l.stock), 'unit': l.unit}), style: TextStyle(color: c.onSurfaceVariant, fontSize: 12.5)),
                     ]),
                   ),
                   IconButton(onPressed: () => setState(() => l.quantity > 1 ? l.quantity -= 1 : _lines.remove(l)), icon: Icon(l.quantity > 1 ? Icons.remove_rounded : Icons.delete_outline_rounded)),
@@ -347,7 +348,7 @@ class _NewPurchaseRequestScreenState extends State<NewPurchaseRequestScreen> {
                   initialValue: l.note,
                   onChanged: (v) => l.note = v,
                   maxLength: 300,
-                  decoration: const InputDecoration(isDense: true, hintText: 'ملاحظة (لون، مقاس، ماركة…)', counterText: ''),
+                  decoration: InputDecoration(isDense: true, hintText: tr('ملاحظة (لون، مقاس، ماركة…)'), counterText: ''),
                 ),
               ]),
             ),
@@ -357,14 +358,14 @@ class _NewPurchaseRequestScreenState extends State<NewPurchaseRequestScreen> {
           contentPadding: EdgeInsets.zero,
           value: _urgent,
           onChanged: (v) => setState(() => _urgent = v),
-          title: const Text('عاجل'),
-          subtitle: const Text('يظهر أول القائمة عند مسؤول المشتريات'),
+          title: Text(tr('عاجل')),
+          subtitle: Text(tr('يظهر أول القائمة عند مسؤول المشتريات')),
         ),
         ListTile(
           contentPadding: EdgeInsets.zero,
           leading: const Icon(Icons.event_outlined),
-          title: const Text('مطلوب قبل'),
-          subtitle: Text(_neededBy == null ? 'اختياري' : '\u2066${DateFormat('yyyy-MM-dd', 'en').format(_neededBy!)}\u2069'),
+          title: Text(tr('مطلوب قبل')),
+          subtitle: Text(_neededBy == null ? tr('اختياري') : '\u2066${DateFormat('yyyy-MM-dd', 'en').format(_neededBy!)}\u2069'),
           trailing: _neededBy == null ? null : IconButton(onPressed: () => setState(() => _neededBy = null), icon: const Icon(Icons.close_rounded)),
           onTap: () async {
             final now = DateTime.now();
@@ -372,7 +373,7 @@ class _NewPurchaseRequestScreenState extends State<NewPurchaseRequestScreen> {
             if (d != null) setState(() => _neededBy = d);
           },
         ),
-        TextField(controller: _notes, maxLines: 3, maxLength: 1000, decoration: const InputDecoration(labelText: 'ملاحظات لمسؤول المشتريات')),
+        TextField(controller: _notes, maxLines: 3, maxLength: 1000, decoration: InputDecoration(labelText: tr('ملاحظات لمسؤول المشتريات'))),
       ]),
     );
   }
@@ -380,7 +381,7 @@ class _NewPurchaseRequestScreenState extends State<NewPurchaseRequestScreen> {
 
 /// بحث الأصناف المخزنية (المتغيرات كأصناف مستقلة)
 class _ProductSearch extends SearchDelegate<Map<String, dynamic>?> {
-  _ProductSearch(this.app) : super(searchFieldLabel: 'اسم الصنف أو الرمز أو الباركود');
+  _ProductSearch(this.app) : super(searchFieldLabel: tr('اسم الصنف أو الرمز أو الباركود'));
 
   final AppState app;
   Timer? _debounce;
@@ -415,7 +416,7 @@ class _ProductSearch extends SearchDelegate<Map<String, dynamic>?> {
         if (s.hasError) return Padding(padding: const EdgeInsets.all(16), child: ErrorBox('${s.error}'));
         if (!s.hasData) return const Center(child: CircularProgressIndicator());
         final list = s.data!;
-        if (list.isEmpty) return const EmptyState(icon: Icons.search_off_rounded, title: 'ما فيه نتائج');
+        if (list.isEmpty) return EmptyState(icon: Icons.search_off_rounded, title: tr('ما فيه نتائج'));
         return ListView.separated(
           itemCount: list.length,
           separatorBuilder: (_, _) => const Divider(height: 1),
@@ -423,7 +424,7 @@ class _ProductSearch extends SearchDelegate<Map<String, dynamic>?> {
             final p = list[i];
             return ListTile(
               title: Text('${p['name']}'),
-              subtitle: Text('\u2066${p['sku'] ?? ''}\u2069 · الرصيد ${qty(_d(p['stock']))} ${p['unit'] ?? ''}'),
+              subtitle: Text('\u2066${p['sku'] ?? ''}\u2069 · ${trf('الرصيد :q :unit', {'q': qty(_d(p['stock'])), 'unit': '${p['unit'] ?? ''}'})}'),
               trailing: const Icon(Icons.add_circle_outline_rounded),
               onTap: () => close(context, p),
             );

@@ -1,8 +1,20 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+// Release signing (TAS-4030): android/key.properties (storeFile, storePassword, keyAlias, keyPassword), kept out of git.
+// Without it the release build falls back to the debug key, so CI and local builds still work.
+val keyProps = Properties().apply {
+    val f = rootProject.file("key.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+
+// نير باي Terminal SDK (TAS-4030): التبعية والطبقة الحقيقية (src/nearpay) مع رمز المستودع فقط، وإلا البديل (src/nearpayStub)
+val nearpay = rootProject.extra.has("nearpayToken") && rootProject.extra["nearpayToken"] != null
 
 android {
     namespace = "sa.sabeel.sabeel_staff"
@@ -15,11 +27,12 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "sa.sabeel.sabeel_staff"
+        // LFEEN POS app id (TAS-4030). The Kotlin namespace stays internal.
+        applicationId = "com.lfeen.pos"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
-        minSdk = flutter.minSdkVersion
+        // Terminal SDK يتطلب أندرويد 8 (API 26)، فلا يرتفع الحد الأدنى إلا في نسخة نير باي
+        minSdk = if (nearpay) maxOf(26, flutter.minSdkVersion) else flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
         // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
@@ -29,11 +42,26 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (keyProps.getProperty("storeFile") != null) {
+            create("release") {
+                storeFile = file(keyProps.getProperty("storeFile"))
+                storePassword = keyProps.getProperty("storePassword")
+                keyAlias = keyProps.getProperty("keyAlias")
+                keyPassword = keyProps.getProperty("keyPassword")
+            }
+        }
+    }
+
+    sourceSets {
+        getByName("main") {
+            java.srcDir(if (nearpay) "src/nearpay/kotlin" else "src/nearpayStub/kotlin")
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
 }
@@ -46,4 +74,12 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    if (nearpay) {
+        implementation("io.nearpay:terminalsdk-release:0.2.8")
+        implementation("com.google.android.gms:play-services-location:20.0.0")
+        implementation("com.huawei.hms:location:6.4.0.300")
+    }
 }

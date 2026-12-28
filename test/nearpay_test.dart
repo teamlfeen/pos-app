@@ -111,6 +111,15 @@ void main() {
       );
       expect(NearPay.scheme(null), isNull);
     });
+
+    test('مراحل القراءة على شاشة العميل (TAS-4036)', () {
+      expect(NearPay.screenStage('displayed'), 'waiting');
+      expect(NearPay.screenStage('read_failed'), 'waiting');
+      expect(NearPay.screenStage('reading'), 'reading');
+      expect(NearPay.screenStage('pin'), 'pin');
+      expect(NearPay.screenStage('read'), 'processing');
+      expect(NearPay.screenStage('dismissed'), isNull);
+    });
   });
 
   group('دعم الجهاز والبديل الاحتياطي', () {

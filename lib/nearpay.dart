@@ -168,6 +168,15 @@ class NearPay {
     return detail == null || detail.isEmpty ? known : '$known ($detail)';
   }
 
+  /// مرحلة القراءة على شاشة العميل (TAS-4036) من حدث القارئ: waiting، reading، pin، processing، أو null
+  static String? screenStage(String event) => switch (event) {
+    'waiting' || 'displayed' || 'started' || 'retry' || 'read_failed' => 'waiting',
+    'reading' => 'reading',
+    'pin' => 'pin',
+    'read' || 'finished' => 'processing',
+    _ => null,
+  };
+
   /// يوحّد رد الشراء أو الاسترداد إلى حقول أجهزة الشبكة على الخادم
   static Map<String, dynamic> unify(Map raw) {
     if (raw['ok'] != true) {

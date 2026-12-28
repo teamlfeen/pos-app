@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import '../l10n.dart';
+import '../nearpay.dart';
 import '../state.dart';
 import 'second_screen.dart';
 
@@ -30,7 +31,10 @@ class _CustomerDisplayScreenState extends State<CustomerDisplayScreen> {
   late final WebViewController _web;
   late final AppState _app = context.read<AppState>();
   bool _down = false, _failed = false;
-  Timer? _retry;
+  Timer? _retry, _capsTimer;
+
+  /// قارئ البطاقات بنير باي في هذا الجهاز (TAS-4036): on جاهز، وoff (NFC مطفأ)، وnone لا يدعم
+  String? _reader;
 
   /// جهاز بشاشتين (BUG-4064): شاشة العميل على الشاشة الأمامية، وهذه الشاشة للكاشير. null حتى يُعرف
   bool? _second;
@@ -66,6 +70,7 @@ class _CustomerDisplayScreenState extends State<CustomerDisplayScreen> {
             if (_failed) return _later();
             _retry?.cancel();
             _app.rememberCustomerDisplay(url);
+            _caps();
             // دليل التثبيت وزر ملء الشاشة للمتصفح فقط، والتطبيق بملء الشاشة أصلًا
             _web.runJavaScript("document.querySelectorAll('[data-install-guide],#dFull').forEach(e => e.remove())").catchError((_) {});
             if (mounted && _down) setState(() => _down = false);
@@ -90,9 +95,58 @@ class _CustomerDisplayScreenState extends State<CustomerDisplayScreen> {
     // نسخة شاشة العميل تطلب في أول فتح إذن الظهور واختيار الشاشة الرئيسية، وبعدها يبقى التطبيق خيارًا للشاشة الرئيسية ولو أعاد تحديثٌ ضبطه
     _kiosk(_app.takeCustomerDisplaySetup() ? 'home' : 'alias', true);
     _open();
+    // NFC قد يُشغَّل أو يُطفأ والشاشة تعمل، فيُعاد فحصه دوريًا
+    _capsTimer = Timer.periodic(const Duration(seconds: 30), (_) => _caps());
+  }
+
+  /// يخبر الصفحة بقارئ البطاقات، فتبلّغ الخادم وتظهر «شبكة — على شاشة العميل» في نقطة البيع (TAS-4036)
+  Future<void> _caps() async {
+    final s = await NearPay.instance.support();
+    _reader = s.ok ? 'on' : (s.sdk && s.androidOk && s.nfc == 'off' ? 'off' : 'none');
+    if (!mounted || _second != false) return;
+    await _web.runJavaScript('window.LfeenCaps = {reader: ${jsonEncode(_reader)}}').catchError((_) {});
+  }
+
+  void _stage(String stage) {
+    if (mounted) _web.runJavaScript('window.lfeenSoftPosStage && window.lfeenSoftPosStage(${jsonEncode(stage)})').catchError((_) {});
+  }
+
+  /// نير باي على شاشة العميل: التهيئة والدخول بـ JWT الجهاز من الخادم، ثم قراءة البطاقة وإرسال مراحلها إلى الصفحة
+  Future<Map<String, dynamic>> _nearPay(Map req, Map provider) async {
+    final np = NearPay.instance;
+    np.onEvent = (name, _) {
+      final st = NearPay.screenStage(name);
+      if (st != null) _stage(st);
+    };
+    try {
+      // الدخول برمز OTP يحتاج الموظف، فلا يصلح لشاشة العميل: الخادم يرسل JWT الجهاز
+      await np.ready((provider['nearpay'] as Map?) ?? const {});
+      _stage('waiting');
+      return await np.purchase(minor: (req['minor'] as num? ?? 0).toInt(), uuid: '${req['uuid']}', reference: '${req['reference'] ?? ''}');
+    } on NearPayException catch (e) {
+      return {'status': 'failed', 'response_code': e.code.length > 10 ? e.code.substring(0, 10) : e.code, 'message': e.message};
+    } finally {
+      np.onEvent = null;
+    }
   }
 
   Future<void> _softPos(String request) async {
+    Map req = const {};
+    try {
+      req = jsonDecode(request) as Map;
+    } catch (_) {}
+    final provider = (req['provider'] as Map?) ?? const {};
+    if (provider['driver'] == 'nearpay') {
+      // موافقة لم تصل إلى الخادم: تُعكس على البطاقة (خلال دقيقة من نير باي) فلا يُخصم العميل بلا فاتورة
+      if (req['cmd'] == 'reverse') {
+        await NearPay.instance.reverse('${req['uuid']}');
+        return;
+      }
+      final r = await _nearPay(req, provider);
+      if (!mounted) return;
+      await _web.runJavaScript('window.lfeenSoftPosResult && window.lfeenSoftPosResult(${jsonEncode(jsonEncode(r))})').catchError((_) {});
+      return;
+    }
     String result;
     try {
       result = await kSoftPos.invokeMethod<String>('pay', request) ?? '{"status":"failed"}';
@@ -127,6 +181,7 @@ class _CustomerDisplayScreenState extends State<CustomerDisplayScreen> {
   @override
   void dispose() {
     _retry?.cancel();
+    _capsTimer?.cancel();
     if (_second == false) {
       _kiosk('keepOn', false);
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);

@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import '../api.dart';
 import '../l10n.dart';
+import '../nearpay.dart';
 import '../state.dart';
 import '../theme.dart';
 import 'checkout.dart' show printWithFeedback;
@@ -103,6 +104,9 @@ class _DevicesScreenState extends State<DevicesScreen> {
     }
     watch.stop();
     final (issue, second) = await device;
+    // جهاز نير باي في الفرع: هل يقبل هذا الجوال البطاقة عليه (TAS-4030)
+    final phone = ((diag?['terminal'] as Map?)?['terminals'] as List?)?.any((t) => t is Map && t['softpos'] != null) ?? false;
+    final np = phone ? await NearPay.instance.support() : null;
     if (!mounted) return;
     setState(() {
       _checking = false;
@@ -111,6 +115,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
       _ms = diag == null ? null : watch.elapsedMilliseconds;
       _printerIssue = issue;
       _second = second;
+      _np = np;
       _at = DateTime.now();
     });
   }
@@ -230,9 +235,17 @@ class _DevicesScreenState extends State<DevicesScreen> {
         problem: item['problem'] as String?, fix: item['fix'] as String?, details: details, actions: actions);
   }
 
+  /// دعم هذا الجوال للدفع بالبطاقة عليه (نير باي، TAS-4030)
+  NearPaySupport? _np;
+
   _Check _terminal() {
-    final item = _diag?['terminal'] as Map<String, dynamic>?;
+    var item = _diag?['terminal'] as Map<String, dynamic>?;
     final rows = (item?['terminals'] as List?)?.cast<Map>() ?? const [];
+    final phone = rows.any((t) => t['softpos'] != null);
+    // جهاز نير باي والجوال لا يدعمه: تنبيه بالسبب، والطرق الأخرى تبقى في البيع
+    if (phone && _np != null && !_np!.ok && item != null && item['state'] == 'ok') {
+      item = {...item, 'state': 'warn', 'problem': _np!.reason, 'fix': tr('ادفع بجهاز الشبكة أو النقد، أو استخدم جوالًا أندرويد فيه NFC.')};
+    }
     return _fromServer(item,
         details: [
           for (final t in rows)
@@ -240,7 +253,8 @@ class _DevicesScreenState extends State<DevicesScreen> {
               '${t['name']}',
               if ('${t['tid'] ?? ''}'.isNotEmpty) '(${t['tid']})',
               if (t['register'] == true) tr('— لهذا الصندوق'),
-              if (t['integrated'] == true) tr('— مربوط آليًا'),
+              if (t['softpos'] != null) (_np?.ok ?? false) ? tr('— بالبطاقة على هذا الجوال: جاهز') : tr('— بالبطاقة على الجوال'),
+              if (t['integrated'] == true && t['softpos'] == null) tr('— مربوط آليًا'),
             ].join(' '),
         ],
         actions: [_settings(item, tr('طرق الدفع'))]);

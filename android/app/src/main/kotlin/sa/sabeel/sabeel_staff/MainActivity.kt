@@ -16,6 +16,8 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private var nearPay: NearPayChannel? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // رسم الإيصال كله لطابعة الجهاز (TAS-3284): بدونها يرسم WebView الجزء الظاهر فقط. تُستدعى قبل إنشاء أي WebView
         WebView.enableSlowWholeDocumentDraw()
@@ -65,6 +67,8 @@ class MainActivity : FlutterActivity() {
                 result.notImplemented()
             }
         }
+        // الدفع بالبطاقة على جوال الموظف (نير باي Terminal SDK، TAS-4030)
+        nearPay = NearPayChannel(this, flutterEngine.dartExecutor.binaryMessenger)
         // وضع شاشة العميل (TAS-3445): الشاشة مضاءة ما دام الوضع مفتوحًا، والتطبيق خيار «الشاشة الرئيسية»
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "lfeen/kiosk").setMethodCallHandler { call, result ->
             when (call.method) {
@@ -190,6 +194,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        nearPay?.onPermissions(requestCode)
         if (requestCode == BT_PERMISSION) {
             val ok = BluetoothPrinters.granted(this)
             BluetoothPrinters.log("permission ${if (ok) "granted" else "denied"}")

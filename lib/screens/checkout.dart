@@ -8,7 +8,9 @@ import '../numbers.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import '../l10n.dart';
+import '../nearpay.dart';
 import 'pay_link.dart';
+import 'softpos.dart';
 
 /// الدفع وإصدار الفاتورة من الجهاز (TAS-3284): الإجمالي من الخادم، ثم نقد أو شبكة أو آجل أو رابط دفع (TAS-3306)، ثم الطباعة على طابعة الجهاز
 class CheckoutScreen extends StatefulWidget {
@@ -38,6 +40,16 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   /// معرّف المحاولة: إعادة الإرسال بعد انقطاع لا تُصدر فاتورة ثانية
   final _uuid = AppState.newUuid();
 
+  /// الدفع بالبطاقة على الجوال (نير باي، TAS-4030): دعم الجهاز، والعملية المقبولة تبقى لإعادة الإصدار بعد انقطاع
+  NearPaySupport? _np;
+  String? _charged;
+  late final _softPos = SoftPos(context.read<AppState>().api);
+
+  Map<String, dynamic>? get _selected => _terminals.where((t) => t['id'] == _terminal).firstOrNull;
+
+  /// جهاز الجوال يظهر معطّلًا بسببه إن لم يدعمه هذا الجوال، فتبقى الأجهزة والطرق الأخرى
+  bool _usable(Map<String, dynamic> t) => !SoftPos.isPhone(t) || (_np?.ok ?? false);
+
   @override
   void initState() {
     super.initState();
@@ -56,11 +68,14 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     setState(() => _error = null);
     try {
       final t = await context.read<AppState>().saleTotal();
+      final phones = ((t['terminals'] ?? []) as List).any((e) => SoftPos.isPhone((e as Map).cast<String, dynamic>()));
+      if (phones) _np ??= await NearPay.instance.support();
       if (mounted) {
         setState(() {
           _total = (t['total'] as num).toDouble();
           _terminals = ((t['terminals'] ?? []) as List).cast<Map<String, dynamic>>();
-          _terminal = _terminals.length == 1 ? _terminals.first['id'] as int : null;
+          final usable = _terminals.where(_usable).toList();
+          _terminal = usable.length == 1 ? usable.first['id'] as int : null;
           _link = (t['pay_link'] as Map?)?.cast<String, dynamic>();
           if (_link != null) {
             // الافتراضي: كل الطرق الفورية، والصلاحية من إعداد المتجر، والإرسال بالباركود على شاشة الجهاز إن كان مسموحًا
@@ -77,6 +92,23 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
     }
+  }
+
+  /// حالة الدفع بالجوال: يقرّب العميل بطاقته من ظهر الجوال، أو سبب عدم توفره فيختار الكاشير غيره
+  List<Widget> _phoneNote(ColorScheme c) {
+    final phones = _terminals.where(SoftPos.isPhone).toList();
+    if (phones.isEmpty) return const [];
+    final reason = _np?.reason;
+    final text = reason ?? (SoftPos.isPhone(_selected) ? tr('عند الإصدار يقرّب العميل بطاقته أو جواله من ظهر هذا الجوال.') : null);
+    if (text == null) return const [];
+    return [
+      Row(children: [
+        Icon(reason == null ? Icons.contactless_rounded : Icons.info_outline_rounded, size: 18, color: c.onSurfaceVariant),
+        const SizedBox(width: 6),
+        Expanded(child: Text(text, style: TextStyle(color: c.onSurfaceVariant))),
+      ]),
+      const SizedBox(height: 12),
+    ];
   }
 
   List<Map<String, dynamic>> _list(String key) => ((_link?[key] ?? []) as List).cast<Map<String, dynamic>>();
@@ -115,20 +147,33 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       return;
     }
     if (_method == 'link') return _sendLink(app, total);
+    final phone = _method == 'card' && SoftPos.isPhone(_selected);
     setState(() => _sending = true);
     try {
+      // البطاقة على الجوال قبل الإصدار: الفاتورة تعتمد على العملية المقبولة
+      if (phone && _charged == null) {
+        _charged = await _softPos.charge(context, terminalId: _terminal!, registerId: app.register!.id, amount: total);
+        if (_charged == null) return;
+      }
       final r = await app.sell([
         {
           'method': _method,
           'amount': _method == 'cash' ? _paid : total,
           if (_method == 'card') 'payment_terminal_id': _terminal,
-          if (_reference.text.trim().isNotEmpty) 'reference': _reference.text.trim(),
+          if (phone) 'terminal_transaction': _charged,
+          if (!phone && _reference.text.trim().isNotEmpty) 'reference': _reference.text.trim(),
         },
       ], _uuid);
       if (!mounted) return;
       Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => SaleDoneScreen(sale: r)));
     } on ApiException catch (e) {
-      if (mounted) toast(context, e.message);
+      // انقطع الاتصال: تبقى العملية المقبولة ويُعاد الإصدار بها. ورفض الإصدار: تُلغى البطاقة في الجهاز
+      var msg = e.message;
+      if (phone && _charged != null && !e.offline) {
+        msg = '$msg\n${await _softPos.undo(_charged!, e.message)}';
+        _charged = null;
+      }
+      if (mounted) toast(context, msg);
     } finally {
       if (mounted) setState(() => _sending = false);
     }
@@ -224,11 +269,17 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                       const SizedBox(height: 6),
                       Wrap(spacing: 8, runSpacing: 8, children: [
                         for (final t in _terminals)
-                          ChoiceChip(label: Text('${t['name']}'), selected: _terminal == t['id'], onSelected: (_) => setState(() => _terminal = t['id'] as int)),
+                          ChoiceChip(
+                            avatar: SoftPos.isPhone(t) ? const Icon(Icons.contactless_rounded, size: 18) : null,
+                            label: Text('${t['name']}'),
+                            selected: _terminal == t['id'],
+                            onSelected: _usable(t) && _charged == null ? (_) => setState(() => _terminal = t['id'] as int) : null,
+                          ),
                       ]),
                       const SizedBox(height: 12),
                     ],
-                    TextField(
+                    if (_method == 'card') ..._phoneNote(c),
+                    if (!(_method == 'card' && SoftPos.isPhone(_selected))) TextField(
                       controller: _reference,
                       decoration: InputDecoration(
                         labelText: _method == 'card' ? tr('رقم العملية من جهاز الشبكة (اختياري)') : tr('ملاحظة الآجل (اختياري)'),

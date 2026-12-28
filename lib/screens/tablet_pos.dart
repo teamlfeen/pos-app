@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../adaptive.dart';
 import '../api.dart';
 import '../l10n.dart';
+import '../nearpay.dart';
 import '../models.dart';
 import '../state.dart';
 import '../numbers.dart';
@@ -19,6 +20,7 @@ import 'pos_parts.dart';
 import 'printer_settings.dart';
 import 'registers.dart' show pickRegister;
 import 'shift.dart';
+import 'softpos.dart';
 import 'tables.dart';
 
 double _d(dynamic v) => v == null ? 0 : (v is num ? v.toDouble() : double.tryParse('$v') ?? 0);
@@ -3090,6 +3092,15 @@ class _PayDialogState extends State<_PayDialog> {
   late final _note = TextEditingController(text: widget.note);
   final _uuid = AppState.newUuid();
 
+  /// الدفع بالبطاقة على الجوال (نير باي، TAS-4030): دعم الجهاز، والعملية المقبولة تبقى لإعادة الإصدار بعد انقطاع
+  NearPaySupport? _np;
+  String? _charged;
+  late final _softPos = SoftPos(context.read<AppState>().api);
+
+  Map<String, dynamic>? get _selectedTerminal => _terminals.where((t) => t['id'] == _terminal).firstOrNull;
+
+  bool _usable(Map<String, dynamic> t) => !SoftPos.isPhone(t) || (_np?.ok ?? false);
+
   @override
   void initState() {
     super.initState();
@@ -3108,13 +3119,15 @@ class _PayDialogState extends State<_PayDialog> {
     setState(() => _error = null);
     try {
       final t = await context.read<AppState>().api.saleTotal({'cash_register_id': widget.registerId, 'party_id': ?widget.customer?.id, 'promo_code': ?_code, 'items': widget.items});
+      if (((t['terminals'] ?? []) as List).any((e) => SoftPos.isPhone((e as Map).cast<String, dynamic>()))) _np ??= await NearPay.instance.support();
       if (!mounted) return;
       setState(() {
         _total = _d(t['total']);
         _promo = t['promo'] is Map ? (t['promo'] as Map).cast<String, dynamic>() : null;
         _terminals = ((t['terminals'] ?? []) as List).cast<Map<String, dynamic>>();
         _accounts = ((t['accounts'] ?? []) as List).cast<Map<String, dynamic>>();
-        _terminal = _terminals.length == 1 ? _terminals.first['id'] as int : null;
+        final usable = _terminals.where(_usable).toList();
+        _terminal = usable.length == 1 ? usable.first['id'] as int : null;
         _account = _accounts.length == 1 ? _accounts.first['id'] as int : null;
         _other = _terminals.isNotEmpty ? 'card' : 'transfer';
         _offline = false;
@@ -3213,7 +3226,7 @@ class _PayDialogState extends State<_PayDialog> {
       case 'card':
         if (_terminal == null) return toast(context, tr('اختر جهاز الشبكة.'));
         payments = [
-          {'method': 'card', 'amount': total, 'payment_terminal_id': _terminal, if (_ref.text.trim().isNotEmpty) 'reference': _ref.text.trim()},
+          {'method': 'card', 'amount': total, 'payment_terminal_id': _terminal, if (_ref.text.trim().isNotEmpty && !SoftPos.isPhone(_selectedTerminal)) 'reference': _ref.text.trim()},
         ];
       case final m when _isTransfer(m):
         if (_account == null) return toast(context, tr('اختر الحساب.'));
@@ -3237,6 +3250,16 @@ class _PayDialogState extends State<_PayDialog> {
     }
     setState(() => _sending = true);
     final app = context.read<AppState>();
+    // البطاقة على الجوال قبل الإصدار (TAS-4030): دفعة الشبكة تُرسل بالعملية المقبولة
+    final phoneAt = SoftPos.isPhone(_selectedTerminal) ? payments.indexWhere((p) => p['method'] == 'card') : -1;
+    if (phoneAt >= 0) {
+      _charged ??= await _softPos.charge(context, terminalId: _terminal!, registerId: widget.registerId, amount: _d(payments[phoneAt]['amount']));
+      if (_charged == null) {
+        if (mounted) setState(() => _sending = false);
+        return;
+      }
+      payments[phoneAt] = {...payments[phoneAt], 'terminal_transaction': _charged}..remove('reference');
+    }
     final sale = {
       'cash_register_id': widget.registerId,
       'client_uuid': _uuid,
@@ -3251,6 +3274,13 @@ class _PayDialogState extends State<_PayDialog> {
       final r = await app.api.sell(sale);
       if (mounted) Navigator.pop(context, r);
     } on ApiException catch (e) {
+      if (phoneAt >= 0) {
+        // البطاقة قُبلت: لا يُحفظ دون اتصال (الخادم يرفض الجهاز المربوط فيه). الانقطاع يُعاد بالعملية نفسها، والرفض يلغي البطاقة
+        final undo = e.offline ? tr('انقطع الاتصال بعد قبول البطاقة. أعد الإصدار عند عودته بالعملية نفسها.') : await _softPos.undo(_charged!, e.message);
+        if (!e.offline) _charged = null;
+        if (mounted) toast(context, '${e.message}\n$undo');
+        return;
+      }
       if (e.offline) {
         // انقطع الاتصال: يُحفظ البيع بوقته ويُرسل عند عودته (المعرّف نفسه لا يكرر الفاتورة إن كان قد وصل)
         await app.offlineSales.add({...sale, 'offline_at': DateTime.now().toUtc().toIso8601String()}, total);
@@ -3292,10 +3322,24 @@ class _PayDialogState extends State<_PayDialog> {
       ? DropdownButtonFormField<int>(
           initialValue: _terminal,
           decoration: InputDecoration(labelText: tr('جهاز الشبكة')),
-          items: [for (final t in _terminals) DropdownMenuItem(value: t['id'] as int, child: Text('${t['name']}'))],
-          onChanged: (v) => setState(() => _terminal = v),
+          items: [
+            for (final t in _terminals)
+              DropdownMenuItem(
+                value: t['id'] as int,
+                enabled: _usable(t),
+                child: Text(SoftPos.isPhone(t) ? '${t['name']} · ${_usable(t) ? tr('على الجوال') : tr('لا يدعمه هذا الجوال')}' : '${t['name']}'),
+              ),
+          ],
+          onChanged: _charged != null ? null : (v) => setState(() => _terminal = v),
         )
-      : const SizedBox.shrink();
+      : _phoneNote();
+
+  /// سبب عدم توفر الدفع بالجوال على هذا الجهاز، فيختار الكاشير طريقة أخرى (TAS-4030)
+  Widget _phoneNote() {
+    final reason = _terminals.any(SoftPos.isPhone) ? _np?.reason : null;
+    if (reason == null) return const SizedBox.shrink();
+    return Row(children: [const Icon(Icons.info_outline_rounded, size: 18), const SizedBox(width: 6), Expanded(child: Text(reason))]);
+  }
 
   Widget _refField({String? label}) => TextField(
     controller: _ref,
@@ -3471,7 +3515,16 @@ class _PayDialogState extends State<_PayDialog> {
             ],
           ),
         ],
-        if (_method == 'card') ...[_terminalPick(), const SizedBox(height: 10), _refField(label: tr('رقم الموافقة من جهاز الشبكة (اختياري)'))],
+        if (_method == 'card') ...[
+          _terminalPick(),
+          if (_terminals.length > 1) _phoneNote(),
+          const SizedBox(height: 10),
+          // البطاقة على الجوال: رقم الموافقة يرجع من الجهاز نفسه (TAS-4030)
+          if (SoftPos.isPhone(_selectedTerminal))
+            Row(children: [const Icon(Icons.contactless_rounded, size: 18), const SizedBox(width: 6), Expanded(child: Text(tr('عند الإصدار يقرّب العميل بطاقته أو جواله من ظهر هذا الجوال.')))])
+          else
+            _refField(label: tr('رقم الموافقة من جهاز الشبكة (اختياري)')),
+        ],
         if (_isTransfer(_method)) ...[
           if (_groupAccounts.length > 1) _accountChips(_groupAccounts),
           const SizedBox(height: 12),

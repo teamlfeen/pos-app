@@ -13,6 +13,9 @@ val keyProps = Properties().apply {
     if (f.exists()) f.inputStream().use { load(it) }
 }
 
+// نير باي Terminal SDK (TAS-4030): التبعية والطبقة الحقيقية (src/nearpay) مع رمز المستودع فقط، وإلا البديل (src/nearpayStub)
+val nearpay = rootProject.extra.has("nearpayToken") && rootProject.extra["nearpayToken"] != null
+
 android {
     namespace = "sa.sabeel.sabeel_staff"
     compileSdk = flutter.compileSdkVersion
@@ -28,7 +31,8 @@ android {
         applicationId = "com.lfeen.pos"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
-        minSdk = flutter.minSdkVersion
+        // Terminal SDK يتطلب أندرويد 8 (API 26)، فلا يرتفع الحد الأدنى إلا في نسخة نير باي
+        minSdk = if (nearpay) maxOf(26, flutter.minSdkVersion) else flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
         // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
@@ -49,6 +53,12 @@ android {
         }
     }
 
+    sourceSets {
+        getByName("main") {
+            java.srcDir(if (nearpay) "src/nearpay/kotlin" else "src/nearpayStub/kotlin")
+        }
+    }
+
     buildTypes {
         release {
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
@@ -64,4 +74,12 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    if (nearpay) {
+        implementation("io.nearpay:terminalsdk-release:0.2.8")
+        implementation("com.google.android.gms:play-services-location:20.0.0")
+        implementation("com.huawei.hms:location:6.4.0.300")
+    }
 }

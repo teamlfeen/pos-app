@@ -415,6 +415,17 @@ class Api {
   /// الفاتورة الصادرة: id وkey وnumber وtotal وchange_due، وprint لطابعة الجهاز
   Future<Map<String, dynamic>> sell(Map<String, dynamic> data) => post('/pos/sales', data);
 
+  /// الدفع بالبطاقة على جوال الموظف (نير باي، TAS-4030): فتح العملية وإعداد الجهاز، ثم نتيجتها، وعكسها إن لم تصدر الفاتورة، والاسترداد
+  Future<Map<String, dynamic>> softposStart(int terminalId, int registerId, double amount) async =>
+      (await post('/softpos/terminals/$terminalId', {'cash_register_id': registerId, 'amount': amount}))['data'];
+
+  Future<Map<String, dynamic>> softposResult(String uuid, Map<String, dynamic> result) async => (await post('/softpos/$uuid/result', result))['data'];
+
+  Future<Map<String, dynamic>> softposReverse(String uuid, {String? message, Map<String, dynamic>? raw}) async =>
+      (await post('/softpos/$uuid/reverse', {'message': ?message, 'raw': ?raw}))['data'];
+
+  Future<Map<String, dynamic>> softposRefund(String uuid, {double? amount}) async => (await post('/softpos/$uuid/refund', {'amount': ?amount}))['data'];
+
   /// رابط الدفع (TAS-3306): حالته حتى يُدفع (وinvoice بعد الصدور ومعها print)، وإعادة إرساله، وإلغاؤه، وتغيير صلاحيته
   Future<Map<String, dynamic>> payLink(int id) => get('/pos/pay-links/$id');
   Future<Map<String, dynamic>> sendPayLink(int id, String via) => post('/pos/pay-links/$id/send', {'via': via});

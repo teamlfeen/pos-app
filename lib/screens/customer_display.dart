@@ -147,6 +147,11 @@ class _CustomerDisplayScreenState extends State<CustomerDisplayScreen> {
         await NearPay.instance.reverse('${req['uuid']}');
         return;
       }
+      // الكاشير ألغى من نقطة البيع (BUG-5211): تُغلق واجهة القراءة، والعملية الجارية ترد «أُلغيت»
+      if (req['cmd'] == 'cancel') {
+        await NearPay.instance.cancel();
+        return;
+      }
       final r = await _nearPay(req, provider);
       if (!mounted) return;
       await _web.runJavaScript('window.lfeenSoftPosResult && window.lfeenSoftPosResult(${jsonEncode(jsonEncode(r))})').catchError((_) {});

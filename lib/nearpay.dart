@@ -140,6 +140,9 @@ class NearPay {
     return r['ok'] == true && '${r['status'] ?? ''}'.toLowerCase() != 'declined';
   }
 
+  /// يوقف القراءة الجارية بطلب الكاشير (BUG-5211)، فتنتهي العملية بـ «أُلغيت»
+  Future<void> cancel() async => _call('cancel');
+
   Future<void> logout(Map cfg) async {
     final prefs = await _prefs();
     await _call('logout', {'user_uuid': prefs.getString(_key(cfg))});

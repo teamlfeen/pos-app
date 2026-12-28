@@ -153,6 +153,10 @@ private class TerminalSdkEngine : NearPayEngine {
         })
     }
 
+    override fun cancel() {
+        terminal?.let { t -> runCatching { t.cancelReading() }; runCatching { t.dismissReaderUi() } }
+    }
+
     override fun logout(userUuid: String?) {
         terminal = null
         userUuid?.takeIf { it.isNotBlank() }?.let { runCatching { sdk?.logout(it) } }
